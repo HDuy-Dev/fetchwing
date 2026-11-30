@@ -415,8 +415,11 @@ export function createDetails(container, { onGo, onBlockChange, onClose, onOpenR
       onChange: text => scheduleSave(id, text),
       onBlur: flushScript,
       getInputs: () => inputSuggestions(id),
+      onFormatError: message => toast(`Can't format: ${message}`, 4000),
     });
-    const top = el('div', { class: 'dt-editor' }, editor.dom);
+    const formatBtn = el('button', { type: 'button', class: 'mini-btn dt-format', title: 'Format code (Shift+Alt+F)', dataset: { key: 'format' },
+      onclick: () => editor.format().then(ok => { if (ok) editor.focus(); }) }, icon('pretty'), 'Format');
+    const top = el('div', { class: 'dt-editor' }, formatBtn, editor.dom);
     return { id, top, editor };
   }
 

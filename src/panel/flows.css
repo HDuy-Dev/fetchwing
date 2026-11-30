@@ -283,6 +283,10 @@
 .dt-body:has(> .dt-editor:only-child) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .dt-editor { flex: 1; min-height: 240px; display: flex; flex-direction: column; background: var(--cm-bg); }
 .dt-editor .cm-editor { flex: 1; min-height: 0; }
+.dt-editor { position: relative; }
+.dt-editor .dt-format { position: absolute; top: 6px; right: 12px; z-index: 5; display: inline-flex; align-items: center; gap: 4px; opacity: .55; background: var(--surface); }
+.dt-editor .dt-format .i { width: 13px; height: 13px; }
+.dt-editor:hover .dt-format, .dt-format:focus-visible { opacity: 1; }
 .dt-info { display: flex; gap: 8px; align-items: flex-start; background: var(--surface-2); border-radius: var(--r-md); padding: 7px 10px; margin-bottom: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .dt-info .i { width: 15px; height: 15px; flex-shrink: 0; margin-top: 1px; }
 /* Console values: fold like the browser console */

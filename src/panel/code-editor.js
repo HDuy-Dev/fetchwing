@@ -7,6 +7,7 @@ import {
   codeFolding, indentOnInput, bracketMatching, defaultKeymap, history, historyKeymap, indentWithTab,
   autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, javascript, javascriptLanguage, tags as t,
 } from '../vendor/codemirror.js';
+import { formatScript } from '../lib/format-script.js';
 
 export const SCRIPT_PLACEHOLDER = [
   '// Read a value from an earlier block or the environment',
@@ -94,8 +95,23 @@ function completions(getInputs) {
   };
 }
 
-// options: { doc, onChange(text), onBlur(), getInputs() }
-export function createCodeEditor({ doc = '', onChange, onBlur, getInputs = () => [] }) {
+// options: { doc, onChange(text), onBlur(), getInputs(), onFormatError(message) }
+export function createCodeEditor({ doc = '', onChange, onBlur, getInputs = () => [], onFormatError }) {
+  // Reformats the whole script (Prettier) as one undoable change; the caret stays by the same code.
+  async function format() {
+    const before = view.state.doc.toString();
+    const out = await formatScript(before, view.state.selection.main.head);
+    if (out.error) { onFormatError?.(out.error); return false; }
+    if (view.state.doc.toString() !== before || out.text === before) return true; // typed meanwhile, or already tidy
+    view.dispatch({
+      changes: { from: 0, to: before.length, insert: out.text },
+      selection: { anchor: Math.min(out.cursor, out.text.length) },
+      userEvent: 'format',
+      scrollIntoView: true,
+    });
+    return true;
+  }
+  const formatKey = { key: 'Shift-Alt-f', preventDefault: true, run: () => { format(); return true; } };
   const view = new EditorView({
     state: EditorState.create({
       doc,
@@ -108,7 +124,7 @@ export function createCodeEditor({ doc = '', onChange, onBlur, getInputs = () =>
         autocompletion({ activateOnTyping: true, icons: false }),
         syntaxHighlighting(highlight),
         placeholder(SCRIPT_PLACEHOLDER),
-        keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
+        keymap.of([formatKey, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
         theme,
         EditorView.contentAttributes.of({ 'aria-label': 'Script', spellcheck: 'false', 'data-key': 'script' }),
         EditorView.updateListener.of(u => {
@@ -131,6 +147,7 @@ export function createCodeEditor({ doc = '', onChange, onBlur, getInputs = () =>
         annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
       });
     },
+    format,
     focus() { view.focus(); },
     destroy() { view.destroy(); },
   };
