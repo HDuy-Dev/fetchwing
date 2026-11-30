@@ -146,14 +146,14 @@ export function runFlow(opts) {
       }).catch(fail);
     }
 
-    // fw.vars: every upstream output (nearest provider; conflicts left out), then the environment.
+    // input (and fw.vars): every upstream output (nearest provider; conflicts left out), then the environment.
     function logicVars(id) {
       const vars = {};
       const warnings = [];
       const providers = visibleProviders(flow, id);
       for (const [name, provider] of providers) {
         if (provider === null) {
-          warnings.push(`\`${name}\` comes from more than one block, so fw.vars leaves it out`);
+          warnings.push(`\`${name}\` comes from more than one block, so input leaves it out`);
           continue;
         }
         const outputs = blocks[provider]?.outputs || {};
@@ -188,7 +188,7 @@ export function runFlow(opts) {
       if (res?.cancelled) return { state: 'failed', errorKind: 'cancelled', error: res.error || 'Stopped', logs, warnings };
       if (res?.timedOut) return { state: 'failed', errorKind: 'timeout', error: res.error, logs, warnings };
       if (res?.error !== undefined) return { state: 'failed', errorKind: 'script', error: res.error, logs, warnings };
-      const checked = checkLogicValue(res.value, (block.outputs || []).map(o => o.name));
+      const checked = checkLogicValue(res.value);
       const all = [...warnings, ...checked.warnings];
       if (checked.error) return { state: 'failed', errorKind: 'script', error: checked.error, logs, warnings: all, value: res.value };
       return { state: 'ok', outputs: checked.outputs, logs, warnings: all, value: res.value };

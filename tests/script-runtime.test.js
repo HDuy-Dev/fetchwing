@@ -115,3 +115,15 @@ test('runLogic fw.response throws a clear error', async () => {
 test('runLogic await works and logs are kept', async () => {
   assert.deepEqual(await runLogic("console.warn('w'); return { v: await Promise.resolve(1) }", {}), { logs: [{ level: 'warn', text: 'w' }], value: { v: 1 } });
 });
+
+test('runLogic exposes vars as a read-only input object', async () => {
+  const out = await runLogic("input.n = 9; return { n: input.n, s: input['s'], none: input.none }", { vars: { n: 2, s: 'x' } });
+  assert.deepEqual(out.value, { n: 2, s: 'x', none: undefined });
+});
+
+test('runLogic logs keep object arguments as plain values', async () => {
+  const out = await runLogic("console.log('obj', { a: [1, { b: 2 }] }, 3); console.log('plain'); return {}", {});
+  assert.deepEqual(out.logs[0].values, ['obj', { a: [1, { b: 2 }] }, '3']);
+  assert.equal(out.logs[0].text, 'obj {\n  "a": [\n    1,\n    {\n      "b": 2\n    }\n  ]\n} 3');
+  assert.deepEqual(out.logs[1], { level: 'log', text: 'plain' });
+});

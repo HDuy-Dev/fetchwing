@@ -84,7 +84,8 @@ test('logicConsole orders logs, warnings, error, then the returned value', () =>
   assert.deepEqual(logicConsole(undefined), []);
   assert.deepEqual(logicConsole({ state: 'failed', logs: [{ level: 'log', text: 'a' }], warnings: ['w'], error: 'Error: x' }),
     [{ level: 'log', text: 'a' }, { level: 'warn', text: 'w' }, { level: 'error', text: 'Error: x' }]);
-  assert.deepEqual(logicConsole({ state: 'ok', logs: [], warnings: [], value: { total: 6 } }), [{ level: 'info', text: 'Returned: {"total":6}' }]);
+  assert.deepEqual(logicConsole({ state: 'ok', logs: [], warnings: [], value: { total: 6 } }), [{ level: 'return', text: '{"total":6}', values: [{ total: 6 }] }]);
+  assert.deepEqual(logicConsole({ state: 'ok', logs: [{ level: 'log', text: 'x {}', values: ['x', {}] }], warnings: [] }), [{ level: 'log', text: 'x {}', values: ['x', {}] }]);
   assert.deepEqual(logicConsole({ state: 'ok', logs: [], warnings: [] }), []);
 });
 

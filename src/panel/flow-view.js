@@ -2,6 +2,7 @@
 
 import { analyzeFlow } from '../lib/flow-graph.js';
 import { runSummary } from '../lib/flow-record.js';
+import { outputSyncs } from '../lib/logic-block.js';
 import { envVars } from '../lib/vars.js';
 import { createCanvas } from './flow-canvas.js';
 import { createDetails } from './flow-details.js';
@@ -58,9 +59,15 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
   let detailsOpen = true;
   let run = null; // the latest run record, from this page or another one
   const runner = createRunner({
-    flowId, getWs, send, storage, onRecord: record => { run = record; draw(); },
+    flowId, getWs, send, storage, onRecord: record => { run = record; syncOutputs(record); draw(); },
     createLogicRunner: () => createScriptRunner({ createFrame: iframeFrame() }),
   });
+
+  // A logic block that returns a variable (`return result`) learns its output names from a run.
+  function syncOutputs(record) {
+    const flow = liveFlow(getWs(), flowId);
+    for (const { blockId, outputs } of outputSyncs(record, flow)) mutate({ type: 'updateBlock', id: flowId, blockId, patch: { outputs } });
+  }
 
   // Must run inside the click: Chrome only shows the permission prompt during a user gesture.
   function runOrStop(from = null) {

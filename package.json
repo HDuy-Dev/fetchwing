@@ -7,6 +7,17 @@
     "test": "node --test \"tests/*.test.js\"",
     "sync": "node scripts/sync-mock-main.mjs",
     "build": "sh scripts/build.sh",
-    "images": "sh scripts/render-images.sh"
+    "images": "sh scripts/render-images.sh",
+    "vendor": "node scripts/vendor-codemirror.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "esbuild": "^0.24.2"
   }
 }

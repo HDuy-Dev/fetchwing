@@ -1,0 +1,137 @@
+// The Script editor of a logic block: CodeMirror with line numbers, JavaScript colours,
+// folding, bracket helpers and suggestions for `input.` and a few globals.
+
+import {
+  EditorState, Transaction, EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
+  highlightSpecialChars, drawSelection, placeholder, syntaxHighlighting, HighlightStyle, foldGutter, foldKeymap,
+  codeFolding, indentOnInput, bracketMatching, defaultKeymap, history, historyKeymap, indentWithTab,
+  autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, javascript, javascriptLanguage, tags as t,
+} from '../vendor/codemirror.js';
+
+export const SCRIPT_PLACEHOLDER = [
+  '// Read a value from an earlier block or the environment',
+  'const product = input.product_details;',
+  '',
+  '// See it in the Console tab',
+  'console.log(product);',
+  '',
+  '// Each key you return becomes an output for later blocks',
+  'return { sku: product.sku };',
+].join('\n');
+
+// Colours come from CSS variables (flows.css), so the editor follows the panel's theme.
+const highlight = HighlightStyle.define([
+  { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword], color: 'var(--cm-keyword)' },
+  { tag: [t.definitionKeyword, t.modifier, t.self, t.null, t.bool, t.atom], color: 'var(--cm-literal)' },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.function(t.definition(t.variableName))], color: 'var(--cm-function)' },
+  { tag: [t.variableName, t.definition(t.variableName), t.propertyName, t.definition(t.propertyName)], color: 'var(--cm-variable)' },
+  { tag: [t.className, t.typeName, t.standard(t.variableName)], color: 'var(--cm-type)' },
+  { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--cm-string)' },
+  { tag: t.number, color: 'var(--cm-number)' },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--cm-comment)', fontStyle: 'italic' },
+  { tag: t.invalid, color: 'var(--err)' },
+]);
+
+const theme = EditorView.theme({
+  '&': { height: '100%', fontSize: '12.5px', backgroundColor: 'var(--cm-bg)', color: 'var(--text)' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.6' },
+  '.cm-content': { padding: '6px 0', caretColor: 'var(--text)' },
+  '.cm-cursor': { borderLeftColor: 'var(--text)' },
+  '.cm-gutters': { backgroundColor: 'var(--cm-bg)', color: 'var(--faint)', border: 'none' },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 6px 0 10px', minWidth: '30px' },
+  '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text)' },
+  '.cm-activeLine': { backgroundColor: 'var(--cm-active-line)' },
+  '.cm-foldGutter .cm-gutterElement': { padding: '0 4px', cursor: 'pointer', color: 'var(--faint)' },
+  '.cm-foldPlaceholder': { backgroundColor: 'var(--surface-2)', border: '1px solid var(--divider)', color: 'var(--muted)', padding: '0 4px', margin: '0 2px' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--cm-selection) !important' },
+  '.cm-matchingBracket': { backgroundColor: 'var(--cm-match)', outline: 'none' },
+  '.cm-placeholder': { color: 'var(--faint)', fontStyle: 'italic' },
+  '.cm-tooltip': { backgroundColor: 'var(--surface)', border: '1px solid var(--divider)', borderRadius: 'var(--r-md)', boxShadow: 'var(--shadow)' },
+  '.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--mono)', fontSize: '12px', maxHeight: '14em' },
+  '.cm-tooltip-autocomplete > ul > li': { padding: '2px 8px !important' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--select)', color: 'var(--text)' },
+  '.cm-completionDetail': { marginLeft: '12px', color: 'var(--faint)', fontStyle: 'normal', fontFamily: 'Inter, -apple-system, sans-serif', fontSize: '11px' },
+  '.cm-completionInfo': { maxWidth: '320px', padding: '6px 8px', fontFamily: 'var(--mono)', fontSize: '11.5px', color: 'var(--muted)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' },
+});
+
+const GLOBALS = [
+  { label: 'input', type: 'variable', detail: 'values from earlier blocks and the environment' },
+  { label: 'console', type: 'variable' },
+  ...['JSON', 'Math', 'Number', 'String', 'Boolean', 'Array', 'Object', 'Date', 'Promise', 'encodeURIComponent', 'decodeURIComponent', 'parseInt', 'parseFloat']
+    .map(label => ({ label, type: /^[A-Z]/.test(label) ? 'class' : 'function' })),
+];
+const MEMBERS = {
+  console: ['log', 'info', 'warn', 'error'],
+  JSON: ['parse', 'stringify'],
+  Math: ['round', 'floor', 'ceil', 'min', 'max', 'abs', 'random'],
+  Object: ['keys', 'values', 'entries', 'assign', 'fromEntries'],
+  Array: ['isArray', 'from'],
+  Number: ['isFinite', 'isInteger', 'parseFloat', 'parseInt'],
+};
+const IDENT = /^[A-Za-z_$][\w$]*$/;
+
+// getInputs() -> [{ name, source, preview }]: what `input.` can offer right now.
+function completions(getInputs) {
+  return context => {
+    const inside = context.tokenBefore?.(['String', 'TemplateString', 'LineComment', 'BlockComment']);
+    if (inside) return null;
+    const member = context.matchBefore(/(?<![\w$.])(input|console|JSON|Math|Object|Array|Number)\s*\??\.\s*[\w$]*$/);
+    if (member) {
+      const owner = /^[\w$]+/.exec(member.text)[0];
+      const from = member.from + member.text.search(/[\w$]*$/);
+      if (owner === 'input') {
+        const options = getInputs().filter(i => IDENT.test(i.name)).map(i => ({
+          label: i.name, type: 'variable', detail: i.source, info: i.preview || undefined, boost: 1,
+        }));
+        return { from, options, validFor: /^[\w$]*$/ };
+      }
+      return { from, options: MEMBERS[owner].map(label => ({ label, type: 'method' })), validFor: /^[\w$]*$/ };
+    }
+    const word = context.matchBefore(/(?<![\w$.])[A-Za-z_$][\w$]*$/);
+    if (!word && !context.explicit) return null;
+    return { from: word ? word.from : context.pos, options: GLOBALS, validFor: /^[\w$]*$/ };
+  };
+}
+
+// options: { doc, onChange(text), onBlur(), getInputs() }
+export function createCodeEditor({ doc = '', onChange, onBlur, getInputs = () => [] }) {
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      extensions: [
+        lineNumbers(), highlightActiveLineGutter(), foldGutter(), codeFolding(), highlightSpecialChars(), history(), drawSelection(),
+        indentOnInput(), bracketMatching(), closeBrackets(), highlightActiveLine(),
+        EditorState.tabSize.of(2),
+        javascript(),
+        javascriptLanguage.data.of({ autocomplete: completions(getInputs) }),
+        autocompletion({ activateOnTyping: true, icons: false }),
+        syntaxHighlighting(highlight),
+        placeholder(SCRIPT_PLACEHOLDER),
+        keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
+        theme,
+        EditorView.contentAttributes.of({ 'aria-label': 'Script', spellcheck: 'false', 'data-key': 'script' }),
+        EditorView.updateListener.of(u => {
+          if (u.docChanged && u.transactions.some(tr => !tr.annotation(Transaction.remote))) onChange?.(u.state.doc.toString());
+          if (u.focusChanged && !u.view.hasFocus) onBlur?.();
+        }),
+      ],
+    }),
+  });
+  return {
+    dom: view.dom,
+    view,
+    get text() { return view.state.doc.toString(); },
+    get focused() { return view.hasFocus; },
+    // Replaces the text from outside (a save from another view); not part of the undo history.
+    setText(text) {
+      if (text === view.state.doc.toString()) return;
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: text },
+        annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+      });
+    },
+    focus() { view.focus(); },
+    destroy() { view.destroy(); },
+  };
+}

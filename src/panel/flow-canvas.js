@@ -28,12 +28,11 @@ const isEditable = t => t instanceof Element && t.closest('input, textarea, sele
 function statusOf(entry, result) {
   if (result && result.state !== 'idle') {
     const cls = CLASS[result.state] ?? 'idle';
-    const ms = result.endMs != null && result.startMs != null ? `${Math.round(result.endMs - result.startMs)} ms` : '';
     let text = TEXT[result.state] ?? result.state;
     if (result.logic && (result.state === 'ok' || result.state === 'failed')) {
-      text = result.state === 'ok' ? ms || 'Done' : result.error || 'Failed';
+      text = result.state === 'ok' ? 'Done' : result.error || 'Failed';
     } else if (result.state === 'ok' || result.state === 'failed') {
-      text = result.response ? [result.response.status, ms].filter(Boolean).join(' · ') : result.error || 'Failed';
+      text = result.response ? String(result.response.status) : result.error || 'Failed';
     }
     return { cls, text, fromRun: true };
   }

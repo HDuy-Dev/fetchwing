@@ -91,10 +91,22 @@ export async function runScript(source, { response, vars = {}, compile = default
   return result;
 }
 
+const defaultLogicCompile = source => new Function('input', 'fw', 'pm', 'console', `return (async () => {\n${source}\n})();`);
+const MAX_LOG_VALUES = 100_000;
+
+// A log argument as plain data (what JSON keeps), or undefined when it has none.
+function toPlain(value) {
+  if (value === null || typeof value !== 'object') return typeof value === 'string' ? value : formatArg(value);
+  if (value instanceof Error) return formatArg(value);
+  const text = formatArg(value);
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
 export const FLOW_ENV_ERROR = "Flows can't change the environment. Return a value instead.";
 
-// A flow Logic block: reads variables, returns a value. The environment is read-only.
-export async function runLogic(source, { vars = {}, env = {}, compile = defaultCompile } = {}) {
+// A flow Logic block: reads variables as `input.name` (or fw.vars.get), returns a value.
+// The environment is read-only.
+export async function runLogic(source, { vars = {}, env = {}, compile = defaultLogicCompile } = {}) {
   const logs = [];
   const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   const reader = obj => ({
@@ -109,11 +121,21 @@ export async function runLogic(source, { vars = {}, env = {}, compile = defaultC
   };
   const fw = { vars: reader(vars), environment, env: environment };
   Object.defineProperty(fw, 'response', { get() { throw new Error('fw.response is not available in a Logic block'); } });
+  const input = Object.freeze({ ...vars });
 
-  const log = level => (...args) => { logs.push({ level, text: args.map(formatArg).join(' ') }); };
+  // Each log keeps its text, and its arguments as plain data so the Console can fold objects.
+  const log = level => (...args) => {
+    const text = args.map(formatArg).join(' ');
+    const entry = { level, text };
+    if (text.length <= MAX_LOG_VALUES && args.some(a => a !== null && typeof a === 'object')) {
+      const values = args.map(toPlain);
+      if (values.every(v => v !== undefined)) entry.values = values;
+    }
+    logs.push(entry);
+  };
   const scriptConsole = { log: log('log'), info: log('info'), warn: log('warn'), error: log('error'), debug: log('log') };
   try {
-    const value = await compile(source)(fw, fw, scriptConsole);
+    const value = await compile(source)(input, fw, fw, scriptConsole);
     return { logs, value };
   } catch (err) {
     return { logs, value: undefined, error: formatArg(err) };

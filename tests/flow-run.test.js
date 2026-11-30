@@ -412,12 +412,20 @@ test('returning a non-object with declared outputs fails', async () => {
   assert.equal(result.blocks.L.error, 'Script must return an object like { name: value }');
 });
 
-test('undeclared keys are warned, not output', async () => {
+test('every returned key is an output', async () => {
   const flow = { blocks: [logic('L', 'return { a: 1, b: 2 }', ['a'])], edges: [] };
   const result = await runFlow(base({ flow, ws: { items: {} }, send: fakeSend({}).send, runLogic: realLogic().runLogic }));
-  assert.deepEqual(result.blocks.L.outputs, { a: 1 });
-  assert.deepEqual(result.blocks.L.warnings, ['Returned `b` is not a declared output, so it was ignored']);
+  assert.deepEqual(result.blocks.L.outputs, { a: 1, b: 2 });
+  assert.deepEqual(result.blocks.L.warnings, []);
   assert.deepEqual(result.blocks.L.value, { a: 1, b: 2 });
+});
+
+test('a logic block reads upstream outputs as input.name', async () => {
+  const ws = { items: { ra: req('ra') } };
+  const flow = { blocks: [block('A', 'ra', [out('y')]), logic('L', 'return { twice: input.y * 2, e: input.envOnly }')], edges: [{ from: 'A', to: 'L' }] };
+  const f = fakeSend({ A: { ok: true, response: json(200, { y: 4 }) } });
+  const result = await runFlow(base({ flow, ws, envVars: { envOnly: 'x' }, send: f.send, runLogic: realLogic().runLogic }));
+  assert.deepEqual(result.blocks.L.outputs, { twice: 8, e: 'x' });
 });
 
 test('conflicting upstream names are left out of fw.vars with a warning', async () => {
@@ -429,7 +437,7 @@ test('conflicting upstream names are left out of fw.vars with a warning', async 
   const f = fakeSend({ A: { ok: true, response: json(200, { y: 1 }) }, B: { ok: true, response: json(200, { y: 2 }) } });
   const result = await runFlow(base({ flow, ws, send: f.send, runLogic: realLogic().runLogic }));
   assert.deepEqual(result.blocks.L.outputs, { all: {} });
-  assert.deepEqual(result.blocks.L.warnings, ['`y` comes from more than one block, so fw.vars leaves it out']);
+  assert.deepEqual(result.blocks.L.warnings, ['`y` comes from more than one block, so input leaves it out']);
 });
 
 test('abort while a logic block runs marks it failed cancelled', async () => {

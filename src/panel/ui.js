@@ -38,6 +38,8 @@ const ICONS = {
   play: '<path d="M7 5v14l11-7z"/>',
   terminal: '<path d="m5 8 4 4-4 4"/><path d="M12 16h7"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  returnArrow: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
 };
 

@@ -2,7 +2,7 @@
 // request and headers, or an overview of the last run when no block is selected.
 
 import { fingerprintOf, isLogic, upstream } from '../lib/flow-graph.js';
-import { detectOutputs } from '../lib/logic-block.js';
+import { outputsFromScript } from '../lib/logic-block.js';
 import { blockStatus } from '../lib/flow-record.js';
 import { parsePath, pathFor, toText } from '../lib/flow-path.js';
 import { midEllipsis, isSensitiveName, isSensitiveHeader } from '../lib/flow-view.js';
@@ -12,10 +12,14 @@ import { parseJson, pathKey, renderJsonView } from './json-view.js';
 import { formatSize } from './response-view.js';
 import { bindHandle } from './split.js';
 import { el, icon, iconButton, toast } from './ui.js';
+import { createCodeEditor } from './code-editor.js';
+import { renderValueTree } from './value-tree.js';
 
 const TABS = [['io', 'Inputs / Outputs'], ['response', 'Response'], ['request', 'Request'], ['headers', 'Headers']];
 export const LOGIC_TABS = [['script', 'Script'], ['io', 'Inputs / Outputs'], ['console', 'Console']];
-const SCRIPT_HINT = "fw.vars.get('x') · return { name: value } · console.log() · env values are text: use Number(...)";
+const INPUTS_NOTE = 'Values your script reads with input.name. They come from earlier blocks or the environment.';
+const OUTPUTS_NOTE = 'Outputs are the keys of the object your script returns, like return { total, sku }. Add or rename a key there and this list updates on its own.';
+const NO_OUTPUTS_NOTE = 'No outputs yet. End your script with return { name: value } and each key becomes an output that later blocks can use.';
 const MAX_CONSOLE_TEXT = 256_000;
 const SAVE_DELAY = 400;
 const ICON = { idle: '', queued: '', running: '', ok: '✓', bad: '✕', skip: '⊘', warn: '!' };
@@ -80,13 +84,13 @@ const cut = text => (text.length > MAX_CONSOLE_TEXT ? `${text.slice(0, MAX_CONSO
 // The Console tab of a logic block: logs, warnings, the error, then what the script returned.
 export function logicConsole(result) {
   if (!result) return [];
-  const rows = (result.logs || []).map(({ level, text }) => ({ level, text: cut(String(text)) }));
+  const rows = (result.logs || []).map(({ level, text, values }) => (values ? { level, text: cut(String(text)), values } : { level, text: cut(String(text)) }));
   for (const w of result.warnings || []) rows.push({ level: 'warn', text: cut(w) });
   if (result.error !== undefined && result.state === 'failed') rows.push({ level: 'error', text: cut(String(result.error)) });
   if (result.state === 'ok' && result.value !== undefined) {
     let json;
     try { json = JSON.stringify(result.value); } catch { json = String(result.value); }
-    rows.push({ level: 'info', text: cut(`Returned: ${json}`) });
+    rows.push({ level: 'return', text: cut(json), values: [result.value] });
   }
   return rows;
 }
@@ -288,12 +292,9 @@ export function createDetails(container, { onGo, onBlockChange, onClose, onOpenR
     else if (done(result)) text = r ? `${r.status} ${r.statusText || ''}`.trim() : result.error || 'Failed';
     else if (entry?.deleted) text = 'Request deleted';
     else if (state === 'idle' && (entry?.missing.length || entry?.conflicts.length)) text = TEXT.missing;
-    const ran = result?.endMs != null && result?.startMs != null ? result.endMs - result.startMs : null;
     const meta = [
       status(cls, text),
-      ran != null ? ms(ran) : null,
       r && done(result) && !r.dropped && r.sizeBytes != null ? formatSize(r.sizeBytes) : null,
-      result?.startMs != null ? el('span', { title: `Waited ${ms(result.startMs)} for earlier blocks, then ran ${ran != null ? ms(ran) : '…'}` }, `started +${ms(result.startMs)}`) : null,
     ].filter(Boolean).flatMap((p, i) => (i ? [el('span', { class: 'sep', 'aria-hidden': 'true' }, '·'), p] : [p]));
     const name = nameOf(id);
     const mocked = done(result) ? result.mock : request?.mock?.enabled;
@@ -347,7 +348,7 @@ export function createDetails(container, { onGo, onBlockChange, onClose, onOpenR
   // The name field and the Script tab keep their nodes across repaints (save echoes, run updates),
   // so typing keeps its undo history, IME composition, scroll and caret, and clicks aren't lost.
   let nameField = null; // { id, input }
-  let logicUi = null; // { id, top, outs, area, list, count, outsKey }
+  let logicUi = null; // { id, top, editor }
 
   function nameInput(id) {
     const b = blockOf(id);
@@ -375,73 +376,69 @@ export function createDetails(container, { onGo, onBlockChange, onClose, onOpenR
     const b = blockOf(draft.id);
     const { id, text } = draft;
     if (!b || b.script === text) { draft = null; return; }
-    saveBlock(id, { script: text }).then(() => { if (draft?.id === id && draft.text === text) draft = null; });
+    const outputs = outputsFromScript(text, b.outputs);
+    saveBlock(id, outputs ? { script: text, outputs } : { script: text }).then(() => { if (draft?.id === id && draft.text === text) draft = null; });
+  }
+
+  // What `input.` can suggest in the editor: every upstream output, then the environment.
+  function inputSuggestions(id) {
+    if (!c || blockOf(id) == null) return [];
+    const out = [];
+    const env = envVars(c.ws);
+    const preview = (v, secret) => (secret ? MASK : v === undefined ? '' : midEllipsis(toText(v), 120));
+    const providers = new Map();
+    for (const up of upstream(c.flow, id)) {
+      for (const o of blockOf(up)?.outputs || []) providers.set(o.name, providers.has(o.name) && providers.get(o.name) !== up ? null : up);
+    }
+    for (const [name, from] of providers) {
+      if (from === null) continue;
+      const r = c.run?.blocks?.[from];
+      out.push({ name, source: `from ${nameOf(from)}`, preview: preview(r?.state === 'ok' ? r.outputs?.[name] : undefined, isSensitiveName(name)) });
+    }
+    const secretEnv = envView(c.ws, c.run, false).secret;
+    for (const [name, value] of Object.entries(env)) {
+      if (!providers.has(name)) out.push({ name, source: 'environment', preview: preview(value, secretEnv(name)) });
+    }
+    return out;
+  }
+
+  function scheduleSave(id, text) {
+    draft = { id, text };
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushScript, SAVE_DELAY);
   }
 
   function buildLogicUi(id) {
-    const outputsNow = () => blockOf(id)?.outputs || [];
-    const area = el('textarea', { class: 'code-area dt-script', spellcheck: 'false', 'aria-label': 'Script', placeholder: "const total = Number(fw.vars.get('price')) * 2;\nreturn { total };", dataset: { key: 'script' },
-      oninput: e => {
-        draft = { id, text: e.target.value };
-        if (saveTimer) clearTimeout(saveTimer);
-        saveTimer = setTimeout(flushScript, SAVE_DELAY);
-      },
-      onblur: flushScript });
-    const newName = el('input', { type: 'text', placeholder: 'Output name', 'aria-label': 'New output name', spellcheck: 'false', dataset: { key: 'logic-out-name' },
-      onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addOutput(); } } });
-    const error = el('div', { class: 'out-error', role: 'alert', hidden: true });
-    function addOutput() {
-      const outputs = outputsNow();
-      const problem = outputNameError(newName.value, outputs, -1);
-      if (problem) { error.textContent = problem; error.hidden = false; return; }
-      error.hidden = true;
-      saveBlock(id, { outputs: [...outputs, { name: newName.value.trim() }] });
-      newName.value = '';
-    }
-    const detect = () => {
-      const outputs = outputsNow();
-      const names = detectOutputs(area.value).filter(n => !outputs.some(o => o.name === n));
-      if (!names.length) { toast('No new outputs found'); return; }
-      saveBlock(id, { outputs: [...outputs, ...names.map(name => ({ name }))] });
-      toast(`Added ${names.join(', ')}`);
-    };
-    const count = el('span', { class: 'count' });
-    const list = el('div');
-    const top = el('div', { class: 'dt-sect' }, area, el('div', { class: 'dt-dim dt-hint' }, SCRIPT_HINT));
-    const outs = el('div', { class: 'dt-sect' },
-      el('h4', {}, 'Outputs', count,
-        el('button', { type: 'button', class: 'mini-btn ml', title: 'Add the keys of the last return { … } in the script', onclick: detect }, 'Detect')),
-      list,
-      el('div', { class: 'out-edit' }, newName, el('button', { type: 'button', class: 'mini-btn', onclick: addOutput }, '＋ Add output')),
-      error);
-    return { id, top, outs, area, list, count, outsKey: null };
+    const b = blockOf(id);
+    const editor = createCodeEditor({
+      doc: b?.script ?? '',
+      onChange: text => scheduleSave(id, text),
+      onBlur: flushScript,
+      getInputs: () => inputSuggestions(id),
+    });
+    const top = el('div', { class: 'dt-editor' }, editor.dom);
+    return { id, top, editor };
   }
 
   function scriptTab(id) {
     const b = blockOf(id);
-    if (logicUi?.id !== id) logicUi = buildLogicUi(id);
+    if (logicUi?.id !== id) { logicUi?.editor.destroy(); logicUi = buildLogicUi(id); }
     const ui = logicUi;
     if (draft && draft.id === id && draft.text === b.script) draft = null;
     // A focused editor keeps what the user is typing; otherwise show the draft or the saved script.
-    if (document.activeElement !== ui.area) ui.area.value = draft?.id === id ? draft.text : b.script ?? '';
-    const outputs = b.outputs || [];
-    const key = JSON.stringify(outputs.map(o => o.name));
-    if (key !== ui.outsKey) {
-      ui.outsKey = key;
-      ui.count.textContent = String(outputs.length);
-      ui.list.replaceChildren(outputs.length
-        ? el('div', { class: 'logic-outs' }, outputs.map((o, i) => el('span', { class: 'logic-out' }, el('span', { class: 'vn' }, o.name),
-          iconButton('x', `Remove output ${o.name}`, () => saveBlock(id, { outputs: (blockOf(id)?.outputs || []).filter((_, j) => j !== i) })))))
-        : dim('No outputs yet. Name the keys your script returns.'));
-    }
-    return [ui.top, ui.outs];
+    if (!ui.editor.focused) ui.editor.setText(draft?.id === id ? draft.text : b.script ?? '');
+    return [ui.top];
   }
 
   function consoleTab(id, result) {
     const rows = logicConsole(result);
     if (!rows.length) return [dim(result && done(result) ? 'The script logged nothing.' : 'Not run yet.')];
+    const body = (text, values, level) => {
+      if (!values) return el('pre', {}, text);
+      return el('div', { class: 'console-values' }, values.map(v => (typeof v === 'string' ? el('span', { class: 'console-text' }, v) : renderValueTree(v, { open: level === 'return' && rows.length === 1 }))));
+    };
     return [el('div', { class: 'console-list dt-console', role: 'log', 'aria-label': 'Script console' },
-      rows.map(({ level, text }) => el('div', { class: `console-row ${level}` }, el('span', { class: 'console-level' }, level), el('pre', {}, text))))];
+      rows.map(({ level, text, values }) => el('div', { class: `console-row ${level}` }, el('span', { class: 'console-level' }, level), body(text, values, level))))];
   }
 
   // ---------- Inputs / Outputs ----------
@@ -459,6 +456,7 @@ export function createDetails(container, { onGo, onBlockChange, onClose, onOpenR
         el('td', { class: 'val-cell' }, v.value === undefined ? el('span', { class: 'dt-dim' }, 'not yet') : valueCell(v.value, { key: `in:${name}`, secret: v.secret })),
         el('td', { class: 'src' }, v.from === 'env' ? 'from environment' : ['from ', link(v.from)]));
     });
+    if (isLogic(b)) return logicIo(b, ins, result);
     const outputs = b.outputs || [];
     const rows = outputs.map((o, i) => (editing?.index === i ? editRow(b) : outRow(b, o, i, result)));
     if (editing?.index === -1) rows.push(editRow(b));
@@ -467,6 +465,25 @@ export function createDetails(container, { onGo, onBlockChange, onClose, onOpenR
       sect('Inputs', ins.length, ins.length ? el('table', { class: 'dt-iot' }, ins) : dim('This block uses no variables.')),
       el('div', { class: 'dt-sect' }, el('h4', {}, 'Outputs', el('span', { class: 'count' }, String(outputs.length)), add),
         rows.length ? el('table', { class: 'dt-iot' }, rows) : dim(isLogic(b) ? 'No outputs yet. Add one in the Script tab.' : 'No outputs yet. In the Response tab, hover a line and click ＋ Output.')),
+    ];
+  }
+
+  // A logic block's outputs follow its return object, so they are listed, not edited.
+  function logicIo(b, ins, result) {
+    const outputs = b.outputs || [];
+    const info = (iconName, text) => el('div', { class: 'dt-info' }, icon(iconName), el('span', {}, text));
+    const rows = outputs.map(o => {
+      const to = c.flow.blocks.filter(x => c.analysis.get(x.id)?.uses.some(u => u.name === o.name && u.from === b.id)).map(x => x.id);
+      let value;
+      if (result?.state === 'ok' && has(result.outputs, o.name)) value = valueCell(toText(result.outputs[o.name]), { key: `out:${o.name}`, secret: isSensitiveName(o.name) });
+      else if (result?.state === 'ok') value = el('span', { class: 'warn' }, 'not returned');
+      else value = el('span', { class: 'dt-dim' }, 'not yet');
+      return el('tr', {}, el('td', {}, el('span', { class: 'vn' }, o.name)), el('td', { class: 'val-cell' }, value),
+        el('td', { class: 'src' }, to.length ? ['to ', ...links(to)] : 'to nothing yet'));
+    });
+    return [
+      sect('Inputs', ins.length, info('info', INPUTS_NOTE), ins.length ? el('table', { class: 'dt-iot' }, ins) : dim('This script reads no inputs yet.')),
+      sect('Outputs', outputs.length, info('returnArrow', outputs.length ? OUTPUTS_NOTE : NO_OUTPUTS_NOTE), rows.length ? el('table', { class: 'dt-iot' }, rows) : null),
     ];
   }
 
@@ -765,6 +782,6 @@ export function createDetails(container, { onGo, onBlockChange, onClose, onOpenR
       sig = null;
       if (c) paint();
     },
-    destroy() { flushScript(); sizeWatch.disconnect(); root.remove(); },
+    destroy() { flushScript(); logicUi?.editor.destroy(); sizeWatch.disconnect(); root.remove(); },
   };
 }
