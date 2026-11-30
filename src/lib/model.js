@@ -1,7 +1,8 @@
 // Workspace: collections → folders → requests, plus environments.
 // Item: { id, type: 'collection'|'folder'|'request', parentId, order, name, updatedAt, deleted, ...request fields }
 // Environment: { id, name, order, vars: [{key, value, secret}], updatedAt, deleted }
-// Flow: { id, name, order, updatedAt, deleted, blocks: [{ id, kind: 'request', requestId, x, y, outputs: [{name, path}] }], edges: [{ from, to }] }
+// Flow: { id, name, order, updatedAt, deleted, blocks: [{ id, kind: 'request', requestId, x, y, outputs: [{name, path}] }], edges: [{ from, to }],
+//   notes?: [{ id, x, y, w, h, color, doc }] }
 
 export const newId = () => crypto.randomUUID();
 
@@ -90,6 +91,7 @@ function hasCycle(edges) {
 const isContainer = item => item && !item.deleted && (item.type === 'collection' || item.type === 'folder');
 const REQUEST_FIELDS = ['method', 'url', 'headers', 'body', 'script', 'name'];
 const MOCK_FIELDS = ['status', 'headers', 'body', 'delayMs'];
+const NOTE_FIELDS = ['x', 'y', 'w', 'h', 'color', 'doc'];
 
 function isDescendant(ws, id, ancestorId) {
   for (let item = ws.items[id]; item; item = ws.items[item.parentId]) {
@@ -229,7 +231,7 @@ export function applyMutation(ws, m, now) {
     }
     case 'addFlow': {
       const order = liveFlows(next).length;
-      next.flows[m.id] = { id: m.id, name: String(m.name ?? '').trim() || 'Untitled flow', order, updatedAt: now, deleted: false, blocks: [], edges: [] };
+      next.flows[m.id] = { id: m.id, name: String(m.name ?? '').trim() || 'Untitled flow', order, updatedAt: now, deleted: false, blocks: [], edges: [], notes: [] };
       return { workspace: next };
     }
     case 'updateFlow': {
@@ -258,6 +260,27 @@ export function applyMutation(ws, m, now) {
       if (!flow.blocks.some(b => b.id === m.blockId)) return { error: 'not_found' };
       const { id: _ignored, ...patch } = m.patch || {};
       touchFlow(m.id, { blocks: flow.blocks.map(b => (b.id === m.blockId ? { ...b, ...patch } : b)) });
+      return { workspace: next };
+    }
+    // Notes change one at a time, so a save sent from a stale view can't undo another note's text.
+    case 'addNote': {
+      const flow = liveFlow(m.id);
+      if (!flow) return { error: 'not_found' };
+      touchFlow(m.id, { notes: [...(flow.notes ?? []), m.note] });
+      return { workspace: next };
+    }
+    case 'updateNote': {
+      const flow = liveFlow(m.id);
+      if (!flow?.notes?.some(n => n?.id === m.noteId)) return { error: 'not_found' };
+      const patch = {};
+      for (const k of NOTE_FIELDS) if (k in (m.patch || {})) patch[k] = m.patch[k];
+      touchFlow(m.id, { notes: flow.notes.map(n => (n?.id === m.noteId ? { ...n, ...patch } : n)) });
+      return { workspace: next };
+    }
+    case 'removeNote': {
+      const flow = liveFlow(m.id);
+      if (!flow?.notes?.some(n => n?.id === m.noteId)) return { error: 'not_found' };
+      touchFlow(m.id, { notes: flow.notes.filter(n => n?.id !== m.noteId) });
       return { workspace: next };
     }
     case 'deleteFlow': {

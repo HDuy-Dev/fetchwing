@@ -240,3 +240,34 @@ test('updateBlock merges a patch into the latest copy of one block', () => {
   assert.equal(applyMutation(ws, { type: 'updateBlock', id: 'f', blockId: 'zz', patch: { x: 1 } }, 4).error, 'not_found');
   assert.equal(applyMutation(ws, { type: 'updateBlock', id: 'f', blockId: 'l', patch: { id: 'other' } }, 4).workspace.flows.f.blocks[0].id, 'l');
 });
+
+const noteWs = () => apply(emptyWorkspace(), { type: 'addFlow', id: 'f', name: 'F' }, 1);
+const note = id => ({ id, x: 0, y: 0, w: 224, h: 144, color: 'yellow', doc: { type: 'doc' } });
+
+test('note mutations change one note and leave the rest alone', () => {
+  let ws = noteWs();
+  assert.deepEqual(ws.flows.f.notes, []);
+  const D = { type: 'doc', content: [{ type: 'paragraph' }] };
+  ws = apply(ws, { type: 'addNote', id: 'f', note: note('a') }, 2);
+  ws = apply(ws, { type: 'addNote', id: 'f', note: note('b') }, 3);
+  ws = apply(ws, { type: 'updateNote', id: 'f', noteId: 'a', patch: { doc: D } }, 4);
+  ws = apply(ws, { type: 'updateNote', id: 'f', noteId: 'a', patch: { x: 32 } }, 5);
+  ws = apply(ws, { type: 'removeNote', id: 'f', noteId: 'b' }, 6);
+  assert.deepEqual(ws.flows.f.notes, [{ ...note('a'), doc: D, x: 32 }]);
+  assert.equal(ws.flows.f.updatedAt, 6);
+});
+
+test('updateNote ignores id and unknown keys, and reports a missing note', () => {
+  const ws = apply(noteWs(), { type: 'addNote', id: 'f', note: note('a') });
+  const next = apply(ws, { type: 'updateNote', id: 'f', noteId: 'a', patch: { id: 'z', evil: 1, color: 'green' } });
+  assert.deepEqual(next.flows.f.notes, [{ ...note('a'), color: 'green' }]);
+  assert.equal(applyMutation(ws, { type: 'updateNote', id: 'f', noteId: 'zz', patch: { x: 1 } }, 2).error, 'not_found');
+  assert.equal(applyMutation(ws, { type: 'removeNote', id: 'f', noteId: 'zz' }, 2).error, 'not_found');
+  assert.equal(applyMutation(ws, { type: 'addNote', id: 'nope', note: note('a') }, 2).error, 'not_found');
+});
+
+test('addNote works on a flow saved before notes existed', () => {
+  const ws = noteWs();
+  delete ws.flows.f.notes;
+  assert.equal(apply(ws, { type: 'addNote', id: 'f', note: note('a') }).flows.f.notes.length, 1);
+});

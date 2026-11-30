@@ -1,11 +1,12 @@
 // Bundles the editor libraries into ES modules the panel imports, so the extension loads no
-// code from the network: CodeMirror (scripts/codemirror-entry.js) and Prettier
-// (scripts/prettier-entry.js). Run `npm run vendor` after changing their versions.
+// code from the network: CodeMirror (scripts/codemirror-entry.js), Prettier
+// (scripts/prettier-entry.js) and Tiptap (scripts/tiptap-entry.js). Run `npm run vendor` after changing their versions.
 import { build } from 'esbuild';
 
 const bundles = [
   ['scripts/codemirror-entry.js', 'src/vendor/codemirror.js', 'CodeMirror 6, MIT license'],
   ['scripts/prettier-entry.js', 'src/vendor/prettier.js', 'Prettier 3, MIT license'],
+  ['scripts/tiptap-entry.js', 'src/vendor/tiptap.js', 'Tiptap 3 and ProseMirror, MIT license'],
 ];
 for (const [entry, outfile, what] of bundles) {
   await build({

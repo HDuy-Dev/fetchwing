@@ -28,6 +28,26 @@ export function fitView(rects, width, height, pad = 56) {
   return { x: (width - W * k) / 2 - x0 * k, y: (height - H * k) / 2 - y0 * k, k };
 }
 
+// The part of the world the canvas is showing.
+export function viewRect(view, width, height) {
+  return { x: (0 - view.x) / view.k, y: (0 - view.y) / view.k, w: width / view.k, h: height / view.k };
+}
+
+export function centerOn(view, wx, wy, width, height) {
+  return { x: width / 2 - wx * view.k, y: height / 2 - wy * view.k, k: view.k };
+}
+
+// minimap = world * k + (x, y): fits and centres every rect. No zoom limits, unlike fitView.
+export function minimapMap(rects, width, height, pad = 6) {
+  if (!rects.length) return { k: 1, x: 0, y: 0 };
+  const x0 = Math.min(...rects.map(r => r.x));
+  const y0 = Math.min(...rects.map(r => r.y));
+  const w = Math.max(...rects.map(r => r.x + r.w)) - x0;
+  const h = Math.max(...rects.map(r => r.y + r.h)) - y0;
+  const k = Math.min((width - 2 * pad) / (w || 1), (height - 2 * pad) / (h || 1));
+  return { k, x: (width - w * k) / 2 - x0 * k, y: (height - h * k) / 2 - y0 * k };
+}
+
 export const snap = n => Math.round(n / GRID) * GRID;
 
 export function midEllipsis(text, max) {

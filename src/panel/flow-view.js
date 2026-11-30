@@ -4,6 +4,7 @@ import { analyzeFlow } from '../lib/flow-graph.js';
 import { runSummary } from '../lib/flow-record.js';
 import { outputSyncs } from '../lib/logic-block.js';
 import { envVars } from '../lib/vars.js';
+import { notesOf } from '../lib/flow-note.js';
 import { createCanvas } from './flow-canvas.js';
 import { createDetails } from './flow-details.js';
 import { createRunner, flowOrigins } from './flow-runner.js';
@@ -35,6 +36,7 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     showMenu(r.left, r.bottom + 4, [
       { label: 'Request…', icon: 'search', action: addRequestBlock },
       { label: 'Logic', icon: 'terminal', action: () => canvas.addLogic() },
+      { label: 'Note', icon: 'edit', action: () => canvas.addNote() },
     ]);
   };
   const runBtn = el('button', { type: 'button', class: 'btn-primary flow-run', disabled: true, onclick: () => runOrStop() });
@@ -110,6 +112,9 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     onRunFrom: blockId => runOrStop(blockId),
     onOpenRequest,
     onLogicAdded: () => details.openTab?.('script'),
+    onNoteAdd: note => mutate({ type: 'addNote', id: flowId, note }),
+    onNoteChange: (noteId, patch) => mutate({ type: 'updateNote', id: flowId, noteId, patch }),
+    onNoteRemove: noteId => mutate({ type: 'removeNote', id: flowId, noteId }),
     store,
     viewKey: `flowView.${flowId}.${isWindow ? 'window' : 'panel'}`,
   });
@@ -136,7 +141,7 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     if (!flow) return;
     name.textContent = flow.name;
     name.title = flow.name;
-    empty.hidden = flow.blocks.length > 0;
+    empty.hidden = flow.blocks.length > 0 || notesOf(flow).length > 0;
     drawRunState(flow);
     const analysis = analyzeFlow(ws, flow, envVars(ws));
     canvas.render(ws, flow, run, analysis, selectedId);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { zoomAt, fitView, snap, midEllipsis, edgeLabel, isSensitiveName, isSensitiveHeader } from '../src/lib/flow-view.js';
+import { zoomAt, fitView, snap, midEllipsis, edgeLabel, isSensitiveName, isSensitiveHeader, viewRect, centerOn, minimapMap } from '../src/lib/flow-view.js';
 
 test('zoomAt keeps the point under the cursor and clamps', () => {
   assert.deepEqual(zoomAt({ x: 0, y: 0, k: 1 }, 2, 100, 100), { x: -100, y: -100, k: 2 });
@@ -44,4 +44,23 @@ test('sensitive names', () => {
   assert.ok(isSensitiveHeader('Authorization') && isSensitiveHeader('x-api-key') && isSensitiveHeader('Cookie'));
   assert.ok(isSensitiveHeader('Set-Cookie') && isSensitiveHeader('set-cookie'));
   assert.ok(!isSensitiveHeader('Content-Type'));
+});
+
+test('viewRect is the visible part of the world', () => {
+  assert.deepEqual(viewRect({ x: -100, y: 40, k: 2 }, 800, 600), { x: 50, y: -20, w: 400, h: 300 });
+});
+
+test('centerOn puts a world point in the middle and keeps the zoom', () => {
+  assert.deepEqual(centerOn({ x: 0, y: 0, k: 2 }, 100, 50, 800, 600), { x: 200, y: 200, k: 2 });
+});
+
+test('minimapMap fits the union of the rects and centres it', () => {
+  const m = minimapMap([{ x: 0, y: 0, w: 100, h: 100 }, { x: 900, y: 100, w: 100, h: 100 }], 180, 120, 6);
+  assert.equal(m.k, 0.168);
+  assert.equal(m.x, 6);
+  assert.ok(Math.abs(m.y - 43.2) < 1e-9);
+});
+
+test('minimapMap copes with no rects', () => {
+  assert.deepEqual(minimapMap([], 180, 120), { k: 1, x: 0, y: 0 });
 });

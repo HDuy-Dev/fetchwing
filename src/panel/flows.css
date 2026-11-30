@@ -308,3 +308,57 @@
 .vt-t, .vt-more { color: var(--faint); }
 .dt-console { border-top: 1px solid var(--divider); }
 .dt-console .console-row { padding: 3px 0; }
+
+/* ---------- minimap ---------- */
+.canvas .minimap { position: absolute; right: 10px; bottom: 46px; z-index: 3; width: 182px; height: 122px; border: 1px solid var(--control); border-radius: var(--r-lg); overflow: hidden; background: var(--surface-2); cursor: pointer; }
+.canvas .minimap[hidden] { display: none; }
+.canvas .minimap svg { display: block; }
+.canvas .minimap rect { fill: var(--control); }
+.canvas .minimap rect.ok { fill: var(--ok); }
+.canvas .minimap rect.bad { fill: var(--err); }
+.canvas .minimap rect.warn { fill: var(--warn); }
+.canvas .minimap rect.running { fill: var(--accent); }
+.canvas .minimap rect.mm-yellow { fill: #e0b300; }
+.canvas .minimap rect.mm-orange { fill: #ea7a3a; }
+.canvas .minimap rect.mm-green { fill: #2f9e5f; }
+.canvas .minimap rect.seen { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+
+/* ---------- notes ---------- */
+/* Paper colours. The text stays dark in both themes, so chosen text colours read in either. */
+.canvas .paper-yellow { --paper: #fff3b0; --band: #e0b300; --ink: #3d3000; }
+.canvas .paper-orange { --paper: #ffe1cc; --band: #ea7a3a; --ink: #5a2208; }
+.canvas .paper-green { --paper: #d3f4e0; --band: #2f9e5f; --ink: #0f3d24; }
+[data-mode="dark"] .canvas .paper-yellow { --paper: #e8d99a; --band: #c99a1b; --ink: #262000; }
+[data-mode="dark"] .canvas .paper-orange { --paper: #e9c4a6; --band: #c96f2d; --ink: #2e1503; }
+[data-mode="dark"] .canvas .paper-green { --paper: #b4dcc2; --band: #3d9a66; --ink: #082a18; }
+
+/* Above blocks: a note is stuck on top of whatever it covers. */
+.canvas .notes { position: absolute; left: 0; top: 0; z-index: 2; }
+.canvas .note { position: absolute; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); border-top: 6px solid var(--band); border-radius: 6px; box-shadow: var(--shadow); cursor: grab; user-select: none; outline: none; }
+.canvas .note.sel, .canvas .note:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+.canvas .note.dragging { cursor: grabbing; opacity: .92; }
+.canvas .note.editing { cursor: auto; user-select: text; outline: 2px solid var(--accent-line); outline-offset: 2px; }
+.canvas.space .note { cursor: grabbing; }
+.canvas .note-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 11px 12px; font-size: 14px; line-height: 1.45; }
+.canvas .note .ProseMirror { min-height: 100%; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--ink); }
+.canvas .note .ProseMirror ::selection { background: rgba(37,99,235,.28); }
+.canvas .note .ProseMirror p, .canvas .note .ProseMirror h1, .canvas .note .ProseMirror h2, .canvas .note .ProseMirror h3 { margin: 0 0 4px; line-height: 1.3; }
+.canvas .note .ProseMirror h1 { font-size: 22px; }
+.canvas .note .ProseMirror h2 { font-size: 18px; }
+.canvas .note .ProseMirror h3 { font-size: 15.5px; }
+.canvas .note-grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+.canvas .note-grip::after { content: ''; position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; border-right: 2px solid var(--band); border-bottom: 2px solid var(--band); }
+
+.canvas .note-bar { position: absolute; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: calc(100% - 8px); width: max-content; padding: 3px; background: var(--surface-2); border: 1px solid var(--control); border-radius: var(--r-lg); box-shadow: var(--shadow); cursor: default; }
+.canvas .note-bar[hidden] { display: none; }
+.canvas .note-bar button { background: none; border: 0; border-radius: var(--r-sm); color: var(--muted); }
+.canvas .note-bar .nb-b, .canvas .note-bar .nb-i { width: 26px; height: 26px; font-weight: 700; }
+.canvas .note-bar .nb-i { font: italic 600 14px Georgia, serif; }
+.canvas .note-bar .nb-b:hover, .canvas .note-bar .nb-i:hover { background: var(--hover); color: var(--text); }
+.canvas .note-bar .nb-b.on, .canvas .note-bar .nb-i.on { background: var(--accent-soft); color: var(--accent); }
+.canvas .note-bar select { height: 26px; padding: 0 2px; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-sm); font-size: 12px; }
+.canvas .note-bar .nb-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--divider); }
+.canvas .note-bar .ink, .canvas .note-bar .paper { width: 16px; height: 16px; margin: 0 2px; padding: 0; border-radius: 50%; border: 1px solid var(--control); }
+.canvas .note-bar .ink[data-color=""] { background: linear-gradient(135deg, #262000 50%, #f3f4f6 50%); }
+.canvas .note-bar .paper { border-radius: var(--r-sm); background: var(--paper); border: 2px solid var(--band); }
+.canvas .note-bar .ink.on, .canvas .note-bar .paper.on { box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 4px var(--accent); }
