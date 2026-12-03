@@ -354,21 +354,34 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       wantedImageId = image.id;
       onSelect?.(null);
       return onImageAdd?.(image);
+    }).then(res => {
+      if (res?.ok !== false) return;
+      if (wantedImageId === image.id) wantedImageId = null;
+      toast("Couldn't add the image.");
     });
   }
 
-  // Encodes each image file and places them left to right from (x, y); the rest are listed in one toast.
-  async function addImageFiles(files, x, y) {
+  // Encodes each image file and places them left to right from (x, y), or centred on it when `centred`;
+  // the rest are listed in one toast.
+  async function addImageFiles(files, x, y, centred = false) {
     if (!flow || !imageStore) return;
     const { images: accepted, rejected } = partitionFiles([...files]);
-    let left = snap(x);
-    const top = snap(y);
+    const ready = [];
     for (const file of accepted) {
       const name = file.name || 'Untitled';
       let encoded;
       try { encoded = await encodeImage(file); } catch { rejected.push({ name, reason: 'type' }); continue; }
       if (tooBig(encoded.blob.size)) { rejected.push({ name, reason: 'size' }); continue; }
-      const id = newId(), size = displaySize(encoded.width, encoded.height);
+      ready.push({ encoded, size: displaySize(encoded.width, encoded.height) });
+    }
+    if (centred && ready.length) {
+      x -= (ready.reduce((sum, r) => sum + r.size.w, 0) + GRID * (ready.length - 1)) / 2;
+      y -= ready[0].size.h / 2;
+    }
+    let left = snap(x);
+    const top = snap(y);
+    for (const { encoded, size } of ready) {
+      const id = newId();
       try {
         await addImageRecord({ id, ...encoded }, { id, x: left, y: top, ...size });
       } catch (err) {
@@ -387,7 +400,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     pickFiles().then(files => {
       if (!files?.length) return;
       const p = at ?? centerWorldPoint();
-      addImageFiles(files, p.x, p.y);
+      addImageFiles(files, p.x, p.y, !at);
     });
   }
 
@@ -649,7 +662,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     if (!isCanvasPaste({ editingNote: notes.isEditing(), targetEditable: Boolean(isEditable(e.target)), files })) return;
     e.preventDefault();
     const p = pointer ? toWorld(pointer.x, pointer.y) : centerWorldPoint();
-    addImageFiles(files, p.x, p.y);
+    addImageFiles(files, p.x, p.y, !pointer);
   };
   document.addEventListener('paste', onPaste);
 
