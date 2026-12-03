@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Fetchwing – Block ảnh trên flow (mockup)</title>
+<style>
+:root, [data-theme="dark"] {
+  --bg: #0f1520; --surface: #151d2b; --surface-2: #1b2536; --hover: #222e42; --select: #26344b;
+  --divider: #2a3648; --control: #5b6b82;
+  --text: #e6ebf2; --muted: #a3afc2; --faint: #8b98ad;
+  --accent: #2dd4bf; --accent-ink: #042f2e; --accent-soft: rgba(45,212,191,.14);
+  --get: #4ade80; --post: #fbbf24; --ok: #4ade80; --warn: #fbbf24; --err: #f87171;
+  --shadow: 0 10px 30px rgba(0,0,0,.45);
+  --arrow: #8b98ad;
+}
+[data-theme="light"] {
+  --bg: #f5f7fb; --surface: #ffffff; --surface-2: #f0f3f8; --hover: #e9eef6; --select: #dfe8f3;
+  --divider: #d8dfea; --control: #8592a6;
+  --text: #172033; --muted: #4b586c; --faint: #5f6e83;
+  --accent: #0f766e; --accent-ink: #fff; --accent-soft: rgba(13,148,136,.12);
+  --get: #15803d; --post: #a16207; --ok: #15803d; --warn: #a16207; --err: #b91c1c;
+  --shadow: 0 10px 30px rgba(15,23,42,.14);
+  --arrow: #5f6e83;
+}
+:root { --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --mono: ui-monospace, "SF Mono", Menlo, monospace; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 13px Inter, -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+/* Review chrome (not part of the product) */
+.review { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #0b0f17; color: #cbd5e1; border-bottom: 1px solid #222; font-size: 12.5px; flex-wrap: wrap; }
+[data-theme="light"] .review { background: #e9edf4; color: #334155; border-color: #d0d7e2; }
+.review b { color: inherit; }
+.review .seg { display: inline-flex; border: 1px solid currentColor; border-radius: 6px; overflow: hidden; opacity: .9; }
+.review .seg button { background: none; border: 0; padding: 4px 10px; }
+.review .seg button.on { background: var(--accent); color: var(--accent-ink); }
+.review .hint { opacity: .75; }
+
+.frame { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Flow toolbar (as today, with the new menu item) */
+.flow-toolbar { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 8px 0 12px; background: var(--surface); border-bottom: 1px solid var(--divider); flex-shrink: 0; position: relative; }
+.flow-toolbar h2 { font-size: 13px; margin: 0; font-weight: 600; }
+.flow-toolbar .sum { font: 12px var(--mono); color: var(--muted); }
+.flow-toolbar .grow { flex: 1; }
+.tb-btn { height: 26px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--control); background: var(--surface-2); }
+.tb-btn.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.btn-primary { height: 26px; padding: 0 12px; border-radius: var(--r-md); border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+.menu { position: absolute; z-index: 20; min-width: 170px; padding: 4px; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-lg); box-shadow: var(--shadow); }
+.menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; background: none; border: 0; border-radius: var(--r-sm); text-align: left; white-space: nowrap; }
+.menu button:hover:not(:disabled) { background: var(--hover); }
+.menu button:disabled { color: var(--faint); cursor: default; }
+.menu button .i { width: 16px; text-align: center; color: var(--faint); }
+.menu button.danger { color: var(--err); }
+.menu button.new { position: relative; }
+.menu button.new::after { content: "MỚI"; margin-left: auto; font: 700 9px var(--mono); color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 0 4px; }
+.menu hr { border: 0; border-top: 1px solid var(--divider); margin: 4px 2px; }
+.menu .tip { font-size: 11px; color: var(--faint); padding: 0 10px 6px 34px; }
+
+/* Canvas */
+.canvas { position: relative; flex: 1; overflow: hidden; background: var(--bg);
+  background-image: radial-gradient(circle, var(--divider) 1px, transparent 1.2px); background-size: 16px 16px; }
+.world { position: absolute; left: 0; top: 0; width: 1360px; height: 760px; transform-origin: 0 0; }
+svg.edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+svg.edges path { fill: none; stroke-width: 1.6; stroke: var(--control); }
+svg.edges path.passed { stroke: var(--accent); }
+svg.edges path.arrow { stroke: var(--arrow); stroke-dasharray: 6 4; stroke-width: 1.5; }
+svg.edges path.arrow.sel { stroke: var(--accent); stroke-width: 2.6; }
+svg.edges marker path { stroke: none; }
+.vlabel { position: absolute; font: 11px var(--mono); padding: 1px 7px; border-radius: 10px; background: var(--surface); border: 1px solid var(--accent); color: var(--accent); transform: translate(-50%, -50%); }
+
+.node { position: absolute; width: 200px; padding: 8px 10px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--divider); box-shadow: var(--shadow); }
+.node .t { display: flex; gap: 6px; font-weight: 600; font-size: 12.5px; }
+.node .m { font: 700 10px var(--mono); margin-top: 2px; }
+.node .u { font: 10px var(--mono); color: var(--faint); margin: 2px 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node .st { display: flex; align-items: center; gap: 6px; font: 11.5px var(--mono); color: var(--ok); }
+.node .st .ico { width: 14px; height: 14px; border-radius: 50%; background: var(--ok); color: var(--bg); display: inline-grid; place-items: center; font-size: 9px; font-weight: 800; }
+.port { position: absolute; width: 11px; height: 11px; border-radius: 50%; background: var(--surface-2); border: 2px solid var(--control); transform: translateY(-50%); }
+.node .port { top: 33px; }
+.port.in { left: -6px; } .port.out { right: -6px; }
+
+/* NEW: image blocks */
+.image-node { position: absolute; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--divider); box-shadow: var(--shadow); padding: 4px; cursor: grab; }
+.image-node .img { width: 100%; height: 100%; border-radius: var(--r-md); overflow: hidden; display: block; background: var(--surface-2); }
+.image-node .img svg { width: 100%; height: 100%; display: block; }
+.image-node .port { top: 50%; opacity: 0; transition: opacity .12s; }
+.image-node:hover .port, .image-node.sel .port { opacity: 1; }
+.image-node .port.out:hover { border-color: var(--accent); background: var(--accent-soft); }
+.image-node.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
+.image-node .grip { position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border-radius: 3px; background: var(--accent); border: 2px solid var(--surface); cursor: nwse-resize; display: none; }
+.image-node.sel .grip { display: block; }
+.image-node .size { position: absolute; right: 6px; bottom: -22px; font: 10.5px var(--mono); color: var(--faint); display: none; }
+.image-node.sel .size { display: block; }
+.image-placeholder { width: 100%; height: 100%; border-radius: var(--r-md); border: 1.5px dashed var(--control); display: grid; place-items: center; text-align: center; color: var(--faint); font-size: 12px; background: var(--surface-2); }
+.image-placeholder .pi { font-size: 18px; display: block; margin-bottom: 4px; opacity: .8; }
+.image-placeholder .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: spin .8s linear infinite; margin: 0 auto 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.note { position: absolute; background: #fff3b0; color: #3d3000; border-radius: 6px; padding: 14px 12px 10px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.4; }
+.note::before { content: ""; position: absolute; inset: 0 0 auto; height: 6px; background: #e0b300; border-radius: 6px 6px 0 0; }
+[data-theme="dark"] .note { background: #e8d99a; color: #262000; }
+.note b { display: block; font-size: 14px; margin-bottom: 4px; }
+
+/* Minimap + zoom */
+.minimap { position: absolute; right: 10px; bottom: 48px; width: 180px; height: 120px; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-lg); box-shadow: var(--shadow); overflow: hidden; }
+.minimap i { position: absolute; border-radius: 1.5px; }
+.minimap .mm-block { background: var(--ok); opacity: .8; }
+.minimap .mm-image { background: var(--control); opacity: .7; }
+.minimap .mm-note { background: #e0b300; opacity: .8; }
+.minimap .vp { position: absolute; border: 1.5px solid var(--accent); border-radius: 2px; }
+.zoom { position: absolute; right: 10px; bottom: 10px; display: flex; border: 1px solid var(--control); border-radius: var(--r-lg); overflow: hidden; background: var(--surface-2); }
+.zoom span { height: 28px; min-width: 30px; padding: 0 8px; display: grid; place-items: center; font: 12px var(--mono); color: var(--muted); }
+.zoom .pct { min-width: 54px; border-left: 1px solid var(--divider); border-right: 1px solid var(--divider); }
+
+.toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--err); color: var(--text); padding: 8px 14px; border-radius: var(--r-lg); box-shadow: var(--shadow); font-size: 12.5px; }
+.toast b { color: var(--err); }
+.toast ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+
+/* Review fixes */
+.image-node .grip::before { content: ""; position: absolute; inset: -7px; } /* 26px hit area */
+.image-node .size { display: none !important; }
+.image-node.resizing .size { display: block !important; background: var(--surface); border: 1px solid var(--divider); border-radius: 4px; padding: 0 5px; }
+.image-node.resizing .img { outline: 1.5px dashed var(--accent); outline-offset: 3px; }
+.image-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.image-node.drop-target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
+.image-node.drop-target .port.in { opacity: 1; border-color: var(--accent); background: var(--accent-soft); }
+svg.edges path.linking { stroke: var(--accent); stroke-dasharray: 4 3; }
+.image-placeholder small { display: block; margin-top: 4px; font-size: 11px; color: var(--faint); opacity: .85; }
+.image-placeholder a { color: var(--accent); text-decoration: none; }
+.image-overlay .close { position: absolute; top: 10px; right: 12px; width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(15,21,32,.7); color: #e6ebf2; font-size: 18px; line-height: 1; }
+.image-overlay .close:hover { background: rgba(45,212,191,.25); }
+.image-overlay .cap { right: 54px !important; top: 18px !important; }
+
+/* Drop hint */
+.dropzone { position: absolute; inset: 10px; border: 2px dashed var(--accent); border-radius: 12px; background: var(--accent-soft); display: grid; place-items: center; color: var(--accent); font-weight: 600; font-size: 14px; pointer-events: none; }
+
+/* Overlay */
+.image-overlay { position: absolute; inset: 0; z-index: 30; background: rgba(5,8,14,.78); display: grid; place-items: center; padding: 36px; }
+.image-overlay .big { width: min(900px, 92%); aspect-ratio: 16/10; background: var(--surface); border-radius: 10px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.image-overlay .big svg { width: 100%; height: 100%; display: block; }
+.image-overlay .cap { position: absolute; top: 14px; right: 18px; color: #cbd5e1; font-size: 12px; }
+
+/* Callouts explaining the mockup */
+.callout { position: absolute; z-index: 25; max-width: 240px; font-size: 13px; line-height: 1.4; background: #4338ca; color: #eef2ff; padding: 6px 9px; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.callout::before { content: attr(data-n); display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #eef2ff; color: #4338ca; font-weight: 800; font-size: 10px; margin-right: 6px; }
+body.no-callouts .callout { display: none; }
+</style>
+</head>
+<body>
+<div class="review">
+  <b>Mockup block ảnh — để duyệt</b>
+  <span class="seg" id="scene">
+    <button data-s="canvas" class="on">1. Canvas</button>
+    <button data-s="add">2. Thêm ảnh</button>
+    <button data-s="menu">3. Menu chuột phải</button>
+    <button data-s="overlay">4. Xem phóng to</button>
+    <button data-s="link">5. Nối &amp; resize</button>
+  </span>
+  <span class="seg" id="theme"><button data-t="dark" class="on">Tối</button><button data-t="light">Sáng</button></span>
+  <label class="hint"><input type="checkbox" id="cb" checked> Chú thích</label>
+  <span class="hint">Nhấp vào ảnh hoặc mũi tên để chọn.</span>
+</div>
+
+<div class="frame">
+  <div class="flow-toolbar">
+    <span style="color:var(--faint)">⟐</span><h2>Đăng nhập &amp; xem hồ sơ</h2>
+    <span class="sum">3 blocks · 3 ảnh</span>
+    <span class="grow"></span>
+    <button class="tb-btn" id="addBtn">＋ Block</button>
+    <button class="btn-primary">▶ Run</button>
+    <div class="menu" id="addMenu" style="display:none; right: 78px; top: 34px;">
+      <button><span class="i">⌕</span>Request…</button>
+      <button><span class="i">›_</span>Logic</button>
+      <button><span class="i">✎</span>Note</button>
+      <button class="new"><span class="i">▣</span>Image…</button>
+    </div>
+  </div>
+
+  <div class="canvas" id="canvas">
+    <div class="world">
+      <svg class="edges" width="1400" height="800">
+        <defs>
+          <marker id="fw-arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" style="fill: var(--arrow)"/>
+          </marker>
+          <marker id="fw-arrowhead-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" style="fill: var(--accent)"/>
+          </marker>
+        </defs>
+        <!-- run edges (solid, as today) -->
+        <path class="passed" d="M300 153 C 360 153, 380 153, 440 153"/>
+        <path class="passed" d="M640 153 C 700 153, 720 153, 780 153"/>
+        <!-- NEW: arrows (dashed + head) -->
+        <path class="arrow" data-a="1" marker-end="url(#fw-arrowhead)" d="M200 351 C 200 300, 200 240, 200 196"/>
+        <path class="arrow" data-a="2" marker-end="url(#fw-arrowhead)" d="M420 405 C 470 405, 490 405, 538 405"/>
+        <path class="arrow" data-a="3" marker-end="url(#fw-arrowhead)" d="M540 351 C 540 300, 540 240, 540 196"/>
+        <path class="arrow" data-a="4" marker-end="url(#fw-arrowhead)" d="M980 153 C 1020 153, 1020 360, 1058 360"/>
+        <path class="linking" id="linking" style="display:none" d="M980 153 C 1040 153, 1020 548, 1058 548"/>
+      </svg>
+      <span class="vlabel" style="left:370px; top:153px">token</span>
+      <span class="vlabel" style="left:710px; top:153px">userId</span>
+
+      <!-- Request / logic blocks (as today) -->
+      <div class="node" style="left:100px; top:120px">
+        <span class="port in"></span><span class="port out"></span>
+        <div class="t"><span class="m" style="color:var(--post)">POST</span><span>Login</span></div>
+        <div class="u">{{base}}/auth/login</div>
+        <div class="st"><span class="ico">✓</span>200 · 182 ms</div>
+      </div>
+      <div class="node" style="left:440px; top:120px">
+        <span class="port in"></span><span class="port out"></span>
+        <div class="t"><span class="m" style="color:var(--get)">GET</span><span>Me</span></div>
+        <div class="u">{{base}}/users/me</div>
+        <div class="st"><span class="ico">✓</span>200 · 96 ms</div>
+      </div>
+      <div class="node" style="left:780px; top:120px">
+        <span class="port in"></span><span class="port out"></span>
+        <div class="t"><span class="m" style="color:var(--get)">GET</span><span>Orders</span></div>
+        <div class="u">{{base}}/users/{{userId}}/orders</div>
+        <div class="st"><span class="ico">✓</span>200 · 240 ms</div>
+      </div>
+
+      <!-- NEW: image block — login screenshot -->
+      <div class="image-node" tabindex="0" role="button" aria-label="Image" data-img="login" style="left:100px; top:352px; width:320px; height:200px">
+        <span class="port in"></span><span class="port out"></span>
+        <div class="img"><svg viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice">
+          <rect width="320" height="200" fill="#eef2f7"/>
+          <rect width="320" height="22" fill="#1e293b"/><circle cx="12" cy="11" r="3.5" fill="#f87171"/><circle cx="24" cy="11" r="3.5" fill="#fbbf24"/><circle cx="36" cy="11" r="3.5" fill="#4ade80"/>
+          <rect x="60" y="6" width="200" height="10" rx="5" fill="#334155"/>
+          <rect x="90" y="38" width="140" height="146" rx="10" fill="#fff" stroke="#dbe3ee"/>
+          <rect x="140" y="50" width="40" height="8" rx="4" fill="#0f766e"/>
+          <text x="160" y="76" text-anchor="middle" font-family="Inter,sans-serif" font-size="10" font-weight="700" fill="#172033">Sign in</text>
+          <rect x="104" y="86" width="112" height="16" rx="4" fill="#f5f7fb" stroke="#cbd5e1"/><text x="110" y="97" font-family="Inter" font-size="7" fill="#64748b">email@company.com</text>
+          <rect x="104" y="108" width="112" height="16" rx="4" fill="#f5f7fb" stroke="#cbd5e1"/><text x="110" y="119" font-family="Inter" font-size="7" fill="#64748b">••••••••</text>
+          <rect x="104" y="134" width="112" height="18" rx="4" fill="#0f766e"/><text x="160" y="146" text-anchor="middle" font-family="Inter" font-size="8" font-weight="700" fill="#fff">Continue</text>
+          <text x="160" y="170" text-anchor="middle" font-family="Inter" font-size="6.5" fill="#94a3b8">Forgot password?</text>
+        </svg></div>
+        <span class="grip"></span><span class="size">320 × 200</span>
+      </div>
+
+      <!-- NEW: image block — profile screenshot (selected) -->
+      <div class="image-node sel" tabindex="0" role="button" aria-label="Image" data-img="profile" style="left:540px; top:352px; width:320px; height:200px">
+        <span class="port in"></span><span class="port out"></span>
+        <div class="img"><svg viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice">
+          <rect width="320" height="200" fill="#f5f7fb"/>
+          <rect width="320" height="22" fill="#1e293b"/><circle cx="12" cy="11" r="3.5" fill="#f87171"/><circle cx="24" cy="11" r="3.5" fill="#fbbf24"/><circle cx="36" cy="11" r="3.5" fill="#4ade80"/>
+          <rect x="60" y="6" width="200" height="10" rx="5" fill="#334155"/>
+          <rect y="22" width="70" height="178" fill="#fff" stroke="#e2e8f0"/>
+          <rect x="12" y="36" width="46" height="7" rx="3" fill="#0f766e"/>
+          <rect x="12" y="52" width="40" height="6" rx="3" fill="#cbd5e1"/><rect x="12" y="66" width="44" height="6" rx="3" fill="#cbd5e1"/><rect x="12" y="80" width="34" height="6" rx="3" fill="#cbd5e1"/>
+          <circle cx="108" cy="56" r="18" fill="#99f6e4"/><text x="108" y="61" text-anchor="middle" font-family="Inter" font-size="12" font-weight="700" fill="#0f766e">DL</text>
+          <text x="134" y="52" font-family="Inter" font-size="10" font-weight="700" fill="#172033">Duy Le</text>
+          <text x="134" y="64" font-family="Inter" font-size="7" fill="#64748b">Admin · id 4821</text>
+          <rect x="86" y="88" width="220" height="44" rx="6" fill="#fff" stroke="#e2e8f0"/>
+          <rect x="96" y="98" width="70" height="6" rx="3" fill="#94a3b8"/><rect x="96" y="112" width="160" height="6" rx="3" fill="#cbd5e1"/>
+          <rect x="86" y="140" width="220" height="44" rx="6" fill="#fff" stroke="#e2e8f0"/>
+          <rect x="96" y="150" width="56" height="6" rx="3" fill="#94a3b8"/><rect x="96" y="164" width="130" height="6" rx="3" fill="#cbd5e1"/>
+        </svg></div>
+        <span class="grip"></span><span class="size">320 × 200</span>
+      </div>
+
+      <!-- NEW: placeholder — downloading -->
+      <div class="image-node" tabindex="0" role="button" aria-label="Image" data-img="dl" style="left:1060px; top:280px; width:260px; height:160px">
+        <span class="port in"></span><span class="port out"></span>
+        <div class="image-placeholder"><div><div class="spin"></div>Downloading…</div></div>
+      </div>
+      <!-- NEW: placeholder — not on device -->
+      <div class="image-node" tabindex="0" role="button" aria-label="Image" data-img="missing" style="left:1060px; top:470px; width:260px; height:160px">
+        <span class="port in"></span><span class="port out"></span>
+        <div class="image-placeholder"><div><span class="pi">▣</span>Image not on this device<small><a href="#">Sign in to sync</a> to load it</small></div></div>
+      </div>
+
+      <div class="menu" id="imgMenu" style="display:none; left:870px; top:80px">
+      <button><span class="i">⧉</span>Duplicate</button>
+      <button disabled title="Image not downloaded yet"><span class="i">⧉</span>Duplicate</button>
+      <div class="tip">↑ khi ảnh chưa tải về: tắt, tooltip “Image not downloaded yet”</div>
+      <hr>
+      <button class="danger"><span class="i">🗑</span>Delete</button>
+    </div>
+      <div class="menu" id="canvasMenu" style="display:none; left:700px; top:620px">
+      <button><span class="i">＋</span>Add note</button>
+      <button class="new"><span class="i">▣</span>Add image</button>
+    </div>
+      <div class="menu" id="arrowMenu" style="display:none; left:440px; top:420px">
+      <button class="danger"><span class="i">🗑</span>Delete</button>
+    </div>
+      <!-- callouts (review only) -->
+      <div class="callout c-canvas" data-n="1" style="left:880px; top:230px">Block ảnh: khung viền mỏng như block thường, không có trạng thái chạy.</div>
+      <div class="callout c-canvas" data-n="2" style="left:220px; top:250px">Mũi tên: nét đứt + đầu nhọn. Cạnh chạy vẫn là nét liền.</div>
+      <div class="callout c-canvas" data-n="3" style="left:560px; top:585px">Đang chọn: viền xanh, nút kéo ở góc để resize (giữ tỉ lệ). Cổng nối hiện khi hover/chọn.</div>
+      <div class="callout c-canvas" data-n="4" style="left:1060px; top:645px">Ảnh chưa có trên máy: giữ nguyên kích thước, không làm lệch layout.</div>
+      <div class="callout c-link" data-n="1" style="left:1010px; top:640px; display:none">Đang kéo từ cổng ra của Orders: ảnh dưới con trỏ sáng lên làm đích thả → tạo mũi tên, không tạo cạnh chạy.</div>
+      <div class="callout c-link" data-n="2" style="left:560px; top:585px; display:none">Đang resize: khung nét đứt + kích thước hiện ra, chỉ trong lúc kéo. Nút góc có vùng bấm 26px.</div>
+      <div class="callout c-add" data-n="3" style="left:420px; top:690px; display:none">Lỗi nêu rõ lý do từng file.</div>
+      <div class="callout c-add" data-n="2" style="left:120px; top:40px; display:none">Kéo thả file vào canvas, hoặc ⌘V ảnh vừa chụp. Ảnh mới rộng tối đa 480px.</div>
+      <div class="callout c-menu" data-n="1" style="left:1080px; top:40px; display:none">Chuột phải trên ảnh → Duplicate / Delete.</div>
+      <div class="callout c-menu" data-n="2" style="left:900px; top:700px; display:none">Chuột phải trên vùng trống của canvas.</div>
+      <div class="callout c-menu" data-n="3" style="left:250px; top:470px; display:none">Mũi tên đang chọn (xanh, đậm): Delete hoặc chuột phải → Delete.</div>
+      <div class="note" style="left:100px; top:600px; width:300px; height:110px">
+        <b>Bước 1 → 2</b>Đăng nhập bằng tài khoản admin, sau đó trang hồ sơ hiện tên và id người dùng.
+      </div>
+    </div>
+
+    <!-- per-scene layers -->
+    <div class="dropzone" id="dropzone" style="display:none">Thả ảnh vào đây để thêm vào flow</div>
+    <div class="toast" id="toast" style="display:none"><b>Couldn't add 2 files</b><ul><li>api-spec.pdf — not an image</li><li>full-page.png — over 2 MB after compressing</li></ul></div>
+
+            
+    <div class="minimap">
+      <i class="mm-block" style="left:17px; top:31px; width:24px; height:10px"></i>
+      <i class="mm-block" style="left:58px; top:31px; width:24px; height:10px"></i>
+      <i class="mm-block" style="left:99px; top:31px; width:24px; height:10px"></i>
+      <i class="mm-image" style="left:17px; top:59px; width:39px; height:24px"></i>
+      <i class="mm-image" style="left:58px; top:59px; width:39px; height:24px"></i>
+      <i class="mm-image" style="left:133px; top:50px; width:31px; height:19px"></i>
+      <i class="mm-image" style="left:133px; top:73px; width:31px; height:19px"></i>
+      <i class="mm-note" style="left:17px; top:90px; width:36px; height:13px"></i>
+      <span class="vp" style="left:8px; top:14px; width:120px; height:92px"></span>
+    </div>
+    <div class="zoom"><span>−</span><span class="pct">100%</span><span>+</span><span>⤢</span></div>
+
+    <div class="image-overlay" id="overlay" style="display:none">
+      <span class="cap">Esc hoặc nhấp ra ngoài để đóng</span><button class="close" aria-label="Close" title="Close (Esc)">×</button>
+      <div class="big"><svg viewBox="0 0 320 200" id="bigsvg"></svg></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+function seg(id, fn) {
+  $$(`#${id} button`).forEach(b => b.onclick = () => { $$(`#${id} button`).forEach(x => x.classList.toggle('on', x === b)); fn(b); });
+}
+seg('theme', b => document.documentElement.dataset.theme = b.dataset.t);
+$('#cb').onchange = e => document.body.classList.toggle('no-callouts', !e.target.checked);
+
+function selectArrow(n) {
+  $$('svg.edges path.arrow').forEach(p => {
+    const on = p.dataset.a === String(n);
+    p.classList.toggle('sel', on);
+    p.setAttribute('marker-end', on ? 'url(#fw-arrowhead-sel)' : 'url(#fw-arrowhead)');
+  });
+}
+function selectImg(key) {
+  $$('.image-node').forEach(n => n.classList.toggle('sel', n.dataset.img === key));
+}
+const show = (sel, on) => $(sel).style.display = on ? '' : 'none';
+function scene(s) {
+  show('#addMenu', s === 'add'); $('#addBtn').classList.toggle('on', s === 'add');
+  show('#dropzone', s === 'add'); show('#toast', s === 'add');
+  show('#imgMenu', s === 'menu'); show('#canvasMenu', s === 'menu'); show('#arrowMenu', s === 'menu');
+  show('#overlay', s === 'overlay');
+  for (const k of ['canvas', 'add', 'menu', 'link']) $$(`.c-${k}`).forEach(c => c.style.display = k === s ? '' : 'none');
+  show('#linking', s === 'link');
+  $('[data-img="missing"]').classList.toggle('drop-target', s === 'link');
+  $('[data-img="profile"]').classList.toggle('resizing', s === 'link');
+  if (s === 'menu') { selectImg('profile'); selectArrow(2); }
+  else if (s === 'canvas') { selectImg('profile'); selectArrow(0); }
+  else { selectArrow(0); }
+  if (s === 'overlay') $('#bigsvg').innerHTML = $('[data-img="profile"] svg').innerHTML;
+}
+seg('scene', b => scene(b.dataset.s));
+
+// light interactivity: click to select image / arrow, dblclick to enlarge
+$$('.image-node').forEach(n => {
+  n.addEventListener('click', () => { selectImg(n.dataset.img); selectArrow(0); });
+  n.addEventListener('dblclick', () => {
+    const svg = n.querySelector('.img svg'); if (!svg) return;
+    $('#bigsvg').innerHTML = svg.innerHTML; show('#overlay', true);
+  });
+});
+$$('svg.edges path.arrow').forEach(p => { p.style.pointerEvents = 'stroke'; p.style.cursor = 'pointer'; p.addEventListener('click', e => { e.stopPropagation(); selectImg(null); selectArrow(p.dataset.a); }); });
+$('#overlay').onclick = () => show('#overlay', false);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') show('#overlay', false); });
+function fitWorld() {
+  const c = $('#canvas'), k = Math.min(1, (c.clientWidth - 20) / 1360, (c.clientHeight - 10) / 760);
+  $('.world').style.transform = `translate(10px, 6px) scale(${k})`;
+  $('.pct').textContent = Math.round(k * 100) + '%';
+}
+addEventListener('resize', fitWorld); fitWorld();
+scene('canvas');
+</script>
+</body>
+</html>
