@@ -279,3 +279,69 @@ test('addNote works on a flow saved before notes existed', () => {
   delete ws.flows.f.notes;
   assert.equal(apply(ws, { type: 'addNote', id: 'f', note: note('a') }).flows.f.notes.length, 1);
 });
+
+const img = id => ({ id, x: 0, y: 0, w: 200, h: 100 });
+const imgWs = () => apply(apply(emptyWorkspace(), { type: 'addFlow', id: 'f', name: 'F' }, 1), {
+  type: 'updateFlow', id: 'f', patch: { blocks: [{ id: 'b1', kind: 'request', requestId: 'r', x: 0, y: 0, outputs: [] }, { id: 'b2', kind: 'request', requestId: 'r', x: 0, y: 0, outputs: [] }] },
+}, 1);
+
+test('a new flow has no images or arrows', () => {
+  const ws = apply(emptyWorkspace(), { type: 'addFlow', id: 'f', name: 'F' });
+  assert.deepEqual(ws.flows.f.images, []);
+  assert.deepEqual(ws.flows.f.arrows, []);
+});
+
+test('updateImage applies only x, y, w and h', () => {
+  let ws = apply(imgWs(), { type: 'addImage', id: 'f', image: img('i1') }, 2);
+  ws = apply(ws, { type: 'updateImage', id: 'f', imageId: 'i1', patch: { x: 5, w: 200, id: 'evil', foo: 1 } }, 3);
+  assert.deepEqual(ws.flows.f.images, [{ ...img('i1'), x: 5 }]);
+  assert.equal(ws.flows.f.updatedAt, 3);
+  assert.equal(applyMutation(ws, { type: 'updateImage', id: 'f', imageId: 'zz', patch: { x: 1 } }, 4).error, 'not_found');
+  assert.equal(applyMutation(ws, { type: 'removeImage', id: 'f', imageId: 'zz' }, 4).error, 'not_found');
+  assert.equal(applyMutation(ws, { type: 'addImage', id: 'nope', image: img('i2') }, 4).error, 'not_found');
+});
+
+test('addArrow accepts image to block and rejects block to block and duplicates', () => {
+  let ws = apply(imgWs(), { type: 'addImage', id: 'f', image: img('i1') });
+  ws = apply(ws, { type: 'addArrow', id: 'f', arrow: { from: 'i1', to: 'b1' } });
+  assert.deepEqual(ws.flows.f.arrows, [{ from: 'i1', to: 'b1' }]);
+  assert.equal(applyMutation(ws, { type: 'addArrow', id: 'f', arrow: { from: 'b1', to: 'b2' } }, 2).error, 'invalid_arrow');
+  assert.equal(applyMutation(ws, { type: 'addArrow', id: 'f', arrow: { from: 'i1', to: 'b1' } }, 2).error, 'invalid_arrow');
+});
+
+test('removeArrow removes one arrow and reports a missing one', () => {
+  let ws = apply(imgWs(), { type: 'addImage', id: 'f', image: img('i1') });
+  ws = apply(ws, { type: 'addArrow', id: 'f', arrow: { from: 'i1', to: 'b1' } });
+  ws = apply(ws, { type: 'addArrow', id: 'f', arrow: { from: 'i1', to: 'b2' } });
+  assert.equal(applyMutation(ws, { type: 'removeArrow', id: 'f', arrow: { from: 'b1', to: 'i1' } }, 2).error, 'not_found');
+  ws = apply(ws, { type: 'removeArrow', id: 'f', arrow: { from: 'i1', to: 'b1' } });
+  assert.deepEqual(ws.flows.f.arrows, [{ from: 'i1', to: 'b2' }]);
+});
+
+test('removeImage removes the image and its arrows', () => {
+  let ws = apply(imgWs(), { type: 'addImage', id: 'f', image: img('i1') });
+  ws = apply(ws, { type: 'addImage', id: 'f', image: img('i2') });
+  ws = apply(ws, { type: 'addArrow', id: 'f', arrow: { from: 'i1', to: 'b1' } });
+  ws = apply(ws, { type: 'addArrow', id: 'f', arrow: { from: 'b2', to: 'i1' } });
+  ws = apply(ws, { type: 'addArrow', id: 'f', arrow: { from: 'i2', to: 'b1' } });
+  ws = apply(ws, { type: 'removeImage', id: 'f', imageId: 'i1' });
+  assert.deepEqual(ws.flows.f.images, [img('i2')]);
+  assert.deepEqual(ws.flows.f.arrows, [{ from: 'i2', to: 'b1' }]);
+});
+
+test('updateFlow dropping a block drops arrows to it', () => {
+  let ws = apply(imgWs(), { type: 'addImage', id: 'f', image: img('i1') });
+  ws = apply(ws, { type: 'addArrow', id: 'f', arrow: { from: 'i1', to: 'b1' } });
+  ws = apply(ws, { type: 'addArrow', id: 'f', arrow: { from: 'i1', to: 'b2' } });
+  ws = apply(ws, { type: 'updateFlow', id: 'f', patch: { blocks: ws.flows.f.blocks.filter(b => b.id !== 'b1') } });
+  assert.deepEqual(ws.flows.f.arrows, [{ from: 'i1', to: 'b2' }]);
+});
+
+test('addImage works on a flow saved before images existed', () => {
+  const ws = imgWs();
+  delete ws.flows.f.images;
+  delete ws.flows.f.arrows;
+  const next = apply(ws, { type: 'addImage', id: 'f', image: img('i1') });
+  assert.equal(next.flows.f.images.length, 1);
+  assert.deepEqual(apply(next, { type: 'addArrow', id: 'f', arrow: { from: 'i1', to: 'b1' } }).flows.f.arrows, [{ from: 'i1', to: 'b1' }]);
+});
