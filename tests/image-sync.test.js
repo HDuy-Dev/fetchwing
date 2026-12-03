@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createImageSync } from '../src/lib/image-sync.js';
+import { FileMissing } from '../src/lib/drive-store.js';
 import { IMAGE_GRACE_MS } from '../src/lib/flow-image.js';
 
 const DAY = 86400000;
@@ -168,4 +169,37 @@ test('an upload failure for one image does not stop the others', async () => {
   await createImageSync({ store, drive, now: () => T0 }).run({ email: 'me@x.com', workspace: ws('a', 'b') });
   assert.equal(store.m.get('a').uploaded, false);
   assert.equal(store.m.get('b').uploaded, true);
+});
+
+test('a null orphanedAt means not orphaned and is marked, not deleted', async () => {
+  const store = memStore([rec('a', { orphanedAt: null })]);
+  await createImageSync({ store, drive: fakeDrive(), now: () => T0 }).run({ email: null, workspace: ws() });
+  assert.equal(store.m.get('a').orphanedAt, T0);
+});
+
+test('a workspace without flows leaves records untouched', async () => {
+  const store = memStore([rec('a', { orphanedAt: T0 - 30 * DAY })]);
+  const drive = fakeDrive();
+  const out = await createImageSync({ store, drive, now: () => T0 }).run({ email: 'me@x.com', workspace: undefined });
+  assert.deepEqual(out, { downloaded: [] });
+  assert.deepEqual(drive.calls, []);
+  assert.equal(store.m.get('a').orphanedAt, T0 - 30 * DAY);
+});
+
+test('marking orphans does not overwrite a record changed since the snapshot', async () => {
+  const store = memStore([rec('a')]);
+  const realAll = store.all;
+  store.all = async () => { const snap = await realAll(); store.m.set('a', { ...store.m.get('a'), uploaded: true, driveFileId: 'F' }); return snap; };
+  await createImageSync({ store, drive: fakeDrive(), now: () => T0 }).run({ email: null, workspace: ws() });
+  assert.equal(store.m.get('a').driveFileId, 'F');
+  assert.equal(store.m.get('a').orphanedAt, T0);
+});
+
+test('a FileMissing from trashFile counts as trashed', async () => {
+  const mk = () => memStore([rec('a', { uploaded: true, driveFileId: 'F', account: 'me@x.com', orphanedAt: T0 - 8 * DAY })]);
+  const store = mk();
+  const drive = fakeDrive();
+  drive.trashFile = async () => { throw new FileMissing('gone'); };
+  await createImageSync({ store, drive, now: () => T0 }).run({ email: 'me@x.com', workspace: ws() });
+  assert.equal(store.m.has('a'), false);
 });

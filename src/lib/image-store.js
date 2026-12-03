@@ -12,7 +12,12 @@ export function openImageStore(idb = indexedDB) {
   const open = () => dbPromise ||= new Promise((resolve, reject) => {
     const req = idb.open(DB_NAME, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => { dbPromise = null; };
+      db.onversionchange = () => { db.close(); dbPromise = null; };
+      resolve(db);
+    };
     req.onerror = () => { dbPromise = null; reject(req.error); };
   });
   const run = async (mode, fn) => {
@@ -23,6 +28,7 @@ export function openImageStore(idb = indexedDB) {
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
     });
+    done.catch(() => {});
     const result = await wrap(fn(tx.objectStore(STORE)));
     await done;
     return result;
