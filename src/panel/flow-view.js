@@ -6,6 +6,7 @@ import { outputSyncs } from '../lib/logic-block.js';
 import { envVars } from '../lib/vars.js';
 import { notesOf } from '../lib/flow-note.js';
 import { imagesOf } from '../lib/flow-image.js';
+import { GOOGLE_CLIENT_ID } from '../config.js';
 import { openImageStore } from '../lib/image-store.js';
 import { createCanvas } from './flow-canvas.js';
 import { createDetails } from './flow-details.js';
@@ -115,7 +116,7 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
 
   // Images show "Downloading…" while sync is on, and a sign-in link while it is off.
   let sync = { state: 'off' };
-  const getSync = () => ({ signedIn: !['off', 'signin'].includes(sync.state), syncing: sync.state === 'syncing' });
+  const getSync = () => ({ signedIn: !['off', 'signin'].includes(sync.state), syncing: sync.state === 'syncing', available: Boolean(GOOGLE_CLIENT_ID) });
 
   // The canvas is made once per mounted flow so pan, zoom, selection and drags survive updates.
   const canvas = createCanvas(body, {

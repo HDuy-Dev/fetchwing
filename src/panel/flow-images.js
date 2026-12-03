@@ -8,7 +8,7 @@ import { el, showMenu } from './ui.js';
 const LAYOUT_KEYS = ['x', 'y', 'w', 'h'];
 
 // options: { world, root (unused), track(event, { move, end }), isPanning(), getZoom(), store (openImageStore()),
-//            getSync() -> { signedIn, syncing }, onSelect(imageId), onLayout(), onPatch(imageId, patch) -> Promise<{ok}>,
+//            getSync() -> { signedIn, syncing, available }, onSelect(imageId), onLayout(), onPatch(imageId, patch) -> Promise<{ok}>,
 //            onRemove(imageId), onDuplicate?(imageId), onPortDown?(event, imageId), onSignIn?() }
 export function createImages({ world, track, isPanning, getZoom, store, getSync, onSelect, onLayout, onPatch, onRemove,
   onDuplicate = () => {}, onPortDown = () => {}, onSignIn = () => {} }) {
@@ -47,14 +47,20 @@ export function createImages({ world, track, isPanning, getZoom, store, getSync,
       body = el('img', { class: 'img', src: entry.url, alt: '', draggable: 'false' });
     } else if (entry.state === 'loading') {
       body = el('div', { class: 'image-placeholder' });
-    } else if (getSync().signedIn) {
-      body = el('div', { class: 'image-placeholder' }, el('div', {}, el('div', { class: 'spin', 'aria-hidden': 'true' }), 'Downloading…'));
     } else {
-      const link = el('a', { href: '#', onclick: e => { e.preventDefault(); onSignIn(); } }, 'Sign in to sync');
-      link.addEventListener('pointerdown', e => e.stopPropagation()); // a press on the link must not start a drag
-      body = el('div', { class: 'image-placeholder' }, el('div', {},
-        el('span', { class: 'pi', 'aria-hidden': 'true' }, '▣'), 'Image not on this device',
-        el('small', {}, link, ' to load it')));
+      const { signedIn, syncing, available } = getSync();
+      if (signedIn && syncing) {
+        body = el('div', { class: 'image-placeholder' }, el('div', {}, el('div', { class: 'spin', 'aria-hidden': 'true' }), 'Downloading…'));
+      } else {
+        const note = [];
+        if (!signedIn && available) {
+          const link = el('a', { href: '#', onclick: e => { e.preventDefault(); onSignIn(); } }, 'Sign in to sync');
+          link.addEventListener('pointerdown', e => e.stopPropagation()); // a press on the link must not start a drag
+          note.push(el('small', {}, link, ' to load it'));
+        }
+        body = el('div', { class: 'image-placeholder' }, el('div', {},
+          el('span', { class: 'pi', 'aria-hidden': 'true' }, '▣'), 'Image not on this device', ...note));
+      }
     }
     entry.body.replaceWith(body);
     entry.body = body;

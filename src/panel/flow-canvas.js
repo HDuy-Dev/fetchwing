@@ -52,7 +52,7 @@ function statusOf(entry, result) {
 // options: { onSelect(blockId|null), onChange(patch) -> Promise<{ok}>, onRunFrom(blockId), onOpenRequest(requestId),
 //            onBlockChange(blockId, patch) -> Promise<{ok}>, onLogicAdded?(blockId), store?, viewKey? (where the pan/zoom is kept),
 //            onNoteAdd(note), onNoteChange(noteId, patch), onNoteRemove(noteId), each -> Promise<{ok}>,
-//            imageStore (openImageStore()), getSync() -> { signedIn, syncing }, onSignIn(),
+//            imageStore (openImageStore()), getSync() -> { signedIn, syncing, available }, onSignIn(),
 //            onImageAdd(image), onImageChange(imageId, patch), onImageRemove(imageId), each -> Promise<{ok}>,
 //            onArrowAdd({ from, to }), onArrowRemove({ from, to }), each -> Promise<{ok}>,
 //            pickFiles() -> Promise<File[]> (opens the file picker; must be called during a click) }
@@ -260,7 +260,11 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       const d = `M${x1} ${y1} C ${x1 + dx1} ${y1 + dy1}, ${x2 + dx2} ${y2 + dy2}, ${x2} ${y2}`;
       const sel = sameEdge(arrow, selectedArrow);
       const hit = svgEl('path', { d, class: 'hit' });
-      hit.addEventListener('pointerdown', ev => { ev.stopPropagation(); if (ev.button === 0) selectArrow(arrow); });
+      hit.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0 || spaceDown) return; // middle button and Space still pan
+        ev.stopPropagation();
+        selectArrow(arrow);
+      });
       hit.addEventListener('contextmenu', ev => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -441,12 +445,12 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       x -= (ready.reduce((sum, r) => sum + r.size.w, 0) + GRID * (ready.length - 1)) / 2;
       y -= ready[0].size.h / 2;
     }
-    let left = snap(x);
+    let left = x;
     const top = snap(y);
     for (const { encoded, size } of ready) {
       const id = newId();
       try {
-        await addImageRecord({ id, ...encoded }, { id, x: left, y: top, ...size });
+        await addImageRecord({ id, ...encoded }, { id, x: snap(left), y: top, ...size });
       } catch (err) {
         toast(`Could not save the image: ${err?.message ?? err}`);
         continue;

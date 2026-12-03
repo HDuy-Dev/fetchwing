@@ -47,6 +47,7 @@ const ERRORS = {
   not_found: 'That item no longer exists.',
   cycle: "Blocks can't connect in a loop.",
   invalid_edge: "Can't connect those blocks.",
+  invalid_arrow: "Those can't be connected.",
 };
 
 const state = {
