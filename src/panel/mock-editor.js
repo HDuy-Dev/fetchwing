@@ -6,6 +6,7 @@ import { ensureOrigin } from './permissions.js';
 import { prettyBody } from './response-view.js';
 import { parseJson, renderJsonView } from './json-view.js';
 import { editorText, replaceEmbedded, unpackBody, packBody, pathLabel } from '../lib/json-text.js';
+import { reformatted } from '../lib/json-format.js';
 
 const DROP_HEADERS = new Set(['content-length', 'content-encoding', 'transfer-encoding', 'connection', 'keep-alive', 'set-cookie', 'date']);
 
@@ -117,7 +118,16 @@ export function renderMockEditor(pane, item, state) {
   const editBtn = iconButton('edit', 'Edit body', null, { 'aria-pressed': 'false' });
   const viewBox = el('div', { 'aria-label': 'Mock body' });
   const area = el('textarea', { class: 'mock-text', spellcheck: 'false', 'aria-label': 'Mock body', placeholder: '{ "message": "mocked" }' });
-  area.addEventListener('input', () => {
+  area.addEventListener('input', e => {
+    // Pasted JSON is formatted at once; insertText keeps it one undo step after the paste.
+    const tidy = e.inputType === 'insertFromPaste' ? reformatted(area.value) : null;
+    if (tidy !== null) {
+      area.select();
+      if (!document.execCommand?.('insertText', false, tidy)) { area.value = tidy; area.dispatchEvent(new Event('input')); }
+      area.setSelectionRange(0, 0);
+      area.scrollTop = 0;
+      return;
+    }
     if (openEdit) return showEditError(null); // a warning no longer describes the text
     draft.body = area.value;
     save();

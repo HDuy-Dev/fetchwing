@@ -180,6 +180,14 @@ test('updateRequest saves script', () => {
   assert.equal(ws.items.r1.script, 'console.log(1)');
 });
 
+test('updateRequest saves docs', () => {
+  let ws = emptyWorkspace();
+  ws = apply(ws, { type: 'addItem', id: 'r1', itemType: 'request', parentId: rootId(ws), name: 'R' });
+  const docs = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Lists users' }] }] };
+  ws = apply(ws, { type: 'updateRequest', id: 'r1', patch: { docs } });
+  assert.deepEqual(ws.items.r1.docs, docs);
+});
+
 const envWith = vars => {
   let ws = emptyWorkspace();
   ws = apply(ws, { type: 'addEnvironment', id: 'e', name: 'E' });

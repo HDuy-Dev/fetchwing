@@ -812,7 +812,9 @@ function render() {
     return;
   }
   // A newer version from sync (or another panel) replaces an editor with no unsaved typing.
-  const stale = state.editorFor === item.id && !state.editor.isPending() && !sameRequestContent(state.editor.getDraft(), item);
+  const draft = state.editorFor === item.id ? state.editor.getDraft() : null;
+  const stale = draft && !state.editor.isPending()
+    && (!sameRequestContent(draft, item) || JSON.stringify(draft.docs ?? null) !== JSON.stringify(item.docs ?? null));
   if (state.editorFor !== item.id || stale) {
     if (!stale) state.editor?.flush();
     state.editorFor = item.id;

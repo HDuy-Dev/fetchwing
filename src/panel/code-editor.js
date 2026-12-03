@@ -1,13 +1,15 @@
-// The Script editor of a logic block: CodeMirror with line numbers, JavaScript colours,
-// folding, bracket helpers and suggestions for `input.` and a few globals.
+// Code editors: CodeMirror with line numbers, colours, folding and bracket helpers.
+// Used for a logic block's Script (suggestions for `input.`), a request's Script
+// (suggestions for `fw.` / `pm.`) and a request's JSON body.
 
 import {
   EditorState, Transaction, EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
   highlightSpecialChars, drawSelection, placeholder, syntaxHighlighting, HighlightStyle, foldGutter, foldKeymap,
   codeFolding, indentOnInput, bracketMatching, defaultKeymap, history, historyKeymap, indentWithTab,
-  autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, javascript, javascriptLanguage, tags as t,
+  autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, javascript, javascriptLanguage, json, tags as t,
 } from '../vendor/codemirror.js';
 import { formatScript } from '../lib/format-script.js';
+import { formatJson } from '../lib/json-format.js';
 
 export const SCRIPT_PLACEHOLDER = [
   '// Read a value from an earlier block or the environment',
@@ -31,6 +33,14 @@ const highlight = HighlightStyle.define([
   { tag: t.number, color: 'var(--cm-number)' },
   { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--cm-comment)', fontStyle: 'italic' },
   { tag: t.invalid, color: 'var(--err)' },
+]);
+
+// JSON uses the response view's colours, so a body reads like a response.
+const jsonHighlight = HighlightStyle.define([
+  { tag: t.propertyName, color: 'var(--j-key)' },
+  { tag: t.string, color: 'var(--j-str)' },
+  { tag: t.number, color: 'var(--j-num)' },
+  { tag: [t.bool, t.null], color: 'var(--j-lit)' },
 ]);
 
 const theme = EditorView.theme({
@@ -95,13 +105,64 @@ function completions(getInputs) {
   };
 }
 
-// options: { doc, onChange(text), onBlur(), getInputs(), onFormatError(message) }
-export function createCodeEditor({ doc = '', onChange, onBlur, getInputs = () => [], onFormatError }) {
-  // Reformats the whole script (Prettier) as one undoable change; the caret stays by the same code.
-  async function format() {
+// A request's Script: `fw.` / `pm.` and what hangs off them, plus the usual globals.
+const FW_MEMBERS = {
+  fw: [['response', 'the response this request got'], ['env', 'environment variables'], ['environment', 'same as env']],
+  response: [['json', 'the body parsed as JSON'], ['text', 'the body as text'], ['code', 'status code'], ['status', 'status text'], ['responseTime', 'milliseconds'], ['headers', 'response headers']],
+  env: [['get', 'read a variable'], ['set', 'save a variable'], ['has', 'is it defined'], ['unset', 'remove a variable'], ['toObject', 'all variables']],
+  headers: [['get', 'one header, any case'], ['toObject', 'all headers']],
+};
+FW_MEMBERS.environment = FW_MEMBERS.env;
+const REQUEST_GLOBALS = [
+  { label: 'fw', type: 'variable', detail: 'response and environment' },
+  { label: 'pm', type: 'variable', detail: 'same as fw' },
+  ...GLOBALS.filter(g => g.label !== 'input'),
+];
+const CALLS = new Set(['json', 'text', 'get', 'set', 'has', 'unset', 'toObject']);
+
+export function requestCompletions() {
+  return context => {
+    if (context.tokenBefore?.(['String', 'TemplateString', 'LineComment', 'BlockComment'])) return null;
+    const chain = context.matchBefore(/(?<![\w$.])(fw|pm)(\s*\.\s*[\w$]+)*\s*\.\s*[\w$]*$/);
+    if (chain) {
+      const names = chain.text.split('.').map(p => p.trim());
+      const owner = names.length === 2 ? 'fw' : names.at(-2);
+      const list = FW_MEMBERS[owner];
+      if (!list) return null;
+      const from = chain.from + chain.text.search(/[\w$]*$/);
+      return { from, options: list.map(([label, detail]) => ({ label, detail, type: CALLS.has(label) ? 'method' : 'property' })), validFor: /^[\w$]*$/ };
+    }
+    const member = context.matchBefore(/(?<![\w$.])(console|JSON|Math|Object|Array|Number)\s*\??\.\s*[\w$]*$/);
+    if (member) {
+      const owner = /^[\w$]+/.exec(member.text)[0];
+      const from = member.from + member.text.search(/[\w$]*$/);
+      return { from, options: MEMBERS[owner].map(label => ({ label, type: 'method' })), validFor: /^[\w$]*$/ };
+    }
+    const word = context.matchBefore(/(?<![\w$.])[A-Za-z_$][\w$]*$/);
+    if (!word && !context.explicit) return null;
+    return { from: word ? word.from : context.pos, options: REQUEST_GLOBALS, validFor: /^[\w$]*$/ };
+  };
+}
+
+const formatJsonText = async (text, cursor) => {
+  const out = formatJson(text);
+  return out.error ? out : { text: out.text, cursor: Math.min(cursor, out.text.length) };
+};
+
+// options: { doc, onChange(text), onBlur(), getInputs(), onFormatError(message),
+//            language ('javascript' | 'json'), placeholder, completions (a CodeMirror source),
+//            label, dataKey, formatOnPaste, keys (extra key bindings, checked first) }
+export function createCodeEditor({
+  doc = '', onChange, onBlur, getInputs = () => [], onFormatError, language = 'javascript',
+  placeholder: hint = SCRIPT_PLACEHOLDER, completions: source, label = 'Script', dataKey = 'script', formatOnPaste = false, keys = [],
+}) {
+  const isJson = language === 'json';
+  const formatText = isJson ? formatJsonText : formatScript;
+  // Reformats the whole text as one undoable change; the caret stays by the same code.
+  async function format({ quiet = false } = {}) {
     const before = view.state.doc.toString();
-    const out = await formatScript(before, view.state.selection.main.head);
-    if (out.error) { onFormatError?.(out.error); return false; }
+    const out = await formatText(before, view.state.selection.main.head);
+    if (out.error) { if (!quiet) onFormatError?.(out.error); return false; }
     if (view.state.doc.toString() !== before || out.text === before) return true; // typed meanwhile, or already tidy
     view.dispatch({
       changes: { from: 0, to: before.length, insert: out.text },
@@ -119,16 +180,20 @@ export function createCodeEditor({ doc = '', onChange, onBlur, getInputs = () =>
         lineNumbers(), highlightActiveLineGutter(), foldGutter(), codeFolding(), highlightSpecialChars(), history(), drawSelection(),
         indentOnInput(), bracketMatching(), closeBrackets(), highlightActiveLine(),
         EditorState.tabSize.of(2),
-        javascript(),
-        javascriptLanguage.data.of({ autocomplete: completions(getInputs) }),
-        autocompletion({ activateOnTyping: true, icons: false }),
-        syntaxHighlighting(highlight),
-        placeholder(SCRIPT_PLACEHOLDER),
-        keymap.of([formatKey, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
+        ...(isJson ? [json(), syntaxHighlighting(jsonHighlight)] : [
+          javascript(),
+          javascriptLanguage.data.of({ autocomplete: source ?? completions(getInputs) }),
+          autocompletion({ activateOnTyping: true, icons: false }),
+          syntaxHighlighting(highlight),
+        ]),
+        hint ? placeholder(hint) : [],
+        keymap.of([...keys, formatKey, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
         theme,
-        EditorView.contentAttributes.of({ 'aria-label': 'Script', spellcheck: 'false', 'data-key': 'script' }),
+        EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false', 'data-key': dataKey }),
         EditorView.updateListener.of(u => {
           if (u.docChanged && u.transactions.some(tr => !tr.annotation(Transaction.remote))) onChange?.(u.state.doc.toString());
+          // Pasted JSON is tidied right away (a separate undo step, so ⌘Z gets the paste back as it was).
+          if (formatOnPaste && u.transactions.some(tr => tr.isUserEvent('input.paste'))) queueMicrotask(() => format({ quiet: true }));
           if (u.focusChanged && !u.view.hasFocus) onBlur?.();
         }),
       ],

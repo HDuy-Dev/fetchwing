@@ -1,13 +1,18 @@
-// Request editor: method + URL + Send, missing-variable warning, Params / Headers / Body / Script.
+// Request editor: method + URL + Send, missing-variable warning, Docs / Params / Headers / Body / Script.
 
-import { el, icon, debounce, METHODS } from './ui.js';
+import { el, icon, debounce, METHODS, toast } from './ui.js';
 import { BODY_MODES, bodyBadge, bodylessWarning, blankRowLabels } from '../lib/body-view.js';
+import { reformatted } from '../lib/json-format.js';
+import { createCodeEditor, requestCompletions } from './code-editor.js';
+import { createRichText, hasText } from './rich-text.js';
 
 const BODY_HINTS = {
   urlencoded: 'Sent as key=value&key2=value2.',
   formdata: "Text fields only. File upload isn't supported yet.",
 };
-const RAW_PLACEHOLDERS = { json: '{ "name": "value" }', text: 'Enter the request body' };
+const TEXT_PLACEHOLDER = 'Enter the request body';
+const JSON_PLACEHOLDER = '{\n  "name": "value"\n}';
+const DOCS_PLACEHOLDER = 'Describe this API: what it does, when to call it, what to send…';
 const SCRIPT_PLACEHOLDER = "// Runs after the response arrives\nconst data = fw.response.json();\nfw.env.set('token', data.token);";
 const SCRIPT_HINT = 'Runs after each Send. Use fw.response.json(), fw.env.get/set(), console.log(). Scripts using pm.* also work.';
 
@@ -31,11 +36,15 @@ export function joinUrl(base, rows) {
 
 // opts: { onChange(patch), onSend(), onCancel(), onAddVar(name), missingFor(url): string[], onPendingChange() }
 export function createRequestEditor(container, request, opts) {
-  const draft = structuredClone({ method: request.method, url: request.url, headers: request.headers, body: request.body, script: request.script ?? '' });
+  const draft = structuredClone({ method: request.method, url: request.url, headers: request.headers, body: request.body, script: request.script ?? '', docs: request.docs ?? null });
   const save = debounce(() => { opts.onChange(structuredClone(draft)); opts.onPendingChange?.(); }, 300);
   const touch = () => { save(); opts.onPendingChange?.(); };
-  let tab = 'params';
+  let tab = hasText(draft.docs) ? 'docs' : 'params';
   let busy = false;
+  // The tab's editor (CodeMirror or Tiptap), destroyed when the tab is redrawn.
+  let tabEditor = null;
+  container.disposeEditor?.();
+  container.disposeEditor = () => { tabEditor?.destroy(); tabEditor = null; };
 
   const methodSel = el('select', { 'aria-label': 'Method', class: `m ${draft.method}` },
     METHODS.map(m => el('option', { value: m, selected: m === draft.method }, m)));
@@ -137,8 +146,11 @@ export function createRequestEditor(container, request, opts) {
   }
 
   function renderTab() {
+    container.disposeEditor();
     tabBody.textContent = '';
-    if (tab === 'params') {
+    if (tab === 'docs') {
+      renderDocs();
+    } else if (tab === 'params') {
       const { base, rows } = splitUrl(draft.url);
       tabBody.append(kvTable(rows, {
         onEdit: () => {
@@ -158,26 +170,49 @@ export function createRequestEditor(container, request, opts) {
     }
   }
 
+  function renderDocs() {
+    const hadDocs = () => hasText(draft.docs);
+    tabEditor = createRichText({
+      doc: draft.docs,
+      placeholder: DOCS_PLACEHOLDER,
+      onChange: doc => {
+        const before = hadDocs();
+        draft.docs = doc;
+        if (before !== hadDocs()) drawTabs();
+        touch();
+      },
+    });
+    tabBody.append(tabEditor.dom);
+  }
+
+  // A CodeMirror editor in the tab, with a Format button over its corner.
+  function codeBox(editor, formatTitle) {
+    tabEditor = editor;
+    const formatBtn = el('button', { type: 'button', class: 'mini-btn dt-format', title: formatTitle,
+      onclick: () => editor.format().then(ok => { if (ok) editor.focus(); }) }, icon('pretty'), 'Format');
+    return el('div', { class: 'dt-editor req-code' }, formatBtn, editor.dom);
+  }
+
+  const formatError = message => toast(`Can't format: ${message}`, 4000);
+  // ⌘↵ sends (the container's handler); the editor must not also add a line.
+  const sendKey = [{ key: 'Mod-Enter', run: () => true }];
+
   function renderScript() {
-    const area = el('textarea', { class: 'code-area script-area', spellcheck: 'false', 'aria-label': 'Script', placeholder: SCRIPT_PLACEHOLDER });
-    area.value = draft.script;
     const hadScript = () => Boolean(draft.script.trim());
-    area.addEventListener('input', () => {
-      const before = hadScript();
-      draft.script = area.value;
-      if (before !== hadScript()) drawTabs();
-      touch();
+    const editor = createCodeEditor({
+      doc: draft.script,
+      placeholder: SCRIPT_PLACEHOLDER,
+      completions: requestCompletions(),
+      onChange: text => {
+        const before = hadScript();
+        draft.script = text;
+        if (before !== hadScript()) drawTabs();
+        touch();
+      },
+      onFormatError: formatError,
+      keys: sendKey,
     });
-    area.addEventListener('keydown', e => {
-      if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
-      e.preventDefault();
-      // execCommand keeps the browser's undo stack; fall back to setRangeText.
-      if (!document.execCommand?.('insertText', false, '  ')) {
-        area.setRangeText('  ', area.selectionStart, area.selectionEnd, 'end');
-        area.dispatchEvent(new Event('input'));
-      }
-    });
-    tabBody.append(area, el('div', { class: 'hint body-note' }, SCRIPT_HINT));
+    tabBody.append(codeBox(editor, 'Format code (Shift+Alt+F)'), el('div', { class: 'hint body-note' }, SCRIPT_HINT));
   }
 
   function renderBody() {
@@ -200,27 +235,27 @@ export function createRequestEditor(container, request, opts) {
 
     if (mode === 'none') {
       tabBody.append(el('div', { class: 'hint body-empty' }, 'This request has no body. Pick a type above to add one.'));
-    } else if (mode === 'json' || mode === 'text') {
-      const area = el('textarea', { class: 'code-area', spellcheck: 'false', 'aria-label': 'Body', placeholder: RAW_PLACEHOLDERS[mode] });
+    } else if (mode === 'json') {
+      // A JSON body is shown formatted, like a response (numbers and {{variables}} kept as written).
+      const tidy = reformatted(draft.body.raw);
+      if (tidy !== null) { draft.body.raw = tidy; touch(); }
+      const editor = createCodeEditor({
+        doc: draft.body.raw,
+        language: 'json',
+        label: 'Body',
+        dataKey: 'body',
+        placeholder: JSON_PLACEHOLDER,
+        formatOnPaste: true,
+        onChange: text => { draft.body.raw = text; touch(); },
+        onFormatError: formatError,
+        keys: sendKey,
+      });
+      tabBody.append(codeBox(editor, 'Format JSON (Shift+Alt+F)'));
+    } else if (mode === 'text') {
+      const area = el('textarea', { class: 'code-area', spellcheck: 'false', 'aria-label': 'Body', placeholder: TEXT_PLACEHOLDER });
       area.value = draft.body.raw;
       area.addEventListener('input', () => { draft.body.raw = area.value; touch(); });
       tabBody.append(area);
-      if (mode === 'json') {
-        const msg = el('span', { class: 'hint', role: 'status' });
-        tabBody.append(el('div', { class: 'body-actions' }, el('button', {
-          type: 'button', class: 'btn btn-small',
-          onclick: () => {
-            try {
-              area.value = JSON.stringify(JSON.parse(area.value), null, 2);
-              draft.body.raw = area.value;
-              msg.textContent = '';
-              touch();
-            } catch (err) {
-              msg.textContent = `Invalid JSON: ${err.message}`;
-            }
-          },
-        }, icon('pretty'), 'Format JSON'), msg));
-      }
     } else {
       tabBody.append(kvTable(draft.body.fields, { withEnabled: true, onEdit: () => touch() }),
         el('div', { class: 'hint body-note' }, BODY_HINTS[mode]));
@@ -232,13 +267,14 @@ export function createRequestEditor(container, request, opts) {
     const params = splitUrl(draft.url).rows.length;
     const headers = draft.headers.filter(h => h.enabled !== false && h.key).length;
     const badge = bodyBadge(draft.body.mode);
-    for (const [id, label, count] of [['params', 'Params', params], ['headers', 'Headers', headers], ['body', 'Body', 0], ['script', 'Script', 0]]) {
+    for (const [id, label, count] of [['docs', 'Docs', 0], ['params', 'Params', params], ['headers', 'Headers', headers], ['body', 'Body', 0], ['script', 'Script', 0]]) {
       tabsEl.append(el('button', {
         type: 'button', role: 'tab', class: 'subtab', 'aria-selected': String(tab === id), dataset: { tab: id },
         onclick: () => { tab = id; drawTabs(); renderTab(); },
       }, label, count ? el('span', { class: 'count' }, String(count)) : null,
       id === 'body' && badge ? el('span', { class: 'count' }, badge) : null,
-      id === 'script' && draft.script.trim() ? el('span', { class: 'count', title: 'Has a script', 'aria-label': 'has a script' }, '•') : null));
+      id === 'script' && draft.script.trim() ? el('span', { class: 'count', title: 'Has a script', 'aria-label': 'has a script' }, '•') : null,
+      id === 'docs' && hasText(draft.docs) ? el('span', { class: 'count', title: 'Has docs', 'aria-label': 'has docs' }, '•') : null));
     }
   }
 

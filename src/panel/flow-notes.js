@@ -1,24 +1,14 @@
 // Free-standing notes on the flow canvas: cards in the world, each with its own rich-text editor,
 // and one formatting toolbar for the note being edited.
 
-import { Editor, StarterKit, TextStyle, Color, FontSize } from '../vendor/tiptap.js';
+import { Editor } from '../vendor/tiptap.js';
 import { NOTE_COLORS, NOTE_SIZES, TEXT_COLORS, NOTE_MIN, sanitizeDoc, createDocSync } from '../lib/flow-note.js';
+import { richTextExtensions as extensions, COLOR_NAMES } from './rich-text.js';
 import { snap } from '../lib/flow-view.js';
 import { el, showMenu } from './ui.js';
 
 const SAVE_MS = 500;
 const LAYOUT_KEYS = ['x', 'y', 'w', 'h', 'color'];
-const COLOR_NAMES = ['Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink'];
-
-const extensions = () => [
-  StarterKit.configure({
-    heading: { levels: [1, 2, 3] },
-    blockquote: false, bulletList: false, orderedList: false, listItem: false, listKeymap: false,
-    code: false, codeBlock: false, strike: false, underline: false, link: false,
-    horizontalRule: false, trailingNode: false,
-  }),
-  TextStyle, Color, FontSize,
-];
 
 // options: { world, root, track(event, { move, end }), isPanning(), onSelect(noteId), onLayout(),
 //            onPatch(noteId, patch) -> Promise<{ok}>, onRemove(noteId) }

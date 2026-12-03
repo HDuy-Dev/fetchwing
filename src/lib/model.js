@@ -3,6 +3,7 @@
 // Environment: { id, name, order, vars: [{key, value, secret}], updatedAt, deleted }
 // Flow: { id, name, order, updatedAt, deleted, blocks: [{ id, kind: 'request', requestId, x, y, outputs: [{name, path}] }], edges: [{ from, to }],
 //   notes?: [{ id, x, y, w, h, color, doc }] }
+// A request may have docs: the Docs tab's rich text, as an editor JSON document (see flow-note.js).
 
 export const newId = () => crypto.randomUUID();
 
@@ -89,7 +90,7 @@ function hasCycle(edges) {
 }
 
 const isContainer = item => item && !item.deleted && (item.type === 'collection' || item.type === 'folder');
-const REQUEST_FIELDS = ['method', 'url', 'headers', 'body', 'script', 'name'];
+const REQUEST_FIELDS = ['method', 'url', 'headers', 'body', 'script', 'docs', 'name'];
 const MOCK_FIELDS = ['status', 'headers', 'body', 'delayMs'];
 const NOTE_FIELDS = ['x', 'y', 'w', 'h', 'color', 'doc'];
 

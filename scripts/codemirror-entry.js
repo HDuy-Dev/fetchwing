@@ -13,3 +13,4 @@ export { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 export { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 export { javascript, javascriptLanguage } from '@codemirror/lang-javascript';
 export { tags } from '@lezer/highlight';
+export { json, jsonLanguage } from '@codemirror/lang-json';
