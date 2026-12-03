@@ -95,7 +95,7 @@ export function showMenu(x, y, items) {
   for (const item of items) {
     if (item === 'sep') { menu.append(el('div', { class: 'sep' })); continue; }
     menu.append(el('button', {
-      type: 'button', role: 'menuitem', class: [item.danger ? 'danger' : '', item.className ?? ''].join(' ').trim(), disabled: Boolean(item.disabled),
+      type: 'button', role: 'menuitem', class: [item.danger ? 'danger' : '', item.className ?? ''].join(' ').trim(), disabled: Boolean(item.disabled), title: item.title,
       onclick: () => {
         if (item.confirm) {
           menu.textContent = '';

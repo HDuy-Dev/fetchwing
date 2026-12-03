@@ -5,6 +5,8 @@ import { runSummary } from '../lib/flow-record.js';
 import { outputSyncs } from '../lib/logic-block.js';
 import { envVars } from '../lib/vars.js';
 import { notesOf } from '../lib/flow-note.js';
+import { imagesOf } from '../lib/flow-image.js';
+import { openImageStore } from '../lib/image-store.js';
 import { createCanvas } from './flow-canvas.js';
 import { createDetails } from './flow-details.js';
 import { createRunner, flowOrigins } from './flow-runner.js';
@@ -20,8 +22,8 @@ const liveFlow = (ws, id) => {
 
 const isEditable = t => t instanceof Element && t.closest('input, textarea, select, [contenteditable="true"]');
 
-// options: { flowId, getWs, mutate, send, store, isWindow, getTabId?, onOpenRequest?(requestId), storage? }
-export function mountFlowView(container, { flowId, getWs, mutate, send, store, isWindow, getTabId, onOpenRequest, storage = chrome.storage.session }) {
+// options: { flowId, getWs, mutate, send, store, isWindow, getTabId?, onOpenRequest?(requestId), onSignIn?(), storage? }
+export function mountFlowView(container, { flowId, getWs, mutate, send, store, isWindow, getTabId, onOpenRequest, onSignIn, storage = chrome.storage.session }) {
   container.textContent = '';
   const name = el('h2', { class: 'flow-name' });
   const openWindow = async () => {
@@ -104,6 +106,10 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
   };
   document.addEventListener('keydown', onKey);
 
+  // Images show "Downloading…" while sync is on, and a sign-in link while it is off.
+  let sync = { state: 'off' };
+  const getSync = () => ({ signedIn: !['off', 'signin'].includes(sync.state), syncing: sync.state === 'syncing' });
+
   // The canvas is made once per mounted flow so pan, zoom, selection and drags survive updates.
   const canvas = createCanvas(body, {
     onSelect: id => { selectedId = id; detailsOpen = true; draw(); },
@@ -115,10 +121,29 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     onNoteAdd: note => mutate({ type: 'addNote', id: flowId, note }),
     onNoteChange: (noteId, patch) => mutate({ type: 'updateNote', id: flowId, noteId, patch }),
     onNoteRemove: noteId => mutate({ type: 'removeNote', id: flowId, noteId }),
+    onImageAdd: image => mutate({ type: 'addImage', id: flowId, image }),
+    onImageChange: (imageId, patch) => mutate({ type: 'updateImage', id: flowId, imageId, patch }),
+    onImageRemove: imageId => mutate({ type: 'removeImage', id: flowId, imageId }),
+    imageStore: openImageStore(),
+    getSync,
+    onSignIn: () => onSignIn?.(),
     store,
     viewKey: `flowView.${flowId}.${isWindow ? 'window' : 'panel'}`,
   });
   body.append(empty);
+
+  // The worker bumps imageRev when it has downloaded pictures.
+  let destroyed = false;
+  const onLocalChange = changes => {
+    if (changes.syncStatus) sync = { ...sync, ...changes.syncStatus.newValue };
+    if (changes.imageRev || changes.syncStatus) canvas.reloadImages();
+  };
+  chrome.storage.local.onChanged.addListener(onLocalChange);
+  chrome.storage.local.get('syncStatus').then(({ syncStatus }) => {
+    if (!syncStatus || destroyed) return;
+    sync = { ...sync, ...syncStatus };
+    canvas.reloadImages();
+  });
 
   const details = createDetails(split, {
     onGo: id => { selectedId = id; detailsOpen = true; draw(); canvas.center(id); },
@@ -141,7 +166,7 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     if (!flow) return;
     name.textContent = flow.name;
     name.title = flow.name;
-    empty.hidden = flow.blocks.length > 0 || notesOf(flow).length > 0;
+    empty.hidden = flow.blocks.length > 0 || notesOf(flow).length > 0 || imagesOf(flow).length > 0;
     drawRunState(flow);
     const analysis = analyzeFlow(ws, flow, envVars(ws));
     canvas.render(ws, flow, run, analysis, selectedId);
@@ -172,6 +197,8 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
   return {
     update,
     destroy() {
+      destroyed = true;
+      chrome.storage.local.onChanged.removeListener(onLocalChange);
       document.removeEventListener('keydown', onKey);
       runner.dispose();
       canvas.destroy();

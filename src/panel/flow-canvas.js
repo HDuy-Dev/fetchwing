@@ -4,12 +4,14 @@ import { FAR_ZOOM, GRID, zoomAt, fitView, snap, midEllipsis, edgeLabel } from '.
 import { edgeVars, fingerprintOf, isLogic, upstream } from '../lib/flow-graph.js';
 import { newLogicBlock } from '../lib/logic-block.js';
 import { newNote, notesOf, NOTE_SIZE } from '../lib/flow-note.js';
+import { imagesOf } from '../lib/flow-image.js';
 import { blockStatus, runFromHere, envChanged } from '../lib/flow-record.js';
 import { envVars } from '../lib/vars.js';
 import { newId } from '../lib/model.js';
 import { el, toast, showMenu } from './ui.js';
 import { createMinimap } from './flow-minimap.js';
 import { createNotes } from './flow-notes.js';
+import { createImages } from './flow-images.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const W = 200; // block width
@@ -47,8 +49,11 @@ function statusOf(entry, result) {
 
 // options: { onSelect(blockId|null), onChange(patch) -> Promise<{ok}>, onRunFrom(blockId), onOpenRequest(requestId),
 //            onBlockChange(blockId, patch) -> Promise<{ok}>, onLogicAdded?(blockId), store?, viewKey? (where the pan/zoom is kept),
-//            onNoteAdd(note), onNoteChange(noteId, patch), onNoteRemove(noteId), each -> Promise<{ok}> }
-export function createCanvas(container, { onSelect, onChange, onBlockChange, onRunFrom, onOpenRequest, onLogicAdded, onNoteAdd, onNoteChange, onNoteRemove, store, viewKey }) {
+//            onNoteAdd(note), onNoteChange(noteId, patch), onNoteRemove(noteId), each -> Promise<{ok}>,
+//            imageStore (openImageStore()), getSync() -> { signedIn, syncing }, onSignIn(),
+//            onImageChange(imageId, patch), onImageRemove(imageId), each -> Promise<{ok}> }
+export function createCanvas(container, { onSelect, onChange, onBlockChange, onRunFrom, onOpenRequest, onLogicAdded, onNoteAdd, onNoteChange, onNoteRemove,
+  imageStore, getSync, onSignIn, onImageChange, onImageRemove, store, viewKey }) {
   const grid = el('div', { class: 'grid', 'aria-hidden': 'true' });
   const edgesSvg = svgEl('svg', { class: 'edges' });
   const labels = el('div', { class: 'labels' });
@@ -65,6 +70,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   let ws = null, flow = null, run = null, analysis = new Map(), selectedId = null;
   let selectedEdge = null;
   let selectedNoteId = null;
+  let selectedImageId = null;
   const nodes = new Map(); // blockId -> element
   const pending = new Map(); // blockId -> { x, y } saved but not yet back from storage
   let drag = null; // { id, x, y } while a block is being moved
@@ -101,8 +107,8 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   };
   const posOf = b => (drag?.id === b.id ? drag : pending.get(b.id)) ?? b;
   const blockRect = b => ({ ...posOf(b), w: W, h: nodes.get(b.id)?.offsetHeight || 80 });
-  const hasContent = () => Boolean(flow && (flow.blocks.length || notesOf(flow).length));
-  // What the minimap draws: blocks coloured by status, notes by paper.
+  const hasContent = () => Boolean(flow && (flow.blocks.length || notesOf(flow).length || imagesOf(flow).length));
+  // What the minimap draws: blocks coloured by status, notes by paper, images in a neutral colour.
   const scene = () => ({
     view, width: root.clientWidth, height: root.clientHeight,
     items: [
@@ -111,12 +117,13 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
         return { ...blockRect(b), cls: status?.slice(2) ?? 'idle' };
       }),
       ...notes.items().map(n => ({ x: n.x, y: n.y, w: n.w, h: n.h, cls: `mm-note mm-${n.color}` })),
+      ...images.items().map(i => ({ x: i.x, y: i.y, w: i.w, h: i.h, cls: 'mm-image' })),
     ],
   });
 
   function fit() {
     if (!flow || !root.clientWidth) return;
-    const rects = [...flow.blocks.map(blockRect), ...notes.items()];
+    const rects = [...flow.blocks.map(blockRect), ...notes.items(), ...images.items()];
     setView(fitView(rects, root.clientWidth, root.clientHeight));
   }
 
@@ -223,8 +230,11 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     const live = new Set(flow.blocks.map(b => b.id));
     for (const [id, node] of nodes) if (!live.has(id)) { node.remove(); nodes.delete(id); }
     if (selectedEdge && !flow.edges.some(e => sameEdge(e, selectedEdge))) selectedEdge = null;
-    // Notes first: layout() draws the minimap, which includes them.
+    // Notes and images first: layout() draws the minimap, which includes them.
     notes.render(notesOf(flow), selectedNoteId);
+    const imageList = imagesOf(flow);
+    if (selectedImageId && !imageList.some(i => i.id === selectedImageId)) selectedImageId = null;
+    images.render(imageList, selectedImageId);
     // Tab order follows the layout: left to right, then top to bottom.
     const ordered = [...flow.blocks].sort((a, b) => posOf(a).x - posOf(b).x || posOf(a).y - posOf(b).y);
     const current = [...world.querySelectorAll(':scope > .node')].map(n => n.dataset.id);
@@ -241,7 +251,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   function render(nextWs, nextFlow, nextRun, nextAnalysis, nextSelectedId) {
     // A block selected from outside (e.g. a link in the details) replaces a selected edge, so Delete removes the block.
     if (nextSelectedId != null && nextSelectedId !== selectedId) selectedEdge = null;
-    if (nextSelectedId != null) selectedNoteId = null;
+    if (nextSelectedId != null) { selectedNoteId = null; selectedImageId = null; }
     ws = nextWs; flow = nextFlow; run = nextRun; analysis = nextAnalysis ?? new Map(); selectedId = nextSelectedId ?? null;
     for (const [id, p] of pending) {
       const b = flow.blocks.find(x => x.id === id);
@@ -258,6 +268,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   function selectEdge(edge) {
     selectedEdge = edge;
     selectedNoteId = null;
+    selectedImageId = null;
     onSelect?.(null);
     paint();
     root.focus({ preventScroll: true });
@@ -295,10 +306,19 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   }
 
   // ---------- notes ----------
-  // Only one thing is selected at a time: a note, an edge or a block.
+  // Only one thing is selected at a time: a note, an image, an edge or a block.
   function selectNote(id) {
     selectedEdge = null;
     selectedNoteId = id;
+    selectedImageId = null;
+    onSelect?.(null);
+    paint();
+  }
+
+  function selectImage(id) {
+    selectedEdge = null;
+    selectedNoteId = null;
+    selectedImageId = id;
     onSelect?.(null);
     paint();
   }
@@ -308,6 +328,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     const note = newNote({ id: newId(), x: snap(x), y: snap(y) });
     selectedEdge = null;
     selectedNoteId = note.id;
+    selectedImageId = null;
     notes.edit(note.id); // starts once the note comes back from storage
     onSelect?.(null);
     Promise.resolve(onNoteAdd?.(note));
@@ -333,6 +354,10 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       const id = selectedNoteId;
       selectedNoteId = null;
       notes.remove(id);
+    } else if (selectedImageId) {
+      const id = selectedImageId;
+      selectedImageId = null;
+      images.remove(id);
     } else if (selectedEdge) {
       const edge = selectedEdge;
       selectedEdge = null;
@@ -406,7 +431,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
         drag = null;
         nodes.get(id)?.classList.remove('dragging');
         if (cancelled) { if (last) layout(); return; }
-        if (!moved) { selectedEdge = null; onSelect?.(id); return; }
+        if (!moved) { selectedEdge = null; selectedImageId = null; onSelect?.(id); return; }
         const { x, y } = last;
         if (x === b.x && y === b.y) { layout(); return; }
         pending.set(id, { x, y });
@@ -444,11 +469,12 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       if (spaceDown || e.button !== 0) return; // Space + drag pans, even over a block
       e.stopPropagation();
       selectedNoteId = null;
+      selectedImageId = null;
       if (e.target.closest('.port.out')) startConnect(e, id);
       else startMove(e, id);
     });
     node.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); selectedEdge = null; selectedNoteId = null; onSelect?.(id); }
+      if (e.key === 'Enter') { e.preventDefault(); selectedEdge = null; selectedNoteId = null; selectedImageId = null; onSelect?.(id); }
     });
     node.addEventListener('contextmenu', e => {
       e.preventDefault();
@@ -472,7 +498,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   let pan = null;
   root.addEventListener('pointerdown', e => {
     if (e.target.closest('.zoom, .note-bar, .minimap') || (e.button !== 0 && e.button !== 1)) return;
-    if (!spaceDown && e.target.closest('.node, .note')) return;
+    if (!spaceDown && e.target.closest('.node, .note, .image-node')) return;
     pan = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, id: e.pointerId };
     root.setPointerCapture(e.pointerId);
     root.classList.add('drag');
@@ -490,12 +516,12 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     const clicked = !pan.moved && e.type === 'pointerup' && !spaceDown;
     pan = null;
     root.classList.remove('drag');
-    if (clicked) { selectedEdge = null; selectedNoteId = null; onSelect?.(null); paint(); }
+    if (clicked) { selectedEdge = null; selectedNoteId = null; selectedImageId = null; onSelect?.(null); paint(); }
   };
   root.addEventListener('pointerup', endPan);
   root.addEventListener('pointercancel', endPan);
   root.addEventListener('contextmenu', e => {
-    if (e.target.closest('.node, .note')) return; // those handle their own
+    if (e.target.closest('.node, .note, .image-node')) return; // those handle their own
     e.preventDefault();
     if (e.target.closest('.zoom') || !flow) return;
     const p = toWorld(e.clientX, e.clientY);
@@ -564,6 +590,20 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     onPatch: (id, patch) => onNoteChange?.(id, patch),
     onRemove: id => onNoteRemove?.(id),
   });
+  const images = createImages({
+    world, root, track,
+    isPanning: () => spaceDown,
+    getZoom: () => view.k,
+    store: imageStore,
+    getSync,
+    onSelect: selectImage,
+    onLayout: () => minimap.update(),
+    onPatch: (id, patch) => onImageChange?.(id, patch),
+    onRemove: id => onImageRemove?.(id),
+    onDuplicate: () => {}, // Task 7: copies the picture into a new image
+    onPortDown: () => {}, // Task 8: starts an arrow from the image
+    onSignIn: () => onSignIn?.(),
+  });
   const minimap = createMinimap(root, { getScene: scene, onView: next => setView(next) });
 
   const resize = new ResizeObserver(() => {
@@ -580,8 +620,10 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     addRequest,
     addLogic,
     addNote,
+    reloadImages: () => images.reload(),
     destroy() {
       notes.destroy(); // first: it saves text still waiting to be written
+      images.destroy();
       stopTracking?.(true);
       resize.disconnect();
       document.removeEventListener('keydown', onSpace);

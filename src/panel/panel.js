@@ -370,6 +370,7 @@ function renderFlowMain() {
         isWindow: isEditorWindow,
         getTabId: () => inspectedTabId,
         onOpenRequest: id => { expandPath(id); select(id); },
+        onSignIn: () => syncCall({ type: 'syncSignIn', forceConsent: false }),
       }),
     };
   }
