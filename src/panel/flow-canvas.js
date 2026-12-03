@@ -4,7 +4,7 @@ import { FAR_ZOOM, GRID, zoomAt, fitView, snap, midEllipsis, edgeLabel } from '.
 import { edgeVars, fingerprintOf, isLogic, upstream } from '../lib/flow-graph.js';
 import { newLogicBlock } from '../lib/logic-block.js';
 import { newNote, notesOf, NOTE_SIZE } from '../lib/flow-note.js';
-import { imagesOf, displaySize } from '../lib/flow-image.js';
+import { imagesOf, arrowsOf, validArrow, arrowEnds, displaySize } from '../lib/flow-image.js';
 import { isCanvasPaste, partitionFiles, tooBig, rejectMessage } from '../lib/image-input-rules.js';
 import { blockStatus, runFromHere, envChanged } from '../lib/flow-record.js';
 import { envVars } from '../lib/vars.js';
@@ -54,9 +54,10 @@ function statusOf(entry, result) {
 //            onNoteAdd(note), onNoteChange(noteId, patch), onNoteRemove(noteId), each -> Promise<{ok}>,
 //            imageStore (openImageStore()), getSync() -> { signedIn, syncing }, onSignIn(),
 //            onImageAdd(image), onImageChange(imageId, patch), onImageRemove(imageId), each -> Promise<{ok}>,
+//            onArrowAdd({ from, to }), onArrowRemove({ from, to }), each -> Promise<{ok}>,
 //            pickFiles() -> Promise<File[]> (opens the file picker; must be called during a click) }
 export function createCanvas(container, { onSelect, onChange, onBlockChange, onRunFrom, onOpenRequest, onLogicAdded, onNoteAdd, onNoteChange, onNoteRemove,
-  imageStore, getSync, onSignIn, onImageAdd, onImageChange, onImageRemove, pickFiles, store, viewKey }) {
+  imageStore, getSync, onSignIn, onImageAdd, onImageChange, onImageRemove, onArrowAdd, onArrowRemove, pickFiles, store, viewKey }) {
   const grid = el('div', { class: 'grid', 'aria-hidden': 'true' });
   const edgesSvg = svgEl('svg', { class: 'edges' });
   const labels = el('div', { class: 'labels' });
@@ -72,6 +73,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
 
   let ws = null, flow = null, run = null, analysis = new Map(), selectedId = null;
   let selectedEdge = null;
+  let selectedArrow = null; // { from, to } of an arrow to or from an image
   let selectedNoteId = null;
   let selectedImageId = null;
   let wantedImageId = null; // a new image to select once it comes back from storage
@@ -194,15 +196,17 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       node.style.left = `${p.x}px`;
       node.style.top = `${p.y}px`;
     }
-    // The svg covers every block so its edges can be clicked.
+    // The svg covers every block and image so its edges and arrows can be clicked.
+    const imageRects = images.items();
     const xs = [...pos.values()].map(p => p.x), ys = [...pos.values()].map(p => p.y);
-    const x0 = Math.min(0, ...xs) - 400, y0 = Math.min(0, ...ys) - 400;
-    const w = Math.max(0, ...xs) + W + 400 - x0, h = Math.max(0, ...ys) + 400 - y0;
+    const x0 = Math.min(0, ...xs, ...imageRects.map(i => i.x)) - 400, y0 = Math.min(0, ...ys, ...imageRects.map(i => i.y)) - 400;
+    const w = Math.max(0, ...xs.map(x => x + W), ...imageRects.map(i => i.x + i.w)) + 400 - x0;
+    const h = Math.max(0, ...ys, ...imageRects.map(i => i.y + i.h)) + 400 - y0;
     Object.assign(edgesSvg.style, { left: `${x0}px`, top: `${y0}px` });
     edgesSvg.setAttribute('width', w);
     edgesSvg.setAttribute('height', h);
     edgesSvg.setAttribute('viewBox', `${x0} ${y0} ${w} ${h}`);
-    edgesSvg.replaceChildren();
+    edgesSvg.replaceChildren(arrowheads());
     labels.replaceChildren();
     for (const e of flow.edges) {
       const a = pos.get(e.from), b = pos.get(e.to);
@@ -227,7 +231,44 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
         labels.append(label);
       }
     }
+    paintArrows(imageRects);
     minimap.update();
+  }
+
+  // Arrowheads for arrows, plain and selected; replaceChildren drops them, so each layout adds them again.
+  function arrowheads() {
+    const marker = (id, size, cls) => {
+      const m = svgEl('marker', { id, viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: size, markerHeight: size, orient: 'auto-start-reverse' });
+      m.append(svgEl('path', { d: 'M0 0 L10 5 L0 10 z', class: cls }));
+      return m;
+    };
+    const defs = svgEl('defs');
+    defs.append(marker('fw-arrowhead', '8', 'arrowhead'), marker('fw-arrowhead-sel', '7', 'arrowhead-sel'));
+    return defs;
+  }
+
+  // Dashed arrows to and from images; each end attaches to the side facing the other end.
+  function paintArrows(imageRects) {
+    const rects = new Map(imageRects.map(i => [i.id, i]));
+    for (const b of flow.blocks) rects.set(b.id, blockRect(b));
+    const out = { left: [-50, 0], right: [50, 0], top: [0, -50], bottom: [0, 50] };
+    for (const arrow of arrowsOf(flow)) {
+      const a = rects.get(arrow.from), b = rects.get(arrow.to);
+      if (!a || !b) continue;
+      const { x1, y1, x2, y2, side1, side2 } = arrowEnds(a, b);
+      const [dx1, dy1] = out[side1], [dx2, dy2] = out[side2];
+      const d = `M${x1} ${y1} C ${x1 + dx1} ${y1 + dy1}, ${x2 + dx2} ${y2 + dy2}, ${x2} ${y2}`;
+      const sel = sameEdge(arrow, selectedArrow);
+      const hit = svgEl('path', { d, class: 'hit' });
+      hit.addEventListener('pointerdown', ev => { ev.stopPropagation(); if (ev.button === 0) selectArrow(arrow); });
+      hit.addEventListener('contextmenu', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        selectArrow(arrow);
+        showMenu(ev.clientX, ev.clientY, [{ label: 'Delete', icon: 'trash', danger: true, action: () => removeArrow(arrow) }]);
+      });
+      edgesSvg.append(svgEl('path', { d, class: sel ? 'arrow sel' : 'arrow', 'marker-end': `url(#${sel ? 'fw-arrowhead-sel' : 'fw-arrowhead'})` }), hit);
+    }
   }
 
   function paint() {
@@ -235,6 +276,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     const live = new Set(flow.blocks.map(b => b.id));
     for (const [id, node] of nodes) if (!live.has(id)) { node.remove(); nodes.delete(id); }
     if (selectedEdge && !flow.edges.some(e => sameEdge(e, selectedEdge))) selectedEdge = null;
+    if (selectedArrow && !arrowsOf(flow).some(a => sameEdge(a, selectedArrow))) selectedArrow = null;
     // Notes and images first: layout() draws the minimap, which includes them.
     notes.render(notesOf(flow), selectedNoteId);
     const imageList = imagesOf(flow);
@@ -256,7 +298,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
 
   function render(nextWs, nextFlow, nextRun, nextAnalysis, nextSelectedId) {
     // A block selected from outside (e.g. a link in the details) replaces a selected edge, so Delete removes the block.
-    if (nextSelectedId != null && nextSelectedId !== selectedId) selectedEdge = null;
+    if (nextSelectedId != null && nextSelectedId !== selectedId) { selectedEdge = null; selectedArrow = null; }
     if (nextSelectedId != null) { selectedNoteId = null; selectedImageId = null; }
     ws = nextWs; flow = nextFlow; run = nextRun; analysis = nextAnalysis ?? new Map(); selectedId = nextSelectedId ?? null;
     for (const [id, p] of pending) {
@@ -273,11 +315,28 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
 
   function selectEdge(edge) {
     selectedEdge = edge;
+    selectedArrow = null;
     selectedNoteId = null;
     selectedImageId = null;
     onSelect?.(null);
     paint();
     root.focus({ preventScroll: true });
+  }
+
+  function selectArrow(arrow) {
+    selectedArrow = arrow;
+    selectedEdge = null;
+    selectedNoteId = null;
+    selectedImageId = null;
+    onSelect?.(null);
+    paint();
+    root.focus({ preventScroll: true });
+  }
+
+  function removeArrow(arrow) {
+    if (sameEdge(arrow, selectedArrow)) selectedArrow = null;
+    Promise.resolve(onArrowRemove?.(arrow));
+    paint();
   }
 
   // Puts a new block at (x, y) on the grid, nudged off any block already there, and selects it.
@@ -312,9 +371,10 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   }
 
   // ---------- notes ----------
-  // Only one thing is selected at a time: a note, an image, an edge or a block.
+  // Only one thing is selected at a time: a note, an image, an edge, an arrow or a block.
   function selectNote(id) {
     selectedEdge = null;
+    selectedArrow = null;
     selectedNoteId = id;
     selectedImageId = null;
     onSelect?.(null);
@@ -323,6 +383,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
 
   function selectImage(id) {
     selectedEdge = null;
+    selectedArrow = null;
     selectedNoteId = null;
     selectedImageId = id;
     onSelect?.(null);
@@ -333,6 +394,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     if (!flow) return;
     const note = newNote({ id: newId(), x: snap(x), y: snap(y) });
     selectedEdge = null;
+    selectedArrow = null;
     selectedNoteId = note.id;
     selectedImageId = null;
     notes.edit(note.id); // starts once the note comes back from storage
@@ -350,6 +412,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   function addImageRecord(record, image) {
     return imageStore.put({ ...record, createdAt: Date.now(), uploaded: false }).then(() => {
       selectedEdge = null;
+      selectedArrow = null;
       selectedNoteId = null;
       wantedImageId = image.id;
       onSelect?.(null);
@@ -442,6 +505,8 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       const id = selectedImageId;
       selectedImageId = null;
       images.remove(id);
+    } else if (selectedArrow) {
+      removeArrow(selectedArrow);
     } else if (selectedEdge) {
       const edge = selectedEdge;
       selectedEdge = null;
@@ -452,8 +517,16 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     }
   }
 
+  // To or from an image it adds an arrow, which runs ignore; block to block it adds a run edge.
   function connect(from, to) {
-    if (!to || from === to || flow.edges.some(e => e.from === from && e.to === to)) return;
+    if (!to) return;
+    const imageIds = new Set(imagesOf(flow).map(i => i.id));
+    if (imageIds.has(from) || imageIds.has(to)) {
+      const arrow = { from, to };
+      if (validArrow(flow, arrow, arrowsOf(flow))) Promise.resolve(onArrowAdd?.(arrow));
+      return;
+    }
+    if (from === to || flow.edges.some(e => e.from === from && e.to === to)) return;
     // to → … → from already exists: from → to would close a loop.
     if (upstream(flow, from).has(to)) { toast("Blocks can't connect in a loop."); return; }
     save({ edges: [...flow.edges, { from, to }] });
@@ -515,7 +588,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
         drag = null;
         nodes.get(id)?.classList.remove('dragging');
         if (cancelled) { if (last) layout(); return; }
-        if (!moved) { selectedEdge = null; selectedImageId = null; onSelect?.(id); return; }
+        if (!moved) { selectedEdge = null; selectedArrow = null; selectedImageId = null; onSelect?.(id); return; }
         const { x, y } = last;
         if (x === b.x && y === b.y) { layout(); return; }
         pending.set(id, { x, y });
@@ -527,22 +600,41 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     });
   }
 
-  // Drag from an out-port; dropping on another block (its in-port or body) adds the edge.
+  // Drag from a block's or an image's out-port; dropping on a block or image (its in-port or body) connects them.
   function startConnect(e, from) {
     const b = flow.blocks.find(x => x.id === from);
-    const p = posOf(b), x1 = p.x + W, y1 = p.y + PORT_Y;
+    const image = b ? null : images.items().find(i => i.id === from);
+    if (!b && !image) return;
+    const p = b && posOf(b);
+    const x1 = b ? p.x + W : image.x + image.w, y1 = b ? p.y + PORT_Y : image.y + image.h / 2;
     const temp = svgEl('path', { class: 'linking' });
+    const targetAt = ev => {
+      const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.canvas .node, .canvas .image-node');
+      return t && root.contains(t) ? t : null;
+    };
+    let over = null; // the image card lit as the drop target
+    const light = card => {
+      if (card === over) return;
+      over?.classList.remove('drop-target');
+      over = card;
+      over?.classList.add('drop-target');
+    };
+    root.classList.add('linking');
     track(e, {
       move: ev => {
         const q = toWorld(ev.clientX, ev.clientY), c = Math.max(50, (q.x - x1) / 2);
         temp.setAttribute('d', `M${x1} ${y1} C ${x1 + c} ${y1}, ${q.x - c} ${q.y}, ${q.x} ${q.y}`);
         if (!temp.isConnected) edgesSvg.append(temp);
+        const t = targetAt(ev);
+        light(t?.matches('.image-node') && t.dataset.id !== from ? t : null);
       },
       end: (ev, cancelled) => {
         temp.remove();
+        light(null);
+        root.classList.remove('linking');
         if (cancelled) return;
-        const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.canvas .node');
-        if (target && root.contains(target)) connect(from, target.dataset.id);
+        const target = targetAt(ev);
+        if (target) connect(from, target.dataset.id);
       },
     });
   }
@@ -558,7 +650,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       else startMove(e, id);
     });
     node.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); selectedEdge = null; selectedNoteId = null; selectedImageId = null; onSelect?.(id); }
+      if (e.key === 'Enter') { e.preventDefault(); selectedEdge = null; selectedArrow = null; selectedNoteId = null; selectedImageId = null; onSelect?.(id); }
     });
     node.addEventListener('contextmenu', e => {
       e.preventDefault();
@@ -600,7 +692,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     const clicked = !pan.moved && e.type === 'pointerup' && !spaceDown;
     pan = null;
     root.classList.remove('drag');
-    if (clicked) { selectedEdge = null; selectedNoteId = null; selectedImageId = null; onSelect?.(null); paint(); }
+    if (clicked) { selectedEdge = null; selectedArrow = null; selectedNoteId = null; selectedImageId = null; onSelect?.(null); paint(); }
   };
   root.addEventListener('pointerup', endPan);
   root.addEventListener('pointercancel', endPan);
@@ -714,11 +806,11 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     store: imageStore,
     getSync,
     onSelect: selectImage,
-    onLayout: () => minimap.update(),
+    onLayout: () => layout(), // arrows follow an image while it moves or resizes
     onPatch: (id, patch) => onImageChange?.(id, patch),
     onRemove: id => onImageRemove?.(id),
     onDuplicate: duplicateImage,
-    onPortDown: () => {}, // Task 8: starts an arrow from the image
+    onPortDown: startConnect,
     onSignIn: () => onSignIn?.(),
   });
   const minimap = createMinimap(root, { getScene: scene, onView: next => setView(next) });

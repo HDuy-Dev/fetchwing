@@ -47,6 +47,11 @@
 .canvas svg.edges path.flowing { stroke: var(--accent); stroke-dasharray: 6 4; animation: flow-dash .6s linear infinite; }
 .canvas svg.edges path.sel { stroke: var(--accent); stroke-width: 3; }
 .canvas svg.edges path.linking { stroke: var(--accent); stroke-dasharray: 4 3; }
+/* Arrows to and from images: dashed, neutral, with a head; run states never colour them. */
+.canvas svg.edges path.arrow { stroke: var(--faint); stroke-dasharray: 6 4; stroke-width: 1.5; fill: none; }
+.canvas svg.edges path.arrow.sel { stroke: var(--accent); stroke-width: 2.6; }
+.canvas svg.edges path.arrowhead { fill: var(--faint); stroke: none; }
+.canvas svg.edges path.arrowhead-sel { fill: var(--accent); stroke: none; }
 .canvas svg.edges path.hit { stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; transition: none; }
 @keyframes flow-dash { to { stroke-dashoffset: -10; } }
 .canvas .vlabel { position: absolute; font: 11px var(--mono); padding: 1px 7px; border-radius: 10px; background: var(--surface); border: 1px solid var(--divider); color: var(--muted); white-space: nowrap; transform: translate(-50%, -50%); cursor: pointer; }

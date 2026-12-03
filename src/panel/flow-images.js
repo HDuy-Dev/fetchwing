@@ -160,7 +160,7 @@ export function createImages({ world, track, isPanning, getZoom, store, getSync,
     const card = el('div', { class: 'image-node', tabindex: '0', role: 'button', 'aria-label': 'Image', dataset: { id: image.id } },
       body,
       el('span', { class: 'port in', 'aria-hidden': 'true' }),
-      el('span', { class: 'port out', 'aria-hidden': 'true' }),
+      el('span', { class: 'port out', title: 'Drag to point an arrow at a block or image', 'aria-hidden': 'true' }),
       grip, size);
     const entry = { id: image.id, image, card, body, size, pending: {}, state: 'loading', url: null, seq: 0, gone: false };
     const { id } = entry;
@@ -172,7 +172,7 @@ export function createImages({ world, track, isPanning, getZoom, store, getSync,
       card.focus({ preventScroll: true });
       onSelect(id);
       if (e.target === grip) startDrag(e, entry, true);
-      else if (e.target.closest('.port')) onPortDown(e, id);
+      else if (e.target.closest('.port.out')) onPortDown(e, id);
       else startDrag(e, entry, false);
     });
     card.addEventListener('dblclick', e => {

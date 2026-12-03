@@ -131,6 +131,8 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     onImageAdd: image => mutate({ type: 'addImage', id: flowId, image }),
     onImageChange: (imageId, patch) => mutate({ type: 'updateImage', id: flowId, imageId, patch }),
     onImageRemove: imageId => mutate({ type: 'removeImage', id: flowId, imageId }),
+    onArrowAdd: arrow => mutate({ type: 'addArrow', id: flowId, arrow }),
+    onArrowRemove: arrow => mutate({ type: 'removeArrow', id: flowId, arrow }),
     imageStore: openImageStore(),
     pickFiles,
     getSync,

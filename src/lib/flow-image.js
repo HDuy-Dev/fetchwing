@@ -43,6 +43,19 @@ export function arrowsOf(flow) {
   return out;
 }
 
+// Where an arrow from rect `a` to rect `b` starts and ends: the side midpoints facing each other.
+export function arrowEnds(a, b) {
+  const dx = (b.x + b.w / 2) - (a.x + a.w / 2);
+  const dy = (b.y + b.h / 2) - (a.y + a.h / 2);
+  const mid = (r, s) => s === 'left' ? [r.x, r.y + r.h / 2] : s === 'right' ? [r.x + r.w, r.y + r.h / 2]
+    : s === 'top' ? [r.x + r.w / 2, r.y] : [r.x + r.w / 2, r.y + r.h];
+  const [side1, side2] = Math.abs(dx) > Math.abs(dy)
+    ? (dx > 0 ? ['right', 'left'] : ['left', 'right'])
+    : (dy > 0 ? ['bottom', 'top'] : ['top', 'bottom']);
+  const [x1, y1] = mid(a, side1), [x2, y2] = mid(b, side2);
+  return { x1, y1, x2, y2, side1, side2 };
+}
+
 // The size after capping the longest side at `max`; never larger than the original.
 export function scaledSize(w, h, max = IMAGE_MAX_SIDE) {
   const k = Math.min(1, max / Math.max(w, h));

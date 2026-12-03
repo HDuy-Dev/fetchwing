@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { imagesOf, arrowsOf, validArrow, scaledSize, displaySize, resizeKeepingRatio, referencedImageIds } from '../src/lib/flow-image.js';
+import { imagesOf, arrowsOf, validArrow, scaledSize, displaySize, resizeKeepingRatio, referencedImageIds, arrowEnds } from '../src/lib/flow-image.js';
 
 const flow = { blocks: [{ id: 'b1', kind: 'request' }, { id: 'b2', kind: 'logic' }], images: [{ id: 'i1' }, { id: 'i2' }] };
 
@@ -46,4 +46,12 @@ test('arrowsOf drops arrows whose end is gone and later duplicates', () => {
 test('referencedImageIds skips deleted flows', () => {
   const ws = { flows: { f1: { images: [{ id: 'a' }] }, f2: { deleted: true, images: [{ id: 'b' }] } } };
   assert.deepEqual(referencedImageIds(ws), new Set(['a']));
+});
+
+test('arrowEnds joins the side midpoints that face each other', () => {
+  const a = { x: 0, y: 0, w: 100, h: 50 };
+  assert.deepEqual(arrowEnds(a, { x: 0, y: 200, w: 100, h: 50 }), { x1: 50, y1: 50, x2: 50, y2: 200, side1: 'bottom', side2: 'top' });
+  assert.deepEqual(arrowEnds(a, { x: 300, y: 10, w: 100, h: 50 }), { x1: 100, y1: 25, x2: 300, y2: 35, side1: 'right', side2: 'left' });
+  assert.deepEqual(arrowEnds({ x: 300, y: 10, w: 100, h: 50 }, a), { x1: 300, y1: 35, x2: 100, y2: 25, side1: 'left', side2: 'right' });
+  assert.deepEqual(arrowEnds({ x: 0, y: 200, w: 100, h: 50 }, a), { x1: 50, y1: 200, x2: 50, y2: 50, side1: 'top', side2: 'bottom' });
 });
