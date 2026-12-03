@@ -2,7 +2,7 @@
 // through the Drive v3 REST API. With the drive.file scope only files this
 // app created are visible.
 
-import { DRIVE_FILE_NAME, APP_PROPERTY } from '../config.js';
+import { DRIVE_FILE_NAME, APP_PROPERTY, IMAGE_APP_PROPERTY } from '../config.js';
 import { AuthRequired, DriveAccessMissing } from './google-auth.js';
 
 const FILES = 'https://www.googleapis.com/drive/v3/files';
@@ -31,7 +31,7 @@ async function isMissingScope(res) {
 }
 
 export function createDriveStore({ fetchFn, getToken, onUnauthorized }) {
-  async function request(url, { method = 'GET', body, contentType } = {}) {
+  async function send(url, { method = 'GET', body, contentType } = {}) {
     for (let attempt = 0; ; attempt++) {
       const res = await fetchFn(url, {
         method,
@@ -46,9 +46,11 @@ export function createDriveStore({ fetchFn, getToken, onUnauthorized }) {
       if (res.status === 404) throw new FileMissing('Drive file not found');
       if (res.status === 403 && (await isMissingScope(res))) throw new DriveAccessMissing('Drive permission not granted');
       if (res.status >= 400) throw new ApiError(res.status);
-      return res.json();
+      return res;
     }
   }
+
+  const request = (url, opts) => send(url, opts).then(r => r.json());
 
   async function find() {
     const url = new URL(FILES);
@@ -76,5 +78,39 @@ export function createDriveStore({ fetchFn, getToken, onUnauthorized }) {
     await request(`${UPLOAD}/${encodeURIComponent(fileId)}?uploadType=media`, { method: 'PATCH', body: JSON.stringify(data), contentType: 'application/json' });
   }
 
-  return { find, create, read, write };
+  async function listImages() {
+    const images = [];
+    let pageToken;
+    do {
+      const url = new URL(FILES);
+      url.searchParams.set('q', `appProperties has { key='${IMAGE_APP_PROPERTY.key}' and value='${IMAGE_APP_PROPERTY.value}' } and trashed=false`);
+      url.searchParams.set('spaces', 'drive');
+      url.searchParams.set('fields', 'nextPageToken,files(id,appProperties)');
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      const { files = [], nextPageToken } = await request(url.toString());
+      for (const f of files) images.push({ fileId: f.id, imageId: f.appProperties?.imageId });
+      pageToken = nextPageToken;
+    } while (pageToken);
+    return images;
+  }
+
+  async function uploadImage({ imageId, blob, type }) {
+    const meta = {
+      name: `fetchwing-image-${imageId}.${type === 'image/png' ? 'png' : 'webp'}`,
+      mimeType: type,
+      appProperties: { [IMAGE_APP_PROPERTY.key]: IMAGE_APP_PROPERTY.value, imageId },
+    };
+    const head = [`--${BOUNDARY}`, 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(meta), `--${BOUNDARY}`, `Content-Type: ${type}`, '', ''].join('\r\n');
+    const body = new Blob([head, blob, `\r\n--${BOUNDARY}--\r\n`]);
+    const { id } = await request(`${UPLOAD}?uploadType=multipart&fields=id`, { method: 'POST', body, contentType: `multipart/related; boundary=${BOUNDARY}` });
+    return id;
+  }
+
+  const downloadImage = async fileId => (await send(`${FILES}/${encodeURIComponent(fileId)}?alt=media`)).blob();
+
+  async function trashFile(fileId) {
+    await request(`${FILES}/${encodeURIComponent(fileId)}`, { method: 'PATCH', body: JSON.stringify({ trashed: true }), contentType: 'application/json' });
+  }
+
+  return { find, create, read, write, listImages, uploadImage, downloadImage, trashFile };
 }
