@@ -31,6 +31,12 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     const res = await send({ type: 'openEditorWindow', flowId, tabId: getTabId?.() ?? null });
     if (!res?.ok) toast(res?.error ?? 'Could not open the window.');
   };
+  // The hidden file input behind "Image…" and the canvas's "Add image".
+  const picker = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  let picked = null;
+  picker.addEventListener('change', () => { const files = [...picker.files]; picker.value = ''; picked?.(files); picked = null; });
+  picker.addEventListener('cancel', () => { picked?.([]); picked = null; });
+  const pickFiles = () => new Promise(resolve => { picked = resolve; picker.click(); });
   const addRequestBlock = () => openSearch(getWs(), requestId => canvas.addRequest(requestId));
   // ＋ Block: a request from a collection, or a Logic block.
   const addBlock = e => {
@@ -39,6 +45,7 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
       { label: 'Request…', icon: 'search', action: addRequestBlock },
       { label: 'Logic', icon: 'terminal', action: () => canvas.addLogic() },
       { label: 'Note', icon: 'edit', action: () => canvas.addNote() },
+      { label: 'Image…', icon: 'image', action: () => canvas.pickImages() },
     ]);
   };
   const runBtn = el('button', { type: 'button', class: 'btn-primary flow-run', disabled: true, onclick: () => runOrStop() });
@@ -56,7 +63,7 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     el('button', { type: 'button', class: 'btn-primary', onclick: addBlock }, icon('plus'), 'Add first block'));
   const body = el('div', { class: 'flow-body' });
   const split = el('div', { class: 'flow-split' }, body);
-  container.append(toolbar, split);
+  container.append(toolbar, split, picker);
 
   let ws = getWs();
   let selectedId = null;
@@ -125,6 +132,7 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     onImageChange: (imageId, patch) => mutate({ type: 'updateImage', id: flowId, imageId, patch }),
     onImageRemove: imageId => mutate({ type: 'removeImage', id: flowId, imageId }),
     imageStore: openImageStore(),
+    pickFiles,
     getSync,
     onSignIn: () => onSignIn?.(),
     store,

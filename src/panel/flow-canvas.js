@@ -4,7 +4,8 @@ import { FAR_ZOOM, GRID, zoomAt, fitView, snap, midEllipsis, edgeLabel } from '.
 import { edgeVars, fingerprintOf, isLogic, upstream } from '../lib/flow-graph.js';
 import { newLogicBlock } from '../lib/logic-block.js';
 import { newNote, notesOf, NOTE_SIZE } from '../lib/flow-note.js';
-import { imagesOf } from '../lib/flow-image.js';
+import { imagesOf, displaySize } from '../lib/flow-image.js';
+import { isCanvasPaste, partitionFiles, tooBig, rejectMessage } from '../lib/image-input-rules.js';
 import { blockStatus, runFromHere, envChanged } from '../lib/flow-record.js';
 import { envVars } from '../lib/vars.js';
 import { newId } from '../lib/model.js';
@@ -12,6 +13,7 @@ import { el, toast, showMenu } from './ui.js';
 import { createMinimap } from './flow-minimap.js';
 import { createNotes } from './flow-notes.js';
 import { createImages } from './flow-images.js';
+import { encodeImage } from './image-input.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const W = 200; // block width
@@ -51,9 +53,10 @@ function statusOf(entry, result) {
 //            onBlockChange(blockId, patch) -> Promise<{ok}>, onLogicAdded?(blockId), store?, viewKey? (where the pan/zoom is kept),
 //            onNoteAdd(note), onNoteChange(noteId, patch), onNoteRemove(noteId), each -> Promise<{ok}>,
 //            imageStore (openImageStore()), getSync() -> { signedIn, syncing }, onSignIn(),
-//            onImageChange(imageId, patch), onImageRemove(imageId), each -> Promise<{ok}> }
+//            onImageAdd(image), onImageChange(imageId, patch), onImageRemove(imageId), each -> Promise<{ok}>,
+//            pickFiles() -> Promise<File[]> (opens the file picker; must be called during a click) }
 export function createCanvas(container, { onSelect, onChange, onBlockChange, onRunFrom, onOpenRequest, onLogicAdded, onNoteAdd, onNoteChange, onNoteRemove,
-  imageStore, getSync, onSignIn, onImageChange, onImageRemove, store, viewKey }) {
+  imageStore, getSync, onSignIn, onImageAdd, onImageChange, onImageRemove, pickFiles, store, viewKey }) {
   const grid = el('div', { class: 'grid', 'aria-hidden': 'true' });
   const edgesSvg = svgEl('svg', { class: 'edges' });
   const labels = el('div', { class: 'labels' });
@@ -71,10 +74,12 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   let selectedEdge = null;
   let selectedNoteId = null;
   let selectedImageId = null;
+  let wantedImageId = null; // a new image to select once it comes back from storage
   const nodes = new Map(); // blockId -> element
   const pending = new Map(); // blockId -> { x, y } saved but not yet back from storage
   let drag = null; // { id, x, y } while a block is being moved
   let spaceDown = false, hover = false;
+  let pointer = null; // { x, y } in client units while the pointer is over the canvas
 
   const saved = store && viewKey ? store.get(viewKey, null) : null;
   let view = saved && Number.isFinite(saved.k) ? saved : { x: 40, y: 40, k: 1 };
@@ -233,6 +238,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     // Notes and images first: layout() draws the minimap, which includes them.
     notes.render(notesOf(flow), selectedNoteId);
     const imageList = imagesOf(flow);
+    if (wantedImageId && imageList.some(i => i.id === wantedImageId)) { selectedImageId = wantedImageId; wantedImageId = null; }
     if (selectedImageId && !imageList.some(i => i.id === selectedImageId)) selectedImageId = null;
     images.render(imageList, selectedImageId);
     // Tab order follows the layout: left to right, then top to bottom.
@@ -332,6 +338,71 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     notes.edit(note.id); // starts once the note comes back from storage
     onSelect?.(null);
     Promise.resolve(onNoteAdd?.(note));
+  }
+
+  // ---------- images ----------
+  const centerWorldPoint = () => {
+    const [cx, cy] = centerPoint();
+    return { x: (cx - view.x) / view.k, y: (cy - view.y) / view.k };
+  };
+
+  // Saves the picture first, then adds the block, so a block never points at nothing on this device.
+  function addImageRecord(record, image) {
+    return imageStore.put({ ...record, createdAt: Date.now(), uploaded: false }).then(() => {
+      selectedEdge = null;
+      selectedNoteId = null;
+      wantedImageId = image.id;
+      onSelect?.(null);
+      return onImageAdd?.(image);
+    });
+  }
+
+  // Encodes each image file and places them left to right from (x, y); the rest are listed in one toast.
+  async function addImageFiles(files, x, y) {
+    if (!flow || !imageStore) return;
+    const { images: accepted, rejected } = partitionFiles([...files]);
+    let left = snap(x);
+    const top = snap(y);
+    for (const file of accepted) {
+      const name = file.name || 'Untitled';
+      let encoded;
+      try { encoded = await encodeImage(file); } catch { rejected.push({ name, reason: 'type' }); continue; }
+      if (tooBig(encoded.blob.size)) { rejected.push({ name, reason: 'size' }); continue; }
+      const id = newId(), size = displaySize(encoded.width, encoded.height);
+      try {
+        await addImageRecord({ id, ...encoded }, { id, x: left, y: top, ...size });
+      } catch (err) {
+        toast(`Could not save the image: ${err?.message ?? err}`);
+        continue;
+      }
+      left += size.w + GRID;
+    }
+    if (rejected.length) toast(rejectMessage(rejected), 6000);
+  }
+
+  // Opens the file picker; the images go at (x, y), or the centre of the view.
+  function pickImages(x, y) {
+    if (!pickFiles) return;
+    const at = Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+    pickFiles().then(files => {
+      if (!files?.length) return;
+      const p = at ?? centerWorldPoint();
+      addImageFiles(files, p.x, p.y);
+    });
+  }
+
+  async function duplicateImage(id) {
+    const image = imagesOf(flow).find(i => i.id === id);
+    if (!image || !imageStore) return;
+    try {
+      const record = await imageStore.get(id);
+      if (!record?.blob) { toast('Image not downloaded yet'); return; }
+      const copy = newId();
+      await addImageRecord({ id: copy, blob: record.blob, type: record.type, width: record.width, height: record.height },
+        { id: copy, x: image.x + 2 * GRID, y: image.y + 2 * GRID, w: image.w, h: image.h });
+    } catch (err) {
+      toast(`Could not duplicate the image: ${err?.message ?? err}`);
+    }
   }
 
   function addNote() {
@@ -525,7 +596,10 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     e.preventDefault();
     if (e.target.closest('.zoom') || !flow) return;
     const p = toWorld(e.clientX, e.clientY);
-    showMenu(e.clientX, e.clientY, [{ label: 'Add note', icon: 'plus', action: () => addNoteAt(p.x, p.y) }]);
+    showMenu(e.clientX, e.clientY, [
+      { label: 'Add note', icon: 'plus', action: () => addNoteAt(p.x, p.y) },
+      { label: 'Add image', icon: 'image', disabled: !pickFiles, action: () => pickImages(p.x, p.y) },
+    ]);
   });
 
   root.addEventListener('wheel', e => {
@@ -555,7 +629,8 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   });
   root.addEventListener('scroll', () => { root.scrollLeft = 0; root.scrollTop = 0; });
   root.addEventListener('pointerenter', () => { hover = true; });
-  root.addEventListener('pointerleave', () => { hover = false; });
+  root.addEventListener('pointerleave', () => { hover = false; pointer = null; });
+  root.addEventListener('pointermove', e => { pointer = { x: e.clientX, y: e.clientY }; });
   const onSpace = e => {
     if (e.key !== ' ' || isEditable(e.target)) return;
     const down = e.type === 'keydown';
@@ -566,6 +641,35 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   };
   document.addEventListener('keydown', onSpace);
   document.addEventListener('keyup', onSpace);
+
+  // ⌘V with an image on the clipboard, while the canvas is showing and nothing is being typed in.
+  const onPaste = e => {
+    if (e.defaultPrevented || !root.isConnected || root.closest('[hidden]') || e.target.closest?.('.dialog-backdrop')) return;
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (!isCanvasPaste({ editingNote: notes.isEditing(), targetEditable: Boolean(isEditable(e.target)), files })) return;
+    e.preventDefault();
+    const p = pointer ? toWorld(pointer.x, pointer.y) : centerWorldPoint();
+    addImageFiles(files, p.x, p.y);
+  };
+  document.addEventListener('paste', onPaste);
+
+  // Image files dragged from outside the browser.
+  const dropzone = el('div', { class: 'dropzone' }, 'Drop images to add them to the flow');
+  const hasFiles = e => Boolean(e.dataTransfer?.types.includes('Files'));
+  root.addEventListener('dragover', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!dropzone.isConnected) root.append(dropzone);
+  });
+  root.addEventListener('dragleave', e => { if (!root.contains(e.relatedTarget)) dropzone.remove(); });
+  root.addEventListener('drop', e => {
+    dropzone.remove();
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    const p = toWorld(e.clientX, e.clientY);
+    addImageFiles(e.dataTransfer.files, p.x, p.y);
+  });
 
   // Requests dragged from the collection tree.
   root.addEventListener('dragover', e => {
@@ -600,7 +704,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     onLayout: () => minimap.update(),
     onPatch: (id, patch) => onImageChange?.(id, patch),
     onRemove: id => onImageRemove?.(id),
-    onDuplicate: () => {}, // Task 7: copies the picture into a new image
+    onDuplicate: duplicateImage,
     onPortDown: () => {}, // Task 8: starts an arrow from the image
     onSignIn: () => onSignIn?.(),
   });
@@ -620,6 +724,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     addRequest,
     addLogic,
     addNote,
+    pickImages,
     reloadImages: () => images.reload(),
     destroy() {
       notes.destroy(); // first: it saves text still waiting to be written
@@ -628,6 +733,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       resize.disconnect();
       document.removeEventListener('keydown', onSpace);
       document.removeEventListener('keyup', onSpace);
+      document.removeEventListener('paste', onPaste);
       if (saveTimer) { clearTimeout(saveTimer); store?.set(viewKey, view); }
       root.remove();
     },

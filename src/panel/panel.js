@@ -34,6 +34,9 @@ const store = {
   set(key, value) { try { localStorage.setItem(`fw.${key}`, JSON.stringify(value)); } catch {} },
 };
 
+// Ask Chrome to keep local data (flow images) when the disk runs low.
+navigator.storage?.persist?.().catch(() => {});
+
 initSplit({ work: $('work'), req: $('editor'), handle: $('splitter'), store });
 initSideResize({ body: document.querySelector('.body'), rail: document.querySelector('.rail'), side: $('side'), handle: $('sideSplitter'), store });
 

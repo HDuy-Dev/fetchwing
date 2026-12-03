@@ -374,7 +374,7 @@ table.kv tr.blank input[type="text"]:focus { border-style: solid; border-color: 
 .search-box input { height: 36px; border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--bg); padding: 0 12px; outline: none; font-size: 13px; }
 .search-results { max-height: 50vh; overflow: auto; }
 .search-results .list-row[aria-selected="true"] { background: var(--select); }
-.toast { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 6px 12px; border-radius: var(--r-md); z-index: 40; font-size: 12px; }
+.toast { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 6px 12px; border-radius: var(--r-md); z-index: 40; font-size: 12px; white-space: pre-line; }
 
 /* ---------- responsive (container queries on .app) ---------- */
 @container app (max-width: 760px) {
