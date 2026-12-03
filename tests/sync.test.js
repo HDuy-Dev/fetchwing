@@ -19,7 +19,7 @@ function memoryArea(initial = {}) {
   };
 }
 
-function harness({ workspace = ws({ a: item('a', 5) }), account = { email: 'me@x.com' }, files = {}, local = {}, signInEmail = 'me@x.com' } = {}) {
+function harness({ workspace = ws({ a: item('a', 5) }), account = { email: 'me@x.com' }, files = {}, local = {}, signInEmail = 'me@x.com', images } = {}) {
   const state = { ws: workspace, status: {} };
   const calls = [];
   const area = memoryArea({ ...(account ? { account } : {}), ...local });
@@ -43,6 +43,7 @@ function harness({ workspace = ws({ a: item('a', 5) }), account = { email: 'me@x
     updateWorkspace: async fn => { state.ws = fn(state.ws); return state.ws; },
     setStatus: async patch => { state.status = { ...state.status, ...patch }; },
     auth, store, local: area, now: () => 1234,
+    images: images && { run: async a => images(a, calls) },
   });
   return { syncer, state, calls, store, auth, area };
 }
@@ -208,4 +209,59 @@ test('missing Drive permission on sign-in asks to allow it', async () => {
   assert.deepEqual(await h.syncer.signIn({ forceConsent: true }), { ok: true });
   assert.equal(forced, true);
   assert.deepEqual(h.area.data.account, { email: 'me@x.com' });
+});
+
+test('images.run runs after the write on a signed-in round', async () => {
+  const h = harness({
+    workspace: ws({ a: item('a', 9) }),
+    files: { R: toRemote(ws({ a: item('a', 2) })) },
+    local: { driveFile: { fileId: 'R', email: 'me@x.com' } },
+    images: async (a, calls) => { calls.push(['images', a.email]); },
+  });
+  await h.syncer.round();
+  assert.deepEqual(h.calls.map(c => c[0]), ['read', 'write', 'images']);
+  assert.deepEqual(h.calls.at(-1), ['images', 'me@x.com']);
+  assert.equal(h.state.status.state, 'ok');
+});
+
+test('images.run receives the merged workspace', async () => {
+  let seen;
+  const h = harness({
+    files: { R: toRemote(ws({ a: item('a', 9, { name: 'remote' }) })) },
+    local: { driveFile: { fileId: 'R', email: 'me@x.com' } },
+    images: async a => { seen = a.workspace; },
+  });
+  await h.syncer.round();
+  assert.equal(seen, h.state.ws);
+  assert.equal(seen.items.a.name, 'remote');
+});
+
+test('signed out: images.run gets a null email and the local workspace', async () => {
+  let seen;
+  const h = harness({ account: null, images: async (a, calls) => { seen = a; calls.push(['images', a.email]); } });
+  await h.syncer.round();
+  assert.deepEqual(h.calls, [['images', null]]);
+  assert.equal(seen.workspace, h.state.ws);
+  assert.equal(h.state.status.state, 'off');
+});
+
+test('a throwing images.run still leaves the round ok', async () => {
+  const h = harness({ images: async () => { throw new Error('boom'); } });
+  await h.syncer.round();
+  assert.equal(h.state.status.state, 'ok');
+  assert.equal(h.state.status.error, null);
+});
+
+test('a throwing images.run signed out still ends off', async () => {
+  const h = harness({ account: null, images: async () => { throw new Error('boom'); } });
+  await h.syncer.round();
+  assert.equal(h.state.status.state, 'off');
+});
+
+test('images.run is skipped when the round fails before the merge', async () => {
+  const h = harness({ images: async (a, calls) => { calls.push(['images']); } });
+  h.auth.tokenError = new AuthRequired();
+  await h.syncer.round();
+  assert.equal(h.state.status.state, 'signin');
+  assert.ok(!h.calls.some(c => c[0] === 'images'));
 });

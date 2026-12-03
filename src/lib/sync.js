@@ -23,7 +23,7 @@ function describe(err) {
 
 const isRemote = data => data && typeof data === 'object' && data.version === REMOTE_VERSION && data.items && data.environments;
 
-export function createSyncer({ getWorkspace, updateWorkspace, setStatus, auth, store, local, now }) {
+export function createSyncer({ getWorkspace, updateWorkspace, setStatus, auth, store, local, now, images }) {
   let running = null;
   let again = false;
   let pending = null; // { email, previousEmail } awaiting the user's answer
@@ -44,10 +44,21 @@ export function createSyncer({ getWorkspace, updateWorkspace, setStatus, auth, s
     return { fileId, remote };
   }
 
+  // Image sync is best-effort: a failure never changes the round's status.
+  async function syncImages(args) {
+    if (!images) return;
+    try {
+      await images.run(args);
+    } catch {
+      // Retried on the next round.
+    }
+  }
+
   async function once() {
     const account = await auth.getAccount();
     if (!account) {
       await setStatus({ state: 'off', email: null, error: null });
+      await syncImages({ email: null, workspace: await getWorkspace() });
       return;
     }
     const { email } = account;
@@ -75,6 +86,7 @@ export function createSyncer({ getWorkspace, updateWorkspace, setStatus, auth, s
         return result.workspace;
       });
       if (upload) await store.write(fileId, toRemote(merged));
+      await syncImages({ email, workspace: merged });
       await local.set({ lastSyncedEmail: email });
       await setStatus({ state: 'ok', email, error: null, lastSyncAt: now() });
     } catch (err) {
