@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { zoomAt, fitView, snap, midEllipsis, edgeLabel, isSensitiveName, isSensitiveHeader, viewRect, centerOn, minimapMap } from '../src/lib/flow-view.js';
+import { zoomAt, fitView, snap, midEllipsis, edgeLabel, isSensitiveName, isSensitiveHeader, viewRect, centerOn, minimapMap, BLOCK, blockSize, resizeBlock, lineChars } from '../src/lib/flow-view.js';
 
 test('zoomAt keeps the point under the cursor and clamps', () => {
   assert.deepEqual(zoomAt({ x: 0, y: 0, k: 1 }, 2, 100, 100), { x: -100, y: -100, k: 2 });
@@ -63,4 +63,26 @@ test('minimapMap fits the union of the rects and centres it', () => {
 
 test('minimapMap copes with no rects', () => {
   assert.deepEqual(minimapMap([], 180, 120), { k: 1, x: 0, y: 0 });
+});
+
+test('blockSize: default width and no height for a block never resized', () => {
+  assert.deepEqual(blockSize({ id: 'a' }), { w: BLOCK.w, h: null });
+});
+
+test('blockSize: keeps a saved size, clamped to bounds', () => {
+  assert.deepEqual(blockSize({ w: 320, h: 120 }), { w: 320, h: 120 });
+  assert.deepEqual(blockSize({ w: 10, h: 5000 }), { w: BLOCK.minW, h: BLOCK.maxH });
+  assert.deepEqual(blockSize({ w: 'x', h: NaN }), { w: BLOCK.w, h: null });
+});
+
+test('resizeBlock: snaps to the grid and stays within bounds', () => {
+  assert.deepEqual(resizeBlock({ w: 200, h: 80 }, 37, 9), { w: 240, h: 96 });
+  assert.deepEqual(resizeBlock({ w: 200, h: 80 }, -500, -500), { w: BLOCK.minW, h: BLOCK.minH });
+  assert.deepEqual(resizeBlock({ w: 200, h: 80 }, 5000, 5000), { w: BLOCK.maxW, h: BLOCK.maxH });
+});
+
+test('lineChars: wider blocks fit more of a URL', () => {
+  assert.equal(lineChars(200), 30);
+  assert.ok(lineChars(400) > lineChars(200));
+  assert.equal(lineChars(0), 12);
 });

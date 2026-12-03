@@ -1,6 +1,6 @@
 // The flow canvas: blocks and edges on a pannable, zoomable world, with editing.
 
-import { FAR_ZOOM, GRID, zoomAt, fitView, snap, midEllipsis, edgeLabel } from '../lib/flow-view.js';
+import { FAR_ZOOM, GRID, BLOCK, zoomAt, fitView, snap, midEllipsis, edgeLabel, blockSize, resizeBlock, lineChars } from '../lib/flow-view.js';
 import { edgeVars, fingerprintOf, isLogic, upstream } from '../lib/flow-graph.js';
 import { newLogicBlock } from '../lib/logic-block.js';
 import { newNote, notesOf, NOTE_SIZE } from '../lib/flow-note.js';
@@ -16,7 +16,7 @@ import { createImages } from './flow-images.js';
 import { encodeImage } from './image-input.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
-const W = 200; // block width
+const W = BLOCK.w; // a new block's width
 const PORT_Y = 33; // ports sit this far below the block's top
 const DRAG_TYPE = 'application/x-fetchwing-request';
 const ICON = { idle: '', queued: '', running: '', ok: '✓', bad: '✕', skip: '⊘', warn: '!' };
@@ -80,6 +80,8 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
   const nodes = new Map(); // blockId -> element
   const pending = new Map(); // blockId -> { x, y } saved but not yet back from storage
   let drag = null; // { id, x, y } while a block is being moved
+  let sizing = null; // { id, w, h } while a block is being resized
+  const pendingSize = new Map(); // blockId -> { w, h } saved but not yet back from storage
   let spaceDown = false, hover = false;
   let pointer = null; // { x, y } in client units while the pointer is over the canvas
 
@@ -113,7 +115,9 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     return { x: (clientX - r.left - view.x) / view.k, y: (clientY - r.top - view.y) / view.k };
   };
   const posOf = b => (drag?.id === b.id ? drag : pending.get(b.id)) ?? b;
-  const blockRect = b => ({ ...posOf(b), w: W, h: nodes.get(b.id)?.offsetHeight || 80 });
+  const sizeOf = b => blockSize((sizing?.id === b.id ? sizing : pendingSize.get(b.id)) ?? b);
+  const widthOf = b => sizeOf(b).w;
+  const blockRect = b => ({ ...posOf(b), w: widthOf(b), h: nodes.get(b.id)?.offsetHeight || 80 });
   const hasContent = () => Boolean(flow && (flow.blocks.length || notesOf(flow).length || imagesOf(flow).length));
   // What the minimap draws: blocks coloured by status, notes by paper, images in a neutral colour.
   const scene = () => ({
@@ -139,7 +143,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     if (!b) return;
     const p = posOf(b), k = Math.max(view.k, 0.8);
     world.style.transition = 'transform .25s ease';
-    setView({ k, x: root.clientWidth / 2 - (p.x + W / 2) * k, y: root.clientHeight / 2 - (p.y + PORT_Y) * k });
+    setView({ k, x: root.clientWidth / 2 - (p.x + widthOf(b) / 2) * k, y: root.clientHeight / 2 - (p.y + PORT_Y) * k });
     setTimeout(() => { world.style.transition = ''; }, 260);
   }
 
@@ -166,11 +170,12 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     }
     const mocked = !logic && (result?.state === 'ok' || result?.state === 'failed' ? Boolean(result.mock) : Boolean(request?.mock?.enabled));
     const outNames = (b.outputs || []).map(o => o.name);
+    const chars = lineChars(widthOf(b));
     const middle = logic
-      ? el('div', { class: 'u', title: outNames.join(', ') }, outNames.length ? midEllipsis(`→ ${outNames.join(', ')}`, 30) : 'No outputs')
-      : request ? el('div', { class: 'u', title: request.url }, midEllipsis(request.url, 30)) : null;
+      ? el('div', { class: 'u', title: outNames.join(', ') }, outNames.length ? midEllipsis(`→ ${outNames.join(', ')}`, chars) : 'No outputs')
+      : request ? el('div', { class: 'u', title: request.url }, midEllipsis(request.url, chars)) : null;
     const changedWhat = logic ? 'The script changed after this run' : 'The request changed after this run';
-    node.className = `node n-${st.cls}${logic ? ' logic' : ''}${b.id === selectedId ? ' sel' : ''}${mocked ? ' mocked' : ''}${drag?.id === b.id ? ' dragging' : ''}`;
+    node.className = `node n-${st.cls}${logic ? ' logic' : ''}${b.id === selectedId ? ' sel' : ''}${mocked ? ' mocked' : ''}${drag?.id === b.id ? ' dragging' : ''}${sizing?.id === b.id ? ' resizing' : ''}`;
     node.setAttribute('aria-label', `${method} ${name}: ${st.text}`.trim());
     node.replaceChildren(...[
       el('span', { class: 'port in', 'aria-hidden': 'true' }),
@@ -185,6 +190,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
         el('span', { class: 'txt', title: st.text }, st.text),
         outdated ? el('span', { class: 'stale', title: changedWhat }, 'outdated') : null),
       flags.length ? el('div', { class: 'flags' }, flags.map(([c, t]) => el('span', { class: `flag ${c}` }, t))) : null,
+      el('span', { class: 'grip', title: 'Drag to resize. Double-click to reset.', 'aria-hidden': 'true' }),
     ].filter(Boolean));
   }
 
@@ -192,16 +198,21 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     if (!flow) return;
     const pos = new Map(flow.blocks.map(b => [b.id, posOf(b)]));
     for (const b of flow.blocks) {
-      const node = nodes.get(b.id), p = pos.get(b.id);
+      const node = nodes.get(b.id), p = pos.get(b.id), size = sizeOf(b);
       node.style.left = `${p.x}px`;
       node.style.top = `${p.y}px`;
+      node.style.width = `${size.w}px`;
+      node.style.minHeight = size.h === null ? '' : `${size.h}px`;
     }
+    const widths = new Map(flow.blocks.map(b => [b.id, widthOf(b)]));
     // The svg covers every block and image so its edges and arrows can be clicked.
     const imageRects = images.items();
     const xs = [...pos.values()].map(p => p.x), ys = [...pos.values()].map(p => p.y);
+    const rights = [...pos].map(([id, p]) => p.x + widths.get(id));
+    const bottoms = flow.blocks.map(b => pos.get(b.id).y + (nodes.get(b.id)?.offsetHeight || 80));
     const x0 = Math.min(0, ...xs, ...imageRects.map(i => i.x)) - 400, y0 = Math.min(0, ...ys, ...imageRects.map(i => i.y)) - 400;
-    const w = Math.max(0, ...xs.map(x => x + W), ...imageRects.map(i => i.x + i.w)) + 400 - x0;
-    const h = Math.max(0, ...ys, ...imageRects.map(i => i.y + i.h)) + 400 - y0;
+    const w = Math.max(0, ...rights, ...imageRects.map(i => i.x + i.w)) + 400 - x0;
+    const h = Math.max(0, ...bottoms, ...imageRects.map(i => i.y + i.h)) + 400 - y0;
     Object.assign(edgesSvg.style, { left: `${x0}px`, top: `${y0}px` });
     edgesSvg.setAttribute('width', w);
     edgesSvg.setAttribute('height', h);
@@ -211,7 +222,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     for (const e of flow.edges) {
       const a = pos.get(e.from), b = pos.get(e.to);
       if (!a || !b) continue;
-      const x1 = a.x + W, y1 = a.y + PORT_Y, x2 = b.x, y2 = b.y + PORT_Y, c = Math.max(50, (x2 - x1) / 2);
+      const x1 = a.x + widths.get(e.from), y1 = a.y + PORT_Y, x2 = b.x, y2 = b.y + PORT_Y, c = Math.max(50, (x2 - x1) / 2);
       const d = `M${x1} ${y1} C ${x1 + c} ${y1}, ${x2 - c} ${y2}, ${x2} ${y2}`;
       const sa = run?.blocks?.[e.from]?.state, sb = run?.blocks?.[e.to]?.state;
       const state = sa === 'failed' || sa === 'skipped' || sa === 'missing' ? 'blocked'
@@ -308,6 +319,10 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     for (const [id, p] of pending) {
       const b = flow.blocks.find(x => x.id === id);
       if (!b || (b.x === p.x && b.y === p.y)) pending.delete(id);
+    }
+    for (const [id, s] of pendingSize) {
+      const b = flow.blocks.find(x => x.id === id);
+      if (!b || ((b.w ?? null) === s.w && (b.h ?? null) === s.h)) pendingSize.delete(id);
     }
     paint();
     if (!placed && hasContent() && root.clientWidth) fit();
@@ -604,13 +619,65 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
     });
   }
 
+  // Two presses on a grip without moving reset the block's size. The browser's dblclick can't
+  // tell: a press repaints the block, so the second click lands on a new grip element.
+  let gripTap = null; // { id, at } of the last press on a grip that didn't move
+
+  // A drag on a block's grip resizes it: the width, and the height as a minimum (content never clips).
+  function startResize(e, id) {
+    const b = flow.blocks.find(x => x.id === id);
+    const node = nodes.get(id);
+    if (!b || !node) return;
+    const sx = e.clientX, sy = e.clientY;
+    const origin = { w: widthOf(b), h: node.offsetHeight };
+    const before = sizeOf(b);
+    let moved = false;
+    track(e, {
+      move: ev => {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+        moved = true;
+        sizing = { id, ...resizeBlock(origin, (ev.clientX - sx) / view.k, (ev.clientY - sy) / view.k) };
+        paintNode(node, b);
+        layout();
+      },
+      end: async (ev, cancelled) => {
+        const last = sizing;
+        sizing = null;
+        if (!cancelled && !moved) {
+          const again = gripTap?.id === id && ev.timeStamp - gripTap.at < 400;
+          gripTap = again ? null : { id, at: ev.timeStamp };
+          if (again) resetSize(id);
+          return;
+        }
+        gripTap = null;
+        if (cancelled || !last) { paint(); return; }
+        const { w, h } = last;
+        if (w === before.w && h === before.h) { paint(); return; }
+        pendingSize.set(id, { w, h });
+        paint();
+        const res = await Promise.resolve(onBlockChange?.(id, { w, h }));
+        if (res?.ok === false) { pendingSize.delete(id); paint(); }
+      },
+    });
+  }
+
+  // Back to the default size: 200px wide, height following the content.
+  async function resetSize(id) {
+    const b = flow?.blocks.find(x => x.id === id);
+    if (!b || (b.w == null && b.h == null)) return;
+    pendingSize.set(id, { w: null, h: null }); // null, not undefined: the patch goes through JSON
+    paint();
+    const res = await Promise.resolve(onBlockChange?.(id, { w: null, h: null }));
+    if (res?.ok === false) { pendingSize.delete(id); paint(); }
+  }
+
   // Drag from a block's or an image's out-port; dropping on a block or image (its in-port or body) connects them.
   function startConnect(e, from) {
     const b = flow.blocks.find(x => x.id === from);
     const image = b ? null : images.items().find(i => i.id === from);
     if (!b && !image) return;
     const p = b && posOf(b);
-    const x1 = b ? p.x + W : image.x + image.w, y1 = b ? p.y + PORT_Y : image.y + image.h / 2;
+    const x1 = b ? p.x + widthOf(b) : image.x + image.w, y1 = b ? p.y + PORT_Y : image.y + image.h / 2;
     const temp = svgEl('path', { class: 'linking' });
     const targetAt = ev => {
       const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.canvas .node, .canvas .image-node');
@@ -651,6 +718,7 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
       selectedNoteId = null;
       selectedImageId = null;
       if (e.target.closest('.port.out')) startConnect(e, id);
+      else if (e.target.closest('.grip')) startResize(e, id);
       else startMove(e, id);
     });
     node.addEventListener('keydown', e => {

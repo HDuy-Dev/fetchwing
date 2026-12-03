@@ -94,6 +94,12 @@
 .canvas .port.in { left: -6px; }
 .canvas .port.out { right: -6px; cursor: crosshair; }
 .canvas .port.out:hover { border-color: var(--accent); background: var(--accent-soft); }
+/* Resize grip: bottom-right corner, shown on hover and on the selected block. */
+.canvas .node .grip { position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border-radius: 3px; background: var(--accent); border: 2px solid var(--surface); cursor: nwse-resize; display: none; }
+.canvas .node .grip::before { content: ''; position: absolute; inset: -7px; } /* 26px hit area */
+.canvas .node:hover .grip, .canvas .node.sel .grip, .canvas .node.resizing .grip { display: block; }
+.canvas.space .node .grip, .canvas.linking .node .grip { display: none; }
+.canvas .node.resizing { z-index: 1; }
 
 /* Zoomed out: name and a large status icon only. */
 .canvas .world.far .node .u, .canvas .world.far .node .st .txt, .canvas .world.far .vlabel,

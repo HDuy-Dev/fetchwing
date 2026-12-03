@@ -50,6 +50,25 @@ export function minimapMap(rects, width, height, pad = 6) {
 
 export const snap = n => Math.round(n / GRID) * GRID;
 
+// Request and logic blocks: 200px wide by default, height following their content.
+// A block resized by hand keeps its own w, and h as a minimum height.
+export const BLOCK = { w: 200, minW: 160, maxW: 640, minH: 64, maxH: 640 };
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+
+export function blockSize(block) {
+  const w = Number.isFinite(block?.w) ? clamp(block.w, BLOCK.minW, BLOCK.maxW) : BLOCK.w;
+  const h = Number.isFinite(block?.h) ? clamp(block.h, BLOCK.minH, BLOCK.maxH) : null;
+  return { w, h };
+}
+
+// The size a resize drag lands on: snapped to the grid and kept within bounds.
+export function resizeBlock(origin, dx, dy) {
+  return { w: clamp(snap(origin.w + dx), BLOCK.minW, BLOCK.maxW), h: clamp(snap(origin.h + dy), BLOCK.minH, BLOCK.maxH) };
+}
+
+// How many characters of a URL fit on one line of a block this wide (10px mono, 10px padding each side).
+export const lineChars = w => Math.max(12, Math.floor((w - 20) / 6));
+
 export function midEllipsis(text, max) {
   if (text.length <= max) return text;
   const keep = Math.max(0, max - 1);
