@@ -375,6 +375,9 @@ table.kv tr.blank input[type="text"]:focus { border-style: solid; border-color: 
 .search-results { max-height: 50vh; overflow: auto; }
 .search-results .list-row[aria-selected="true"] { background: var(--select); }
 .toast { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 6px 12px; border-radius: var(--r-md); z-index: 40; font-size: 12px; white-space: pre-line; }
+.toast.act { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 12px; }
+.toast.act button { border: 0; border-radius: var(--r-sm); padding: 3px 10px; background: color-mix(in srgb, var(--bg) 20%, transparent); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
+.toast.act button:hover { background: color-mix(in srgb, var(--bg) 32%, transparent); }
 
 /* ---------- responsive (container queries on .app) ---------- */
 @container app (max-width: 760px) {

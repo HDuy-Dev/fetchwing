@@ -31,7 +31,7 @@ const isEditorPage = (url, pageUrl) => {
 // the site step can be skipped; say so rather than leave a mock quietly not running.
 export function unknownSiteNotice({ isEditorWindow, origin }) {
   if (!isEditorWindow || /^https?:\/\//.test(origin ?? '')) return null;
-  return 'Mock is on, but this window can’t tell which site you’re on. If it doesn’t run there, open the Fetchwing popup on that site and press “Enable here”.';
+  return 'Mock is on, but this tab can’t tell which site you’re on. If it doesn’t run there, open the Fetchwing popup on that site and press “Enable here”.';
 }
 
 // Shows the request, flow or section in the editor tab, opening one only if there is none.

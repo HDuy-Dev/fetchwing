@@ -87,9 +87,9 @@ test('section travels through the url, the params and the reveal', async () => {
   assert.equal(named(chrome, 'set')[0][1].reveal.section, 'compare');
 });
 
-test('the editor window says so when it cannot tell which site a mock should run on', () => {
+test('the editor tab says so when it cannot tell which site a mock should run on', () => {
   for (const origin of [null, undefined, 'null', 'chrome://extensions']) {
-    assert.match(unknownSiteNotice({ isEditorWindow: true, origin }), /can’t tell which site.*Enable here/);
+    assert.match(unknownSiteNotice({ isEditorWindow: true, origin }), /this tab can’t tell which site.*Enable here/);
   }
   assert.equal(unknownSiteNotice({ isEditorWindow: true, origin: 'https://shop.test' }), null);
   assert.equal(unknownSiteNotice({ isEditorWindow: false, origin: null }), null);

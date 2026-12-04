@@ -23,6 +23,7 @@ import { openSettings } from './settings-view.js';
 import { editorParams } from '../lib/editor-window.js';
 import { renderFlowList } from './flow-list.js';
 import { mountFlowView } from './flow-view.js';
+import { mountCompareView } from './compare-view.js';
 import { ensureOrigin } from './permissions.js';
 import { el, icon, iconButton, toast, showMenu, openDialog, dismissDialog, afterDialog } from './ui.js';
 
@@ -58,6 +59,7 @@ const state = {
   selectedId: store.get('selected', null),
   flowId: store.get('flow', null), // the flow shown while the Flows section is active
   flowView: null, // { flowId, view } while a flow is mounted in the main area
+  compareView: null, // the Compare view while that section is showing
   openTabs: store.get('tabs', []),
   expanded: new Set(store.get('expanded', [])),
   responses: new Map(), // requestId -> { loading, startedAt } | { error } | { response }
@@ -128,7 +130,7 @@ $('logoMark').append(icon('logo'));
 $('searchBox').append(icon('search'), el('span', {}, 'Search requests'), el('span', { class: 'ml-auto mono', style: 'font-size:11px' }, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'));
 $('settingsBtn').append(icon('gear'));
 $('drawerToggle').append(icon('menu'));
-const RAIL = { collections: ['folder', 'Collections'], environments: ['layers', 'Environments'], mocks: ['mock', 'Mocks'], flows: ['flow', 'Flows'] };
+const RAIL = { collections: ['folder', 'Collections'], environments: ['layers', 'Environments'], mocks: ['mock', 'Mocks'], flows: ['flow', 'Flows'], compare: ['compare', 'Compare'] };
 document.querySelectorAll('.rail [data-section]').forEach(btn => {
   btn.append(icon(RAIL[btn.dataset.section][0]));
   btn.addEventListener('click', () => {
@@ -154,8 +156,8 @@ function persistTabs() { store.set('tabs', state.openTabs); }
 
 function select(id) {
   const kind = tabKind(state.ws, id);
-  // A request or environment picked while Flows covers the main area leaves Flows.
-  if (kind && state.section === 'flows') {
+  // A request or environment picked while Flows or Compare covers the main area leaves it.
+  if (kind && (state.section === 'flows' || state.section === 'compare')) {
     state.section = kind === 'env' ? 'environments' : 'collections';
     store.set('section', state.section);
   }
@@ -378,6 +380,30 @@ function renderFlowMain() {
       }),
     };
   }
+  return true;
+}
+
+function unmountCompare() {
+  state.compareView?.destroy();
+  state.compareView = null;
+  $('compareMain').hidden = true;
+}
+
+// Shows the Compare view in place of the request area; false when another section is showing.
+function renderCompareMain() {
+  if (state.section !== 'compare') { unmountCompare(); return false; }
+  unmountFlow();
+  unmountEnv();
+  $('openTabs').hidden = true;
+  $('emptyMain').hidden = true;
+  $('work').hidden = true;
+  $('compareMain').hidden = false;
+  state.compareView ??= mountCompareView($('compareMain'), {
+    storage: chrome.storage.local, // never sync: pasted responses can hold secrets
+    isTab: isEditorWindow,
+    send,
+    getTabId: () => inspectedTabId,
+  });
   return true;
 }
 
@@ -739,6 +765,14 @@ function renderSide() {
     const list = el('div');
     content.append(list);
     renderFlowList(list, state.ws, state.flowId, flowListHandlers);
+  } else if (state.section === 'compare') {
+    content.append(el('div', { class: 'compare-help' },
+      el('p', {}, 'Paste a response into ', el('b', {}, 'A'), ' to view it as a tree. Paste another into ', el('b', {}, 'B'), ' to compare them.'),
+      el('ul', {},
+        el('li', {}, 'Key order does not count as a difference'),
+        el('li', {}, 'Arrays are matched by ', el('code', {}, 'id'), ' when they have one'),
+        el('li', {}, 'Right-click a row to ignore a noisy key or copy its path'),
+        el('li', {}, 'The draft is saved on this device only'))));
   } else {
     const on = mocksOn();
     actions.append(iconButton('pause', 'Pause all', pauseAll, { disabled: !on.length }));
@@ -799,6 +833,7 @@ function render() {
 
   envPicker.render();
   renderSide();
+  if (renderCompareMain()) return;
   if (renderFlowMain()) return;
   drawTabs();
 
@@ -846,7 +881,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.workspace || changes.mockSites) render();
 });
 
-// ---------- editor window ----------
+// ---------- editor tab ----------
 
 async function refreshOrigin() {
   state.inspectedOrigin = await inspectedOrigin();
@@ -868,9 +903,16 @@ async function revealFlow(flowId) {
 async function showPendingReveal() {
   if (!state.ws || !pendingReveal) return;
   // A flow-only reveal has no requestId (chrome.storage drops undefined values).
-  const { requestId, flowId, tabId } = pendingReveal;
+  const { requestId, flowId, tabId, section } = pendingReveal;
   pendingReveal = null;
   if (tabId) inspectedTabId = tabId;
+  if (section === 'compare' && !requestId && !flowId) {
+    dismissDialog();
+    state.section = 'compare';
+    store.set('section', 'compare');
+    render();
+    return refreshOrigin();
+  }
   if (flowId) return revealFlow(flowId);
   if (!requestId) return;
   // The popup may know of a request this window hasn't been told about yet.
@@ -892,6 +934,8 @@ if (isEditorWindow) {
   });
   // The web tab may have moved on while this window was in the background.
   window.addEventListener('focus', () => { if (state.ws) refreshOrigin(); });
+  // Switching browser tabs in the same window does not focus this page.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.ws) refreshOrigin(); });
 }
 
 // Known up front so a click can ask for permission without awaiting first

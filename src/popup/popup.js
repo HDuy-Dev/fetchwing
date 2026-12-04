@@ -7,7 +7,7 @@ import { el, icon } from '../panel/ui.js';
 
 const UNREACHABLE = 'Could not reach Fetchwing.';
 const ALLOW = 'Allow access in the window that opened.';
-const NO_EDITOR = 'Could not open the editor window.';
+const NO_EDITOR = 'Could not open the editor tab.';
 
 const $ = id => document.getElementById(id);
 const rows = new Map(); // mock id -> row, kept so updates don't drop focus or scroll
@@ -196,7 +196,7 @@ async function toggle(id, enable) {
   await refresh();
 }
 
-// Opens the request's mock in the editor window.
+// Opens the request's mock in the editor tab.
 async function openEditor(id) {
   clearErrors();
   try {

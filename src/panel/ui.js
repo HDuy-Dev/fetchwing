@@ -42,6 +42,10 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   returnArrow: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  compare: '<rect x="3" y="4" width="7.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="7.5" height="16" rx="1.5"/><path d="M5.5 9h3M16 9h3M16 13h3"/>',
+  swap: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+  filter: '<path d="M4 5h16l-6 7v6l-4 2v-8z"/>',
+  eyeoff: '<path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15.5 15.5 0 0 1-3 3.4M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6a9 9 0 0 0 4.3-1.1"/>',
 };
 
 export function icon(name, extraClass = '') {
@@ -74,9 +78,17 @@ export function iconButton(name, label, onClick, props = {}) {
 }
 
 let toastTimer;
-export function toast(message, ms = 2600) {
+// `action` ({ label, run }) adds a button, such as Undo, that runs once and closes the toast.
+export function toast(message, ms = 2600, action) {
   const t = document.getElementById('toast');
   t.textContent = message;
+  t.classList.toggle('act', Boolean(action));
+  if (action) {
+    t.append(el('button', {
+      type: 'button',
+      onclick: () => { clearTimeout(toastTimer); t.hidden = true; action.run(); },
+    }, action.label));
+  }
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
