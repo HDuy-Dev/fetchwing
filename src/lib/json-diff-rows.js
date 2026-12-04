@@ -69,6 +69,12 @@ function closeLine(v, depth, path, comma) {
   };
 }
 
+const isEmpty = v => (Array.isArray(v) ? v.length === 0 : Object.keys(v).length === 0);
+const emptyLine = (v, depth, key, path, comma, embedded) => ({
+  depth, key, kind: 'value', text: Array.isArray(v) ? '[]' : '{}', bracket: null, size: null,
+  valueType: Array.isArray(v) ? 'array' : 'object', comma, embedded, value: v, path,
+});
+
 const EMPTY = { lines: [], ends: [] };
 const side = (raw, depth, key, path, comma) => (raw === MISSING ? EMPTY : expand(raw, depth, key, path, comma));
 
@@ -117,8 +123,8 @@ export function diffRows(node) {
       const open = rows.length;
       const id = nextBlock++;
       rows.push({
-        a: openLine(va, depth, key, n.path, Boolean(n.embedded)),
-        b: openLine(vb, depth, key, n.path, Boolean(n.embedded)),
+        a: isEmpty(va) ? emptyLine(va, depth, key, n.path, ca, Boolean(n.embedded)) : openLine(va, depth, key, n.path, Boolean(n.embedded)),
+        b: isEmpty(vb) ? emptyLine(vb, depth, key, n.path, cb, Boolean(n.embedded)) : openLine(vb, depth, key, n.path, Boolean(n.embedded)),
         status: n.status, block: id, end: null, inner: 0, typeChange: null,
       });
       let lastA = -1;
@@ -130,7 +136,8 @@ export function diffRows(node) {
       n.kids.forEach((kid, i) => build(kid, depth + 1, i < lastA, i < lastB));
       rows[open].end = rows.length;
       rows.push({
-        a: closeLine(va, depth, n.path, ca), b: closeLine(vb, depth, n.path, cb),
+        a: isEmpty(va) ? null : closeLine(va, depth, n.path, ca),
+        b: isEmpty(vb) ? null : closeLine(vb, depth, n.path, cb),
         status: n.status, block: null, end: null, inner: 0, typeChange: null,
       });
       return;

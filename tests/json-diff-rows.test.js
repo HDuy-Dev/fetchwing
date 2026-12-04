@@ -105,6 +105,28 @@ test('empty containers are value lines', () => {
   assert.equal(added[0].b.path, '["a b"]');
 });
 
+const emptyCases = [
+  ['{} as A', { x: {} }, { x: { a: 1 } }, '{}'],
+  ['{} as B', { x: { a: 1 } }, { x: {} }, '{}'],
+  ['[] as A', { x: [] }, { x: [1] }, '[]'],
+  ['[] as B', { x: [1] }, { x: [] }, '[]'],
+];
+for (const [name, a, b, text] of emptyCases) {
+  test(`empty container opposite a full one: ${name}`, () => {
+    const { node, rows, stops } = rowsOf(a, b);
+    const emptyIsA = a.x.length === 0 || (!Array.isArray(a.x) && !Object.keys(a.x).length);
+    const row = rows[keyRow(rows, 'x')];
+    const line = emptyIsA ? row.a : row.b;
+    assert.equal(line.kind, 'value');
+    assert.equal(line.text, text);
+    const lastA = [...rows].reverse().find(r => r.a).a;
+    const lastB = [...rows].reverse().find(r => r.b).b;
+    assert.equal(lastA.n, jsonLines(a).length);
+    assert.equal(lastB.n, jsonLines(b).length);
+    assert.equal(stops.length, countDiffs(node));
+  });
+}
+
 test('initialCollapsed folds only unchanged blocks', () => {
   const { rows } = rowsOf(SAMPLE_A, SAMPLE_B);
   const collapsed = initialCollapsed(rows);
