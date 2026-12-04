@@ -766,13 +766,21 @@ function renderSide() {
     content.append(list);
     renderFlowList(list, state.ws, state.flowId, flowListHandlers);
   } else if (state.section === 'compare') {
-    content.append(el('div', { class: 'compare-help' },
-      el('p', {}, 'Paste a response into ', el('b', {}, 'A'), ' to view it as a tree. Paste another into ', el('b', {}, 'B'), ' to compare them.'),
-      el('ul', {},
-        el('li', {}, 'Key order does not count as a difference'),
-        el('li', {}, 'Arrays are matched by ', el('code', {}, 'id'), ' when they have one'),
-        el('li', {}, 'Right-click a row to ignore a noisy key or copy its path'),
-        el('li', {}, 'The draft is saved on this device only'))));
+    // How Compare works: behind an info button, closed until asked for.
+    const helpOpen = store.get('compareHelp', false);
+    const setHelp = open => { store.set('compareHelp', open); renderSide(); };
+    actions.append(iconButton('info', 'How Compare works', () => setHelp(!helpOpen), { 'aria-expanded': String(helpOpen), 'aria-pressed': String(helpOpen) }));
+    if (helpOpen) {
+      content.append(el('section', { class: 'compare-help', 'aria-label': 'How Compare works' },
+        el('div', { class: 'compare-help-head' }, icon('info'), el('span', {}, 'How Compare works'),
+          iconButton('x', 'Close', () => setHelp(false), { class: 'ibtn ml-auto' })),
+        el('p', {}, 'Paste a response into ', el('b', {}, 'A'), ' to view it as a tree. Paste another into ', el('b', {}, 'B'), ' to compare them.'),
+        el('ul', {},
+          el('li', {}, 'Key order does not count as a difference'),
+          el('li', {}, 'Arrays are matched by ', el('code', {}, 'id'), ' when they have one'),
+          el('li', {}, 'Right-click a row to ignore a noisy key or copy its path'),
+          el('li', {}, 'The draft is saved on this device only'))));
+    }
   } else {
     const on = mocksOn();
     actions.append(iconButton('pause', 'Pause all', pauseAll, { disabled: !on.length }));

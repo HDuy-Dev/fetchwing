@@ -14,7 +14,11 @@
 }
 
 /* ---------- sidebar help ---------- */
-.compare-help { padding: 12px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.compare-help { margin: 10px; padding: 8px 10px 10px 12px; border: 1px solid var(--divider); border-radius: var(--r-lg); background: var(--surface-2); color: var(--muted); font-size: 12px; line-height: 1.6; }
+.compare-help-head { display: flex; align-items: center; gap: 6px; margin: 0 -4px 4px 0; color: var(--text); font-weight: 600; }
+.compare-help-head .i { width: 14px; height: 14px; color: var(--accent); }
+.compare-help-head .ibtn { width: 24px; height: 24px; }
+.compare-help-head .ibtn .i { color: inherit; }
 .compare-help p { margin: 0; }
 .compare-help ul { margin: 6px 0 0; padding-left: 16px; }
 .compare-help code { font: 11.5px var(--mono); color: var(--text); }
