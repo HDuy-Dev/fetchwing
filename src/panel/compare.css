@@ -61,6 +61,9 @@
 /* ---------- rows ---------- */
 .compare-main .viewer { overflow: auto; min-height: 0; min-width: 0; }
 .compare-main .json { flex: none; font: 12.5px/1.6 var(--mono); padding: 4px 0 24px; --ind: 2ch; }
+/* Rows come in chunks the browser skips while off screen; row-table.js sets each one's
+   estimated height (contain-intrinsic-size), and `auto` keeps its real one once seen. */
+.compare-main .dchunk { content-visibility: auto; }
 .compare-main .drow { position: relative; display: grid; grid-template-columns: 1fr; }
 .compare-main .drow:hover .half { background-color: color-mix(in srgb, var(--hover) 55%, transparent); }
 .compare-main .half { display: flex; align-items: flex-start; min-width: 0; padding-right: 30px; }
@@ -98,6 +101,7 @@
 .compare-main .drow.cur .half:not(.fill) { box-shadow: inset 0 2px 0 var(--accent-line), inset 0 -2px 0 var(--accent-line); }
 .compare-main .drow.cur .half:first-child:not(.fill) { box-shadow: inset 2px 0 0 var(--accent-line), inset 0 2px 0 var(--accent-line), inset 0 -2px 0 var(--accent-line); }
 
+/* one button, moved into the row under the pointer or with focus (compare-diff.js) */
 .compare-main .cp { position: absolute; right: 4px; top: 1px; height: 18px; display: none; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--divider); border-radius: var(--r-sm); background: var(--surface); color: var(--muted); font: 11px Inter, system-ui, sans-serif; cursor: pointer; }
 .compare-main .cp svg.i { width: 12px; height: 12px; }
 .compare-main .drow:hover .cp, .compare-main .drow:focus-within .cp, .compare-main .drow:focus .cp { display: inline-flex; }

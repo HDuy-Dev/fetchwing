@@ -1,22 +1,35 @@
-// Pure pieces of the side-by-side diff view (src/panel/compare-diff.js): row HTML,
-// labels, stepping between differences and chunking. Rows come from json-diff-rows.js.
+// Pure pieces of the JSON row views (src/panel/compare-diff.js, the single viewer in
+// compare-view.js, drawn by src/panel/row-table.js): row HTML, labels, stepping between
+// differences and keeping the user's place. Rows come from json-diff-rows.js.
 import { MISSING } from './json-diff.js';
 
-// Rows drawn at once; above this many visible rows they go in CHUNK_SIZE pieces, one per frame.
-export const CHUNK_FROM = 3000;
-export const CHUNK_SIZE = 1000;
+// Height of a one-line row: 12.5px font × 1.6 line height. Off-screen chunks of rows are sized
+// from it until the browser has laid them out once.
+export const ROW_PX = 20;
 
 export const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// [start, end) slices of `total` visible rows: one slice up to `from`, else `size` each.
-export function chunkRanges(total, { from = CHUNK_FROM, size = CHUNK_SIZE } = {}) {
-  if (total <= 0) return [];
-  if (total <= from) return [[0, total]];
-  const out = [];
-  for (let s = 0; s < total; s += size) out.push([s, Math.min(total, s + size)]);
-  return out;
+// The first position in the ascending `list` whose value is >= x (list.length if none).
+export function lowerBound(list, x) {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] < x) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
+
+// The first row (before `to`) that opens a block `collapsed` has and `next` does not: where
+// the drawing changes when blocks open; -1 when none did.
+export function firstOpened(rows, collapsed, next, to = rows.length) {
+  for (let i = 0; i < to; i++) {
+    const { block } = rows[i];
+    if (block !== null && collapsed.has(block) && !next.has(block)) return i;
+  }
+  return -1;
 }
 
 // The next stop index from `cur`, going `dir` (+1 / -1), wrapping round; -1 when there are none.
@@ -26,9 +39,9 @@ export function stepStop(cur, count, dir) {
   return (((cur + dir) % count) + count) % count;
 }
 
-// The count chip: "9 differences  2/9", or "No differences".
+// The count chip: "9 differences  2/9", or "Same" (the banner says the rest).
 export function countParts(count, cur) {
-  if (count <= 0) return { n: '', word: 'No differences', pos: '' };
+  if (count <= 0) return { n: '', word: 'Same', pos: '' };
   return { n: String(count), word: count === 1 ? 'difference' : 'differences', pos: `${cur + 1}/${count}` };
 }
 
@@ -47,6 +60,30 @@ export function copyText(value) {
 const lead = row => [row.a, row.b].find(line => line && line.kind !== 'close') ?? null;
 
 export const rowPath = row => lead(row)?.path ?? '';
+
+// Where a row sits in the value, for finding it again after the rows are built anew.
+const placeOf = row => row.a?.path ?? row.b?.path;
+
+// After the diff is built again from the same A and B (another ignore list): blocks that were
+// open stay open, and the selection goes to the first difference at or after the row it was
+// on (found by its path), else the nearest one.
+// old: { rows, collapsed, stops, cur }; next: { rows, stops, collapsed } (collapsed: the new start).
+export function keepPlace(old, next) {
+  const open = new Set();
+  for (const row of old.rows) if (row.block !== null && !old.collapsed.has(row.block)) open.add(placeOf(row));
+  const collapsed = new Set(next.collapsed);
+  for (const row of next.rows) if (row.block !== null && open.has(placeOf(row))) collapsed.delete(row.block);
+  const { stops } = next;
+  if (!stops.length) return { collapsed, cur: -1 };
+  const was = old.cur >= 0 ? old.stops[old.cur] : -1;
+  if (was < 0) return { collapsed, cur: 0 };
+  const path = placeOf(old.rows[was]);
+  const at = next.rows.findIndex(row => placeOf(row) === path);
+  const nearest = x => stops.reduce((best, s, k) => (Math.abs(s - x) < Math.abs(stops[best] - x) ? k : best), 0);
+  if (at < 0) return { collapsed, cur: nearest(was) };
+  const k = lowerBound(stops, at);
+  return { collapsed, cur: k < stops.length ? k : stops.length - 1 };
+}
 
 export function rowKey(row) {
   const key = lead(row)?.key;
@@ -85,11 +122,11 @@ function valueHtml(line) {
 const keyHtml = line => (line.key === null ? '' : `<span class="k">${esc(JSON.stringify(line.key))}</span>: `);
 
 // One side of a row; `side` is 'a' or 'b'. A missing line is a hatched filler.
-function halfHtml(rows, row, side, folded) {
+function halfHtml(rows, row, side, folded, single = false) {
   const line = row[side];
   if (!line) return '<div class="half fill" role="cell" aria-hidden="true"></div>';
   const mark = CLASS[row.status];
-  let cls = `half ${side === 'a' ? 'L' : 'R'}`;
+  let cls = single ? 'half' : `half ${side === 'a' ? 'L' : 'R'}`;
   if (mark) cls += ` ${mark}`;
   if (row.status === 'in' && line.kind === 'open') cls += ' in';
   const style = `--d:${line.depth}`;
@@ -124,13 +161,13 @@ function halfHtml(rows, row, side, folded) {
   return `<div class="${cls}" role="cell">${lead}${body}</div>`;
 }
 
-// One aligned row. `current` is the row index of the selected difference; `copyIcon` is SVG markup.
-export function rowHtml(rows, i, { collapsed, current = -1, copyIcon = '' }) {
+// One aligned row. `current` is the row index of the selected difference. `single` draws A's
+// side alone, for the viewer of one JSON value (rows from singleRows()).
+export function rowHtml(rows, i, { collapsed, current = -1, single = false }) {
   const row = rows[i];
   const folded = row.block !== null && collapsed.has(row.block);
+  if (single) return `<div class="drow" role="row" data-row="${i}">${halfHtml(rows, row, 'a', folded, true)}</div>`;
   const cur = i === current;
-  const path = rowPath(row);
-  const cp = path ? `<button type="button" class="cp" data-cp="${i}" tabindex="-1" aria-label="Copy path ${esc(path)}">${copyIcon}<span>Copy path</span></button>` : '';
   return `<div class="drow${cur ? ' cur' : ''}" role="row" aria-label="${esc(rowLabel(row))}" data-row="${i}" tabindex="${cur ? 0 : -1}">`
-    + `${halfHtml(rows, row, 'a', folded)}${halfHtml(rows, row, 'b', folded)}${cp}</div>`;
+    + `${halfHtml(rows, row, 'a', folded)}${halfHtml(rows, row, 'b', folded)}</div>`;
 }

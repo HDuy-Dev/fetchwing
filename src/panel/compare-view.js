@@ -2,9 +2,11 @@
 // Both slots holding JSON shows the side-by-side diff (compare-diff.js).
 
 import { singleRows, visibleRows } from '../lib/json-diff-rows.js';
+import { rowHtml } from '../lib/diff-view.js';
 import { loadDraft, setSlot, setBoth, setIgnore as saveIgnore, draftChange } from '../lib/compare-draft.js';
 import { parseSlot, sizeLabel, takesWholePaste } from '../lib/compare-text.js';
 import { mountDiff, ignoreChips, nextFrame } from './compare-diff.js';
+import { rowTable } from './row-table.js';
 import { el, icon, toast } from './ui.js';
 
 const SLOTS = ['A', 'B'];
@@ -12,53 +14,44 @@ const UNDO_MS = 8000;
 // Above this much text (A and B together) parsing and diffing wait a frame behind "Comparing…".
 const BIG_TEXT = 64 * 1024;
 
-const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-function valueHtml(line) {
-  const text = esc(line.text);
-  switch (line.valueType) {
-    case 'string': return `<span class="s">${text}</span>`;
-    case 'number': return `<span class="n">${text}</span>`;
-    case 'boolean':
-    case 'null': return `<span class="l">${text}</span>`;
-    default: return text;
-  }
-}
-
-const keyHtml = line => (line.key === null ? '' : `<span class="k">${esc(JSON.stringify(line.key))}</span>: `);
-
-// One side of a row. `closeLine` is the end of a folded block, drawn on the same line.
-function halfHtml(line, row, collapsed, closeLine) {
-  const tag = line.embedded ? '<span class="jtag" title="This string holds JSON">JSON string</span>' : '';
-  const lead = `<span class="ln">${line.n}</span><span class="g" aria-hidden="true"></span>`;
-  const style = `--d:${line.depth}`;
-  let body;
-  if (line.kind === 'open') {
-    const name = line.key ?? (line.bracket === '[' ? 'array' : 'object');
-    const fold = `<button type="button" class="fold" data-block="${row.block}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} ${esc(name)}">${collapsed ? '▸' : '▾'}</button>`;
-    if (collapsed) {
-      const label = line.bracket === '[' ? `${line.size} item${line.size === 1 ? '' : 's'}` : `${line.size} key${line.size === 1 ? '' : 's'}`;
-      body = `${fold}<span class="jc" style="${style}">${keyHtml(line)}${line.bracket}<button type="button" class="more" data-block="${row.block}" aria-label="Expand ${esc(name)}">… ${label}</button>${closeLine.text}${closeLine.comma ? ',' : ''}${tag}</span>`;
-    } else {
-      body = `${fold}<span class="jc" style="${style}">${keyHtml(line)}${line.bracket}${tag}</span>`;
-    }
-  } else if (line.kind === 'close') {
-    body = `<span class="fold"></span><span class="jc" style="${style}">${line.text}${line.comma ? ',' : ''}</span>`;
-  } else {
-    body = `<span class="fold"></span><span class="jc" style="${style}">${keyHtml(line)}${valueHtml(line)}${line.comma ? ',' : ''}${tag}</span>`;
-  }
-  return `<div class="half" role="cell">${lead}${body}</div>`;
-}
-
 // Everything under the root starts folded two levels down, so a big response opens readable.
 const startFolded = rows => new Set(rows.filter(r => r.block !== null && r.a.depth >= 2).map(r => r.block));
+
+// The viewer of one slot's JSON: its node (kept across renders), rows drawn by row-table.js.
+function treeView(value, slot) {
+  const rows = singleRows(value);
+  let collapsed = startFolded(rows);
+  const node = el('div', { class: 'viewer json', role: 'table', 'aria-label': `JSON ${slot}`, dataset: { slot } });
+  const table = rowTable(node, node, {
+    getRows: () => rows,
+    visible: (from, to) => visibleRows(rows, collapsed, { from, to }),
+    htmlOf: i => rowHtml(rows, i, { collapsed, single: true }),
+  });
+  table.redraw();
+  return {
+    node,
+    folded: () => collapsed.size > 0,
+    // Folds or unfolds the block opened by row `index`, in place.
+    toggle(index) {
+      const { block } = rows[index];
+      if (!collapsed.delete(block)) collapsed.add(block);
+      table.toggle(index);
+    },
+    // Folds every block but the root, or opens them all.
+    setAll(fold) {
+      collapsed = fold ? new Set(rows.filter((r, i) => r.block !== null && i > 0).map(r => r.block)) : new Set();
+      table.redraw(0, { restoreTop: node.scrollTop });
+    },
+    stop: () => table.stop(),
+  };
+}
 
 // options: { storage?, isTab, send, getTabId? }
 export function mountCompareView(container, { storage = chrome.storage.local, isTab, send, getTabId }) {
   const text = { A: '', B: '' };
   const editing = { A: false, B: false };
   const deferred = {}; // a change from elsewhere, held back while that slot's box has focus
-  const cache = {}; // slot -> { text, parsed, rows, collapsed }; rows only once a viewer shows it
+  const cache = {}; // slot -> { text, parsed, view }; view (treeView) only once a viewer shows it
   let ignore = []; // key names the diff leaves out
   let diffView = null;
   let destroyed = false;
@@ -73,17 +66,17 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
   // Parsed text, kept for as long as the slot's text stays the same.
   function slotInfo(slot) {
     let c = cache[slot];
-    if (c?.text !== text[slot]) c = cache[slot] = { text: text[slot], parsed: parseSlot(text[slot]), rows: null, collapsed: null };
-    return c;
-  }
-  // The single viewer's rows and fold state, built the first time it shows.
-  function tree(slot) {
-    const c = slotInfo(slot);
-    if (!c.rows) {
-      c.rows = singleRows(c.parsed.value);
-      c.collapsed = startFolded(c.rows);
+    if (c?.text !== text[slot]) {
+      c?.view?.stop();
+      c = cache[slot] = { text: text[slot], parsed: parseSlot(text[slot]), view: null };
     }
     return c;
+  }
+  // The single viewer, built the first time it shows.
+  function tree(slot) {
+    const c = slotInfo(slot);
+    c.view ??= treeView(c.parsed.value, slot);
+    return c.view;
   }
   const valid = slot => Boolean(slotInfo(slot).parsed && 'value' in slotInfo(slot).parsed);
   const showsTree = slot => valid(slot) && !editing[slot];
@@ -91,7 +84,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
   const box = slot => container.querySelector(`textarea[data-slot="${slot}"]`);
   const typingBox = () => SLOTS.map(box).find(area => area && area === document.activeElement);
   const big = () => text.A.length + text.B.length > BIG_TEXT;
-  const diff = () => (diffView ??= mountDiff(container, { getIgnore: () => ignore, setIgnore: changeIgnore }));
+  const diff = () => (diffView ??= mountDiff({ getIgnore: () => ignore, setIgnore: changeIgnore }));
 
   // ---------- pieces ----------
 
@@ -105,7 +98,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
 
   function toolbar() {
     const shown = SLOTS.filter(showsTree);
-    const folded = shown.some(s => tree(s).collapsed.size > 0);
+    const folded = shown.some(s => tree(s).folded());
     const bad = SLOTS.find(s => slotInfo(s).parsed?.error);
     const other = bad && SLOTS.find(s => s !== bad && valid(s));
     let fold = null;
@@ -146,17 +139,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
         : el('div', { class: 'phint' }, slot === 'A' ? 'Paste A alone to view it as a tree.' : 'Paste B too to compare it with A.'));
   }
 
-  function viewer(slot) {
-    const { rows, collapsed } = tree(slot);
-    const html = visibleRows(rows, collapsed).map(i => {
-      const row = rows[i];
-      const folded = row.block !== null && collapsed.has(row.block);
-      return `<div class="drow" role="row" data-row="${i}">${halfHtml(row.a, row, folded, folded ? rows[row.end].a : null)}</div>`;
-    }).join('');
-    const node = el('div', { class: 'viewer json', role: 'table', 'aria-label': `JSON ${slot}`, dataset: { slot } });
-    node.innerHTML = html;
-    return node;
-  }
+  const viewer = slot => tree(slot).node;
 
   // The area under the headers when both slots hold JSON: one scroller for both columns.
   function renderDiff() {
@@ -191,10 +174,12 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
     return true;
   }
 
+  // options: keepFocus (the box being typed in stays as it is), focusDiff (a compare the user
+  // started: the selected difference gets focus).
   function render(options = {}) {
     if (destroyed || waiting) return;
     if (holdForParse(options)) return;
-    const { keepFocus = false } = options;
+    const { keepFocus = false, focusDiff = false } = options;
     const active = document.activeElement;
     const typing = keepFocus && SLOTS.find(s => box(s) && box(s) === active);
     const typed = typing ? { value: box(typing).value, from: box(typing).selectionStart, to: box(typing).selectionEnd } : null;
@@ -216,6 +201,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
     for (const v of container.querySelectorAll('.viewer')) [v.scrollTop, v.scrollLeft] = scroll[v.dataset.slot] ?? [0, 0];
     // The diff's scroller is kept across renders, but taking it out of the page resets its scroll.
     if (diffScroll && diffBody.isConnected) [diffBody.scrollTop, diffBody.scrollLeft] = diffScroll;
+    if (focusDiff && comparing()) diffView.focusCurrent();
     if (typed) {
       const area = box(typing);
       if (area) {
@@ -253,7 +239,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
     render();
     toast(`Cleared ${slot}`, UNDO_MS, {
       label: 'Undo',
-      run: () => { commit(slot, previous); render(); },
+      run: () => { commit(slot, previous); render({ focusDiff: true }); },
     });
   }
 
@@ -263,7 +249,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
     render();
     toast('Cleared A and B', UNDO_MS, {
       label: 'Undo',
-      run: () => { setBothTexts(prev.a, prev.b); render(); },
+      run: () => { setBothTexts(prev.a, prev.b); render({ focusDiff: true }); },
     });
   }
 
@@ -275,13 +261,13 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
 
   function swap() {
     setBothTexts(text.B, text.A);
-    render();
+    render({ focusDiff: true });
   }
 
   function toggleFold() {
     const shown = SLOTS.filter(showsTree).map(tree);
-    if (shown.some(c => c.collapsed.size)) shown.forEach(c => c.collapsed.clear());
-    else shown.forEach(c => c.rows.forEach((r, i) => { if (r.block !== null && i > 0) c.collapsed.add(r.block); }));
+    const fold = !shown.some(v => v.folded());
+    shown.forEach(v => v.setAll(fold));
     render();
   }
 
@@ -300,14 +286,16 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
 
   // ---------- events ----------
 
+  // A fold in a single viewer: changes its rows in place; the toolbar follows.
   on('click', e => {
     const target = e.target.closest('[data-block]');
     const view = target?.closest('.viewer');
-    if (!view) return;
-    const { collapsed } = tree(view.dataset.slot);
-    const block = Number(target.dataset.block);
-    if (!collapsed.delete(block)) collapsed.add(block);
-    render();
+    const row = target?.closest('[data-row]');
+    if (!view || !row) return;
+    const shown = SLOTS.filter(showsTree).map(tree);
+    const was = shown.some(v => v.folded());
+    tree(view.dataset.slot).toggle(Number(row.dataset.row));
+    if (shown.some(v => v.folded()) !== was) container.querySelector(':scope > .ctool')?.replaceWith(toolbar());
   });
 
   on('paste', e => {
@@ -320,7 +308,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
     const slot = area.dataset.slot;
     delete deferred[slot];
     commit(slot, pasted);
-    render();
+    render({ focusDiff: true });
     // Next the other one.
     if (slot === 'A') box('B')?.focus();
   });
@@ -341,7 +329,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
     delete deferred[slot];
     editing[slot] = false;
     // A button about to be clicked would vanish under the click; its action draws the view.
-    if (changed && !e.relatedTarget?.closest?.('button')) render();
+    if (changed && !e.relatedTarget?.closest?.('button')) render({ focusDiff: true });
   });
 
   const onChanged = (changes, area) => {
@@ -386,6 +374,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
     destroy() {
       destroyed = true;
       diffView?.destroy();
+      SLOTS.forEach(s => cache[s]?.view?.stop());
       listeners.abort();
       chrome.storage.onChanged.removeListener(onChanged);
       container.replaceChildren();
