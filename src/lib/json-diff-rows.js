@@ -70,9 +70,10 @@ function closeLine(v, depth, path, comma) {
 }
 
 const isEmpty = v => (Array.isArray(v) ? v.length === 0 : Object.keys(v).length === 0);
-const emptyLine = (v, depth, key, path, comma, embedded) => ({
+// Value lines never carry the JSON-string mark (as in expand()).
+const emptyLine = (v, depth, key, path, comma) => ({
   depth, key, kind: 'value', text: Array.isArray(v) ? '[]' : '{}', bracket: null, size: null,
-  valueType: Array.isArray(v) ? 'array' : 'object', comma, embedded, value: v, path,
+  valueType: Array.isArray(v) ? 'array' : 'object', comma, embedded: false, value: v, path,
 });
 
 const EMPTY = { lines: [], ends: [] };
@@ -123,8 +124,8 @@ export function diffRows(node) {
       const open = rows.length;
       const id = nextBlock++;
       rows.push({
-        a: isEmpty(va) ? emptyLine(va, depth, key, n.path, ca, Boolean(n.embedded)) : openLine(va, depth, key, n.path, Boolean(n.embedded)),
-        b: isEmpty(vb) ? emptyLine(vb, depth, key, n.path, cb, Boolean(n.embedded)) : openLine(vb, depth, key, n.path, Boolean(n.embedded)),
+        a: isEmpty(va) ? emptyLine(va, depth, key, n.path, ca) : openLine(va, depth, key, n.path, Boolean(n.embedded)),
+        b: isEmpty(vb) ? emptyLine(vb, depth, key, n.path, cb) : openLine(vb, depth, key, n.path, Boolean(n.embedded)),
         status: n.status, block: id, end: null, inner: 0, typeChange: null,
       });
       let lastA = -1;
@@ -176,9 +177,10 @@ export function initialCollapsed(rows) {
   return collapsed;
 }
 
-export function visibleRows(rows, collapsed, { onlyDiff = false } = {}) {
+// `from`/`to` limit the walk to rows[from..to), e.g. the inside of a block just opened.
+export function visibleRows(rows, collapsed, { onlyDiff = false, from = 0, to = rows.length } = {}) {
   const out = [];
-  for (let i = 0; i < rows.length; i++) {
+  for (let i = from; i < to; i++) {
     const row = rows[i];
     if (onlyDiff && (row.status === 'same' || row.status === 'ignored')) {
       if (row.block !== null) i = row.end;

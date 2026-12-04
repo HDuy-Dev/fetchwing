@@ -154,6 +154,15 @@ test('visibleRows hides collapsed content', () => {
   assert.ok(!vis.includes(rows[cust].end));
 });
 
+test('visibleRows walks a range', () => {
+  const { rows } = rowsOf(SAMPLE_A, SAMPLE_B);
+  const collapsed = initialCollapsed(rows);
+  const data = keyRow(rows, 'data');
+  const inside = visibleRows(rows, collapsed, { from: data + 1, to: rows[data].end });
+  const all = visibleRows(rows, collapsed);
+  assert.deepEqual(inside, all.filter(i => i > data && i < rows[data].end));
+});
+
 test('onlyDiff keeps ancestors', () => {
   const { rows } = rowsOf(SAMPLE_A, SAMPLE_B);
   const vis = visibleRows(rows, new Set(), { onlyDiff: true });
