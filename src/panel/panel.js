@@ -77,8 +77,8 @@ const isEditorWindow = params.isEditor && !chrome.devtools;
 state.isEditorWindow = isEditorWindow;
 export let inspectedTabId = chrome.devtools?.inspectedWindow?.tabId ?? params.tabId;
 // The request to show once the workspace has loaded; a later click replaces it.
-let pendingReveal = isEditorWindow && (params.requestId || params.flowId)
-  ? { requestId: params.requestId, flowId: params.flowId, tabId: params.tabId } : null;
+let pendingReveal = isEditorWindow && (params.requestId || params.flowId || params.section)
+  ? { requestId: params.requestId, flowId: params.flowId, section: params.section, tabId: params.tabId } : null;
 
 // Theme is chosen in the panel; the first time it starts from the DevTools theme.
 const devtoolsDark = chrome.devtools?.panels?.themeName === 'dark' || (!chrome.devtools?.panels && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -852,7 +852,7 @@ async function refreshOrigin() {
   state.inspectedOrigin = await inspectedOrigin();
 }
 
-// Shows a flow, as asked by a flow's "Open in window" button.
+// Shows a flow, as asked by a flow's "Open in tab" button.
 async function revealFlow(flowId) {
   // The other page may know of a flow this window hasn't been told about yet.
   if (!isLiveFlow(flowId)) state.ws = (await send({ type: 'getWorkspace' })).workspace ?? state.ws;

@@ -11,7 +11,7 @@ import { createDriveStore } from './lib/drive-store.js';
 import { createImageSync } from './lib/image-sync.js';
 import { openImageStore } from './lib/image-store.js';
 import { createSyncer } from './lib/sync.js';
-import { openEditorWindow } from './lib/editor-window.js';
+import { openEditorTab } from './lib/editor-window.js';
 
 const SCRIPT_IDS = ['fw-bridge', 'fw-main'];
 let nextRuleId = 1000;
@@ -218,8 +218,8 @@ async function handle(msg) {
       const tab = await chrome.tabs.get(msg.tabId).catch(() => null);
       return { origin: tab ? originOf(tab.url) : null };
     }
-    case 'openEditorWindow':
-      await openEditorWindow(chrome, { requestId: msg.requestId, flowId: msg.flowId, tabId: msg.tabId });
+    case 'openEditorTab':
+      await openEditorTab(chrome, { requestId: msg.requestId, flowId: msg.flowId, tabId: msg.tabId, section: msg.section });
       return { ok: true };
     case 'listAccess': {
       const { origins = [] } = await chrome.permissions.getAll();

@@ -2,7 +2,7 @@
 
 import { popupView, siteStep, filterRows, matchRanges, displayUrl } from '../lib/popup-model.js';
 import { grantPath } from '../lib/grant-follow-up.js';
-import { openEditorWindow } from '../lib/editor-window.js';
+import { openEditorTab } from '../lib/editor-window.js';
 import { el, icon } from '../panel/ui.js';
 
 const UNREACHABLE = 'Could not reach Fetchwing.';
@@ -203,7 +203,7 @@ async function openEditor(id) {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
     // Only a web tab tells the editor which site it works on.
     const onWeb = /^https?:/.test(context.tabOrigin ?? '');
-    await openEditorWindow(chrome, { requestId: id, tabId: onWeb ? tab?.id ?? null : null });
+    await openEditorTab(chrome, { requestId: id, tabId: onWeb ? tab?.id ?? null : null });
     window.close();
   } catch {
     showError(rows.get(id)?.error ?? $('topError'), NO_EDITOR);

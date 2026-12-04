@@ -28,9 +28,9 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
   container.textContent = '';
   const name = el('h2', { class: 'flow-name' });
   const openWindow = async () => {
-    // The DevTools panel may not have chrome.windows, so the worker opens it.
-    const res = await send({ type: 'openEditorWindow', flowId, tabId: getTabId?.() ?? null });
-    if (!res?.ok) toast(res?.error ?? 'Could not open the window.');
+    // The DevTools panel may not have chrome.tabs, so the worker opens it.
+    const res = await send({ type: 'openEditorTab', flowId, tabId: getTabId?.() ?? null });
+    if (!res?.ok) toast(res?.error ?? 'Could not open the tab.');
   };
   // The hidden file input behind "Image…" and the canvas's "Add image".
   const picker = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
@@ -56,7 +56,7 @@ export function mountFlowView(container, { flowId, getWs, mutate, send, store, i
     el('div', { class: 'flow-actions' },
       runBtn,
       el('button', { type: 'button', class: 'btn', onclick: addBlock }, icon('plus'), 'Block'),
-      isWindow ? null : iconButton('popout', 'Open in window', openWindow)));
+      isWindow ? null : iconButton('popout', 'Open in tab', openWindow)));
   const empty = el('div', { class: 'flow-empty', hidden: true },
     icon('flow', 'big'),
     el('p', { class: 'flow-empty-title' }, 'This flow is empty'),
