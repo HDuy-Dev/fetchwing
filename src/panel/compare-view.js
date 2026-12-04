@@ -3,7 +3,7 @@
 
 import { singleRows, visibleRows } from '../lib/json-diff-rows.js';
 import { loadDraft, setSlot, setBoth, draftChange } from '../lib/compare-draft.js';
-import { parseSlot, sizeLabel } from '../lib/compare-text.js';
+import { parseSlot, sizeLabel, takesWholePaste } from '../lib/compare-text.js';
 import { el, icon, toast } from './ui.js';
 
 const SLOTS = ['A', 'B'];
@@ -253,10 +253,13 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
   on('paste', e => {
     const area = e.target.closest?.('textarea[data-slot]');
     if (!area) return;
+    const pasted = e.clipboardData.getData('text');
+    // Anywhere else in the text the paste goes in at the caret; blur saves the result.
+    if (!takesWholePaste(area, pasted)) return;
     e.preventDefault();
     const slot = area.dataset.slot;
     delete deferred[slot];
-    commit(slot, e.clipboardData.getData('text'));
+    commit(slot, pasted);
     render();
     // Next the other one.
     if (slot === 'A') box('B')?.focus();

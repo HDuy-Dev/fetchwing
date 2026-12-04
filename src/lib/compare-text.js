@@ -17,3 +17,10 @@ export function sizeLabel(text) {
   if (bytes < 1024) return `${bytes} B`;
   return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
+
+// Whether a paste replaces the whole slot (empty box, or everything selected) rather than
+// being inserted at the caret. Never for a paste with no text, such as an image.
+export function takesWholePaste({ value, selectionStart, selectionEnd }, pasted) {
+  if (!pasted || !pasted.trim()) return false;
+  return !value.trim() || (selectionStart === 0 && selectionEnd === value.length);
+}
