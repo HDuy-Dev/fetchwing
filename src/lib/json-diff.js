@@ -24,15 +24,27 @@ export function countDiffs(node) {
 }
 
 // Order of the merged children: B's order, each A-only entry right after the
-// nearest entry before it in A that is already placed (at the start if none).
-function mergeKeys(aKeys, bKeys) {
-  const out = [...bKeys];
+// nearest entry before it in A that is already placed (at the start if none). So a run of
+// A-only entries follows the nearest earlier A entry that B also has, in A's order. O(n).
+export function mergeKeys(aKeys, bKeys) {
   const inB = new Set(bKeys);
-  aKeys.forEach((k, i) => {
-    if (inB.has(k)) return;
-    const prev = aKeys.slice(0, i).reverse().find(p => out.includes(p));
-    out.splice(prev === undefined ? 0 : out.indexOf(prev) + 1, 0, k);
-  });
+  const start = [];
+  const after = new Map(); // B entry -> the A-only entries that follow it
+  let bucket = start;
+  for (const k of aKeys) {
+    if (inB.has(k)) {
+      bucket = [];
+      after.set(k, bucket);
+    } else {
+      bucket.push(k);
+    }
+  }
+  const out = start;
+  for (const k of bKeys) {
+    out.push(k);
+    const run = after.get(k);
+    if (run) for (const x of run) out.push(x);
+  }
   return out;
 }
 

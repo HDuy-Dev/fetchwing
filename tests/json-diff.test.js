@@ -130,3 +130,27 @@ test('countDiffs counts leaves only', () => {
   assert.equal(countDiffs(root), 3);
   assert.equal(flat(root).filter(n => n.status !== 'same').length, 3);
 });
+
+// Orders pinned from the original (quadratic) mergeKeys before it was rewritten.
+test('A-only entries follow the nearest earlier A entry that B has, in A order', () => {
+  const keys = n => n.kids.map(k => k.key);
+  const o = ks => Object.fromEntries(ks.map(k => [k, 1]));
+  assert.deepEqual(keys(diffJson(o(['p', 'x', 'q', 'r', 'y', 's']), o(['y', 'x']))), ['p', 'y', 's', 'x', 'q', 'r']);
+  assert.deepEqual(keys(diffJson(o(['a', 'b', 'c', 'd']), o(['e', 'c', 'f', 'a']))), ['e', 'c', 'd', 'f', 'a', 'b']);
+  const ids = diffJson([{ id: 5 }, { id: 1 }, { id: 6 }, { id: 7 }, { id: 2 }, { id: 8 }], [{ id: 2 }, { id: 9 }, { id: 1 }]);
+  assert.deepEqual(ids.kids.map(k => k.path), ['[id=5]', '[id=2]', '[id=8]', '[id=9]', '[id=1]', '[id=6]', '[id=7]']);
+});
+
+test('50k keys and 50k id-matched items with no overlap diff quickly', () => {
+  const N = 50000;
+  const t0 = performance.now();
+  const objA = {};
+  const objB = {};
+  for (let i = 0; i < N; i++) { objA[`a${i}`] = i; objB[`b${i}`] = i; }
+  const keyed = diffJson(objA, objB);
+  const items = diffJson(Array.from({ length: N }, (_, i) => ({ id: i })), Array.from({ length: N }, (_, i) => ({ id: i + N })));
+  const ms = performance.now() - t0;
+  assert.equal(keyed.kids.length, 2 * N);
+  assert.equal(items.kids.length, 2 * N);
+  assert.ok(ms < 500, `took ${ms.toFixed(0)} ms`);
+});
