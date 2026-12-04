@@ -80,9 +80,23 @@ export function iconButton(name, label, onClick, props = {}) {
 }
 
 let toastTimer;
+let actionUntil = 0; // when the toast with an action button (Undo) closes
 // `action` ({ label, run }) adds a button, such as Undo, that runs once and closes the toast.
+// A plain message while such a toast shows takes its text but keeps the button and its time.
 export function toast(message, ms = 2600, action) {
   const t = document.getElementById('toast');
+  const now = Date.now();
+  if (!action && !t.hidden && t.classList.contains('act') && now < actionUntil) {
+    if (t.firstChild?.nodeType === 3) t.firstChild.nodeValue = message;
+    else t.prepend(message);
+    if (now + ms > actionUntil) {
+      actionUntil = now + ms;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+    }
+    return;
+  }
+  actionUntil = action ? now + ms : 0;
   t.textContent = message;
   t.classList.toggle('act', Boolean(action));
   if (action) {
