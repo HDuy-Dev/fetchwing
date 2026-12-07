@@ -9,7 +9,7 @@ import { isCanvasPaste, partitionFiles, tooBig, rejectMessage } from '../lib/ima
 import { blockStatus, runFromHere, envChanged } from '../lib/flow-record.js';
 import { envVars } from '../lib/vars.js';
 import { newId } from '../lib/model.js';
-import { el, toast, showMenu } from './ui.js';
+import { el, toast, showMenu, hasFiles } from './ui.js';
 import { createMinimap } from './flow-minimap.js';
 import { createNotes } from './flow-notes.js';
 import { createImages } from './flow-images.js';
@@ -832,7 +832,6 @@ export function createCanvas(container, { onSelect, onChange, onBlockChange, onR
 
   // Image files dragged from outside the browser.
   const dropzone = el('div', { class: 'dropzone' }, 'Drop images to add them to the flow');
-  const hasFiles = e => Boolean(e.dataTransfer?.types.includes('Files'));
   root.addEventListener('dragover', e => {
     if (!hasFiles(e)) return;
     e.preventDefault();

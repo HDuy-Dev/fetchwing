@@ -440,12 +440,12 @@ const tabHandlers = {
 async function importTarget(targetId) {
   await refreshWorkspace();
   const live = state.ws.items[targetId];
-  if (live && !live.deleted && live.type !== 'request') return targetId;
+  if (live && !live.deleted && live.type !== 'request') return { id: targetId };
   const existing = children(state.ws, null).find(c => c.name === 'Imported');
-  if (existing) return existing.id;
+  if (existing) return { id: existing.id };
   const id = await addItem('collection', null, 'Imported');
   await refreshWorkspace();
-  return id;
+  return { id, created: true };
 }
 
 async function runImport(inputs, targetId) {
@@ -457,15 +457,22 @@ async function runImport(inputs, targetId) {
       outcomes.push(id ? { ok: true } : { ok: false, message: 'Could not add the environment' });
       continue;
     }
-    const parentId = result.kind === 'requests' ? await importTarget(targetId) : null;
+    const { id: parentId = null, created = false } = result.kind === 'requests' ? await importTarget(targetId) : {};
     if (result.kind === 'requests' && !parentId) { outcomes.push({ ok: false, message: 'Could not create a collection' }); continue; }
     const items = result.kind === 'requests' ? attachTo(result.items, parentId) : result.items;
     const res = await mutate({ type: 'importItems', items });
-    if (res.ok) {
-      first ??= items.find(i => i.type === 'request')?.id ?? items[0].id;
-      if (result.variables?.length) await addEnv(`${result.name} variables`, result.variables);
+    if (!res.ok) {
+      if (created) await mutate({ type: 'deleteItem', id: parentId }); // don't leave the empty "Imported" behind
+      outcomes.push({ ok: false, message: 'Import failed' });
+      continue;
     }
-    outcomes.push(res.ok ? { ok: true } : { ok: false, message: 'Import failed' });
+    first ??= items.find(i => i.type === 'request')?.id ?? items[0].id;
+    let note;
+    if (result.variables?.length) {
+      const envId = await addEnv(`${result.name} variables`, result.variables);
+      note = envId ? `environment "${result.name} variables" added` : 'variables environment not created';
+    }
+    outcomes.push({ ok: true, note });
   }
   await refreshWorkspace();
   if (first) { expandPath(first); select(first); }

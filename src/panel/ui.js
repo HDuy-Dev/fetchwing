@@ -76,6 +76,9 @@ export function el(tag, props = {}, ...kids) {
 }
 
 // Icon-only button: always labelled for screen readers and tooltips.
+// True while files (not text or a link) are dragged over the page.
+export const hasFiles = e => Boolean(e.dataTransfer?.types.includes('Files'));
+
 export function iconButton(name, label, onClick, props = {}) {
   return el('button', { type: 'button', class: 'ibtn', 'aria-label': label, title: label, onclick: onClick, ...props }, icon(name));
 }

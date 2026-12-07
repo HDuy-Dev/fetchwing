@@ -4,9 +4,8 @@
 
 import { parseImport, describeImport, MAX_IMPORT_BYTES } from '../lib/postman.js';
 import { containerOptions } from '../lib/model.js';
-import { el, icon, iconButton, openDialog, toast } from './ui.js';
+import { el, icon, iconButton, openDialog, toast, hasFiles } from './ui.js';
 
-const hasFiles = e => Boolean(e.dataTransfer?.types.includes('Files'));
 const SIZE_ERROR = 'File is larger than 10 MB';
 
 export function openImportDialog({ ws, targetId, onTarget, run, initialText = '' }) {
@@ -102,7 +101,7 @@ export function openImportDialog({ ws, targetId, onTarget, run, initialText = ''
         if (i.result.error) return { name: i.name, ok: false, message: i.result.error };
         const o = outcomes[n++];
         return o?.ok
-          ? { name: i.name, ok: true, message: [describeImport(i.result), ...i.result.warnings].join(' · ') }
+          ? { name: i.name, ok: true, message: [describeImport(i.result), ...i.result.warnings, o.note].filter(Boolean).join(' · ') }
           : { name: i.name, ok: false, message: o?.message ?? 'Import failed' };
       });
       rows = all;
@@ -113,9 +112,14 @@ export function openImportDialog({ ws, targetId, onTarget, run, initialText = ''
     }
 
     async function addFiles(files) {
+      if (busy) return;
       for (const file of files) {
-        if (file.size > MAX_IMPORT_BYTES) staged.push({ name: file.name, result: { error: SIZE_ERROR } });
-        else staged.push({ name: file.name, result: parseImport(await file.text()) });
+        if (file.size > MAX_IMPORT_BYTES) { staged.push({ name: file.name, result: { error: SIZE_ERROR } }); continue; }
+        try {
+          staged.push({ name: file.name, result: parseImport(await file.text()) });
+        } catch {
+          staged.push({ name: file.name, result: { error: 'Could not read file' } }); // a folder, or a file the browser can't open
+        }
       }
       // Collections and environments need no choice, so they go straight in.
       if (!hasRequests() && !area.value.trim()) submit(); else draw();
