@@ -7,6 +7,7 @@ A lightweight API client that lives in Chrome DevTools. Paste a cURL command, se
 ## Features
 
 - **Paste or import cURL.** Network tab → right-click a request → *Copy as cURL*, then paste. You can also import a file holding several commands.
+- **Import and export with Postman.** Export a collection, a request or an environment as a Postman v2.1 file (secret values and `Authorization` / `Cookie` headers are left blank), and import Postman collections and environments, cURL, or Fetchwing's own exports through one Import dialog.
 - **Send from the extension.** You get status, time, size, headers and a foldable JSON viewer. Cookies from the cURL command are sent too.
 - **Collections and folders** with drag and drop, open-request tabs and ⌘K / Ctrl+K search.
 - **Environments.** Use `{{variables}}` in URLs, headers and bodies. Variables marked *secret* stay on your device. Pick the active environment from the searchable list in the top bar; open one from the sidebar to edit it in a tab next to your requests.

@@ -55,7 +55,8 @@ export function openImportDialog({ ws, targetId, onTarget, run, initialText = ''
 
     function draw() {
       const nothing = !area.value.trim() && !staged.length;
-      importBtn.textContent = busy ? 'Importing…' : staged.length > 1 ? `Import ${staged.length} files` : 'Import';
+      const readable = staged.filter(s => !s.result.error).length;
+      importBtn.textContent = busy ? 'Importing…' : readable > 1 ? `Import ${readable} files` : 'Import';
       importBtn.disabled = busy || nothing;
       dropEl.replaceChildren(icon('import'), el('div', {},
         el('b', {}, 'Drop files here to import'),
@@ -66,13 +67,13 @@ export function openImportDialog({ ws, targetId, onTarget, run, initialText = ''
           el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn-primary', onclick: close }, 'Done')), closeBtn);
         return;
       }
-      box.replaceChildren(el('h2', {}, 'Import'),
+      box.replaceChildren(...[el('h2', {}, 'Import'),
         staged.length ? stagedList() : null,
         area, errEl, hasRequests() ? targetRow() : null, dropEl, picker,
         el('div', { class: 'actions' },
           el('span', { class: 'hint' }, el('kbd', {}, '⌘'), ' ', el('kbd', {}, 'Enter'), ' to import'),
           el('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), importBtn),
-        closeBtn);
+        closeBtn].filter(Boolean));
     }
 
     async function submit() {
