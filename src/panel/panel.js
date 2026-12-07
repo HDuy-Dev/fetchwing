@@ -1,8 +1,8 @@
 // Fetchwing DevTools panel: wires the views to the background worker.
 
 import { children, newId, pathOf, liveRequests, liveEnvironments, sameRequestContent } from '../lib/model.js';
-import { parseCurl, splitCurlCommands } from '../lib/curl.js';
-import { exportCollection, exportRequest, exportEnvironment, exportFileName } from '../lib/postman.js';
+import { exportCollection, exportRequest, exportEnvironment, exportFileName, parseImport, attachTo, MAX_IMPORT_BYTES } from '../lib/postman.js';
+import { openImportDialog } from './import-dialog.js';
 import { downloadJson } from './download.js';
 import { envVars, resolveVars } from '../lib/vars.js';
 import { isListedMock } from '../lib/mocks.js';
@@ -434,93 +434,55 @@ const tabHandlers = {
     || (id === state.envView?.envId && state.envView.isPending()),
 };
 
-// ---------- cURL: paste & import ----------
+// ---------- Import ----------
 
-// The tree already shows the method, so the default name is just the path.
-function requestName(url) {
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return url.slice(0, 60);
-  }
+// The chosen container if it still exists, else the root collection named "Imported" (made on first use).
+async function importTarget(targetId) {
+  await refreshWorkspace();
+  const live = state.ws.items[targetId];
+  if (live && !live.deleted && live.type !== 'request') return targetId;
+  const existing = children(state.ws, null).find(c => c.name === 'Imported');
+  if (existing) return existing.id;
+  const id = await addItem('collection', null, 'Imported');
+  await refreshWorkspace();
+  return id;
 }
 
-const fieldsFrom = parsed => {
-  const headers = [...parsed.headers];
-  if (parsed.cookie) headers.push({ key: 'Cookie', value: parsed.cookie, enabled: true });
-  return { method: parsed.method, url: parsed.url, headers, body: parsed.body };
-};
-
-async function createFromCurl(text) {
-  const parsed = parseCurl(text);
-  if (parsed.error) return parsed;
-  const id = await createItem('request', containerFor(state.selectedId), requestName(parsed.url), fieldsFrom(parsed));
-  if (id && parsed.warnings.length) toast(parsed.warnings.join('; '), 5000);
-  return { ok: Boolean(id) };
-}
-
-function pasteDialog(initial = '', error = '') {
-  openDialog((box, close) => {
-    const area = el('textarea', { spellcheck: 'false', placeholder: "curl 'https://api.example.com/…' -H '…'", 'aria-label': 'cURL command' });
-    area.value = initial;
-    const msg = el('div', { class: 'err', role: 'alert' }, error);
-    const create = async () => {
-      const res = await createFromCurl(area.value);
-      if (res.error) msg.textContent = res.error;
-      else if (res.ok) close();
-    };
-    area.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) create(); });
-    box.append(
-      el('h2', {}, 'Paste cURL'),
-      el('div', { class: 'hint' }, 'Network tab → right-click a request → Copy as cURL'),
-      area, msg,
-      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), el('button', { type: 'button', class: 'btn-primary', onclick: create }, 'Create')),
-    );
-  });
-}
-
-async function pasteCurl() {
-  let text = '';
-  try {
-    text = await navigator.clipboard.readText();
-  } catch {
-    // DevTools may block clipboard reads; fall back to the dialog.
-  }
-  if (/^\s*curl(\.exe)?\s/i.test(text)) {
-    const res = await createFromCurl(text);
-    if (res.error) pasteDialog(text, res.error);
-  } else {
-    pasteDialog();
-  }
-}
-
-async function importCurlText(text) {
-  const commands = splitCurlCommands(text);
-  const parsed = commands.map(parseCurl).filter(p => !p.error);
-  const skipped = commands.length - parsed.length;
-  if (!parsed.length) {
-    toast(commands.length ? `No valid cURL commands (skipped ${skipped})` : 'No cURL commands found');
-    return;
-  }
-  const parentId = await ensureContainer(containerFor(state.selectedId));
-  if (!parentId) return;
+async function runImport(inputs, targetId) {
+  const outcomes = [];
   let first = null;
-  let added = 0;
-  for (const p of parsed) {
-    const id = await addItem('request', parentId, requestName(p.url), fieldsFrom(p));
-    if (id) { added++; first ??= id; }
+  for (const { result } of inputs) {
+    if (result.kind === 'environment') {
+      const id = await addEnv(result.name, result.vars);
+      outcomes.push(id ? { ok: true } : { ok: false, message: 'Could not add the environment' });
+      continue;
+    }
+    const parentId = result.kind === 'requests' ? await importTarget(targetId) : null;
+    if (result.kind === 'requests' && !parentId) { outcomes.push({ ok: false, message: 'Could not create a collection' }); continue; }
+    const items = result.kind === 'requests' ? attachTo(result.items, parentId) : result.items;
+    const res = await mutate({ type: 'importItems', items });
+    if (res.ok) {
+      first ??= items.find(i => i.type === 'request')?.id ?? items[0].id;
+      if (result.variables?.length) await addEnv(`${result.name} variables`, result.variables);
+    }
+    outcomes.push(res.ok ? { ok: true } : { ok: false, message: 'Import failed' });
   }
-  state.ws = (await send({ type: 'getWorkspace' })).workspace ?? state.ws;
-  expandPath(parentId);
-  if (first) select(first);
-  toast(skipped ? `Imported ${added}, skipped ${skipped}` : `Imported ${added}`, 4000);
+  await refreshWorkspace();
+  if (first) { expandPath(first); select(first); }
+  render();
+  return outcomes;
 }
 
-$('importFile').addEventListener('change', async e => {
-  const file = e.target.files?.[0];
-  e.target.value = '';
-  if (file) importCurlText(await file.text());
-});
+async function openImport() {
+  let initialText = '';
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text.length <= MAX_IMPORT_BYTES && !parseImport(text).error) initialText = text;
+  } catch {
+    // DevTools may block clipboard reads; the dialog still works by paste.
+  }
+  openImportDialog({ ws: state.ws, targetId: store.get('importTarget', ''), onTarget: id => store.set('importTarget', id), run: runImport, initialText });
+}
 
 // ---------- send / cancel ----------
 
@@ -770,14 +732,13 @@ function renderSide() {
 
   if (state.section === 'collections') {
     actions.append(
-      iconButton('clipboard', 'Paste cURL', pasteCurl),
-      iconButton('import', 'Import cURL from file', () => $('importFile').click()),
+      iconButton('import', 'Import…', openImport),
       iconButton('plus', 'New', e => { const r = e.currentTarget.getBoundingClientRect(); newMenu(r.left, r.bottom + 2); }, { 'aria-haspopup': 'menu' }));
     const tree = el('div');
     content.append(tree);
     renderTree(tree, state.ws, state.selectedId, treeHandlers);
   } else if (state.section === 'environments') {
-    actions.append(iconButton('plus', 'New environment', createEnv));
+    actions.append(iconButton('import', 'Import…', openImport), iconButton('plus', 'New environment', createEnv));
     renderEnvList(content, state.ws, tabKind(state.ws, state.activeId) === 'env' ? state.activeId : null, envListHandlers);
   } else if (state.section === 'flows') {
     actions.append(iconButton('plus', 'New flow', newFlow));
@@ -833,10 +794,10 @@ function renderSide() {
 function renderEmpty() {
   const box = $('emptyMain');
   box.textContent = '';
-  box.append(icon('clipboard', 'big'), el('p', {}, 'Copy as cURL from the Network tab, then paste.'),
+  box.append(icon('import', 'big'), el('p', {}, 'No request open'),
     el('div', { class: 'actions' },
-      el('button', { type: 'button', class: 'btn-primary', onclick: pasteCurl }, 'Paste cURL'),
-      iconButton('plus', 'New request', newRequest, { class: 'btn' })));
+      el('button', { type: 'button', class: 'btn-primary', onclick: openImport }, icon('import'), 'Import…'),
+      el('button', { type: 'button', class: 'btn', onclick: newRequest }, icon('plus'), 'New request')));
 }
 
 function render() {
