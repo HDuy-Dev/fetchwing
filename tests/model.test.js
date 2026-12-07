@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyWorkspace, newRequest, applyMutation, children, liveRequests, pathOf, liveFlows } from '../src/lib/model.js';
+import { emptyWorkspace, newRequest, applyMutation, children, liveRequests, pathOf, liveFlows, containerOptions } from '../src/lib/model.js';
 
 const apply = (ws, m, now = 100) => {
   const r = applyMutation(ws, m, now);
@@ -344,4 +344,62 @@ test('addImage works on a flow saved before images existed', () => {
   const next = apply(ws, { type: 'addImage', id: 'f', image: img('i1') });
   assert.equal(next.flows.f.images.length, 1);
   assert.deepEqual(apply(next, { type: 'addArrow', id: 'f', arrow: { from: 'i1', to: 'b1' } }).flows.f.arrows, [{ from: 'i1', to: 'b1' }]);
+});
+
+// ---------- importItems / containerOptions ----------
+
+test('importItems adds a whole tree in order, after existing children', () => {
+  let ws = emptyWorkspace();
+  const existing = rootId(ws);
+  ws = apply(ws, { type: 'addItem', id: 'keep', itemType: 'request', parentId: existing, name: 'Keep' });
+  ws = apply(ws, { type: 'importItems', items: [
+    { id: 'c', type: 'collection', parentId: null, name: 'Imp' },
+    { id: 'f', type: 'folder', parentId: 'c', name: 'F' },
+    { id: 'r1', type: 'request', parentId: 'f', name: 'One', method: 'POST', url: 'https://x.dev', headers: [{ key: 'A', value: '1', enabled: true }], body: { mode: 'json', raw: '{}', fields: [] }, script: 's', docs: { type: 'doc' } },
+    { id: 'r2', type: 'request', parentId: existing, name: 'Two' },
+  ] });
+  assert.deepEqual(children(ws, null).map(i => i.id), [existing, 'c']);
+  assert.deepEqual(children(ws, existing).map(i => [i.id, i.order]), [['keep', 0], ['r2', 1]]);
+  assert.equal(ws.items.r1.method, 'POST');
+  assert.equal(ws.items.r1.script, 's');
+  assert.deepEqual(ws.items.r1.docs, { type: 'doc' });
+  assert.equal(ws.items.r1.updatedAt, 100);
+  assert.deepEqual(ws.items.r2.mock, { enabled: false, status: 200, headers: [], body: '', delayMs: 0 });
+});
+
+test('importItems forces mocks off and drops unknown fields', () => {
+  const ws = apply(emptyWorkspace(), { type: 'importItems', items: [
+    { id: 'c', type: 'collection', parentId: null, name: 'C' },
+    { id: 'r', type: 'request', parentId: 'c', name: 'R', mock: { enabled: true, everEnabled: true, status: 404, body: 'b', evil: 1 }, deleted: true, order: 99, extra: 'x' },
+  ] });
+  assert.deepEqual(ws.items.r.mock, { enabled: false, status: 404, headers: [], body: 'b', delayMs: 0 });
+  assert.equal(ws.items.r.deleted, false);
+  assert.equal(ws.items.r.order, 0);
+  assert.equal('extra' in ws.items.r, false);
+});
+
+test('importItems is all-or-nothing', () => {
+  const ws = emptyWorkspace();
+  const bad = [{ id: 'c', type: 'collection', parentId: null, name: 'C' }, { id: 'r', type: 'request', parentId: 'nope', name: 'R' }];
+  assert.equal(applyMutation(ws, { type: 'importItems', items: bad }, 1).error, 'invalid_parent');
+  const dup = [{ id: rootId(ws), type: 'collection', parentId: null, name: 'C' }];
+  assert.ok(applyMutation(ws, { type: 'importItems', items: dup }, 1).error);
+  assert.ok(applyMutation(ws, { type: 'importItems', items: [{ id: 'x', type: 'wat', parentId: null, name: 'X' }] }, 1).error);
+  const many = Array.from({ length: 5001 }, (_, i) => ({ id: `i${i}`, type: 'collection', parentId: null, name: 'C' }));
+  assert.equal(applyMutation(ws, { type: 'importItems', items: many }, 1).error, 'too_many_items');
+});
+
+test('containerOptions lists live collections and folders depth-first', () => {
+  let ws = emptyWorkspace();
+  const c = rootId(ws);
+  ws = apply(ws, { type: 'addItem', id: 'f1', itemType: 'folder', parentId: c, name: 'F1' });
+  ws = apply(ws, { type: 'addItem', id: 'f2', itemType: 'folder', parentId: 'f1', name: 'F2' });
+  ws = apply(ws, { type: 'addItem', id: 'r', itemType: 'request', parentId: c, name: 'R' });
+  ws = apply(ws, { type: 'addItem', id: 'f3', itemType: 'folder', parentId: c, name: 'Gone' });
+  ws = apply(ws, { type: 'deleteItem', id: 'f3' });
+  assert.deepEqual(containerOptions(ws), [
+    { id: c, label: 'My Collection', depth: 0 },
+    { id: 'f1', label: 'F1', depth: 1 },
+    { id: 'f2', label: 'F2', depth: 2 },
+  ]);
 });

@@ -60,6 +60,20 @@ export function liveFlows(ws) {
   return Object.values(ws.flows ?? {}).filter(f => !f.deleted).sort((a, b) => a.order - b.order);
 }
 
+// Live collections and folders, depth-first: the choices for "add requests to".
+export function containerOptions(ws) {
+  const out = [];
+  const walk = (parentId, depth) => {
+    for (const item of children(ws, parentId)) {
+      if (item.type === 'request') continue;
+      out.push({ id: item.id, label: item.name, depth });
+      walk(item.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
+
 export function pathOf(ws, id) {
   const names = [];
   for (let item = ws.items[id]; item; item = ws.items[item.parentId]) names.unshift(item.name);
@@ -97,6 +111,7 @@ const REQUEST_FIELDS = ['method', 'url', 'headers', 'body', 'script', 'docs', 'n
 const MOCK_FIELDS = ['status', 'headers', 'body', 'delayMs'];
 const NOTE_FIELDS = ['x', 'y', 'w', 'h', 'color', 'doc'];
 const IMAGE_FIELDS = ['x', 'y', 'w', 'h'];
+export const MAX_IMPORT_ITEMS = 5000;
 
 function isDescendant(ws, id, ancestorId) {
   for (let item = ws.items[id]; item; item = ws.items[item.parentId]) {
@@ -126,6 +141,26 @@ export function applyMutation(ws, m, now) {
       const name = String(m.name ?? '').trim() || 'Untitled';
       const base = { id: m.id, type: m.itemType, parentId: m.parentId, order, name, updatedAt: now, deleted: false };
       next.items[m.id] = m.itemType === 'request' ? { ...base, ...newRequest(m.fields) } : base;
+      return { workspace: next };
+    }
+    // A whole imported tree in one save. Every field is copied by name, so a file can't set ids' order,
+    // deleted flags or an enabled mock. Any bad item rejects the lot.
+    case 'importItems': {
+      const items = Array.isArray(m.items) ? m.items : [];
+      if (items.length > MAX_IMPORT_ITEMS) return { error: 'too_many_items' };
+      for (const it of items) {
+        if (!it || !['collection', 'folder', 'request'].includes(it.type)) return { error: 'invalid_item' };
+        if (typeof it.id !== 'string' || !it.id || next.items[it.id]) return { error: 'invalid_id' };
+        const parentId = it.parentId ?? null;
+        if (it.type === 'collection' ? parentId !== null : !isContainer(live(parentId))) return { error: 'invalid_parent' };
+        const base = { id: it.id, type: it.type, parentId, order: children(next, parentId).length, name: String(it.name ?? '').trim() || 'Untitled', updatedAt: now, deleted: false };
+        if (it.type !== 'request') { next.items[it.id] = base; continue; }
+        const fields = {};
+        for (const k of REQUEST_FIELDS) if (k !== 'name' && k in it) fields[k] = it[k];
+        const mock = { ...newRequest().mock };
+        for (const k of MOCK_FIELDS) if (it.mock && k in it.mock) mock[k] = it.mock[k];
+        next.items[it.id] = { ...base, ...newRequest(fields), mock };
+      }
       return { workspace: next };
     }
     case 'renameItem': {
