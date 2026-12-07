@@ -84,3 +84,176 @@ test('exportFileName sanitizes and shortens', () => {
   assert.equal(exportFileName('  ', 'environment'), 'export.postman_environment.json');
   assert.equal(exportFileName('x'.repeat(200), 'collection'), `${'x'.repeat(80)}.postman_collection.json`);
 });
+
+// ---------- import ----------
+import { parseImport, attachTo, describeImport, MAX_IMPORT_BYTES } from '../src/lib/postman.js';
+
+const col = (item, extra = {}) => JSON.stringify({ info: { name: 'C', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' }, item, ...extra });
+const req = (name, request, extra = {}) => ({ name, request, ...extra });
+const byName = (res, name) => res.items.find(i => i.name === name);
+
+test('MAX_IMPORT_BYTES is 10 MB', () => assert.equal(MAX_IMPORT_BYTES, 10 * 1024 * 1024));
+
+test('imports a collection with folders, ids and parents', () => {
+  const res = parseImport(col([{ name: 'F', item: [req('A', { method: 'GET', url: 'https://x.dev/a' })] }, req('B', 'https://x.dev/b')]));
+  assert.equal(res.kind, 'collection');
+  assert.equal(res.name, 'C');
+  const root = res.items[0];
+  assert.deepEqual([root.type, root.parentId, root.name], ['collection', null, 'C']);
+  const f = byName(res, 'F');
+  assert.equal(f.parentId, root.id);
+  assert.equal(byName(res, 'A').parentId, f.id);
+  assert.equal(byName(res, 'B').url, 'https://x.dev/b');
+  assert.equal(new Set(res.items.map(i => i.id)).size, res.items.length);
+  assert.equal(describeImport(res), 'Collection · 2 requests');
+});
+
+test('accepts a v2.0 schema and an empty collection', () => {
+  const res = parseImport(JSON.stringify({ info: { name: 'Old', schema: 'https://schema.getpostman.com/json/collection/v2.0.0/collection.json' }, item: [] }));
+  assert.equal(res.kind, 'collection');
+  assert.equal(res.items.length, 1);
+  assert.equal(describeImport(res), 'Collection · 0 requests');
+});
+
+test('url as object, headers, disabled flags and missing header', () => {
+  const res = parseImport(col([
+    req('O', { method: 'POST', url: { protocol: 'https', host: ['api', 'x', 'dev'], path: ['v1', ':id'], query: [{ key: 'q', value: '1' }, { key: 'off', value: '2', disabled: true }] }, header: [{ key: 'A', value: '1' }, { key: 'B', value: '2', disabled: true }] }),
+    req('N', { method: 'GET', url: { raw: 'https://x.dev/raw' } }),
+  ]));
+  assert.equal(byName(res, 'O').url, 'https://api.x.dev/v1/:id?q=1');
+  assert.deepEqual(byName(res, 'O').headers, [{ key: 'A', value: '1', enabled: true }, { key: 'B', value: '2', enabled: false }]);
+  assert.equal(byName(res, 'N').url, 'https://x.dev/raw');
+  assert.deepEqual(byName(res, 'N').headers, []);
+});
+
+test('body modes: raw json/text, undeclared json, graphql, urlencoded, formdata, file', () => {
+  const res = parseImport(col([
+    req('J', { url: 'u', body: { mode: 'raw', raw: '{"a":1}', options: { raw: { language: 'json' } } } }),
+    req('T', { url: 'u', body: { mode: 'raw', raw: 'hello', options: { raw: { language: 'text' } } } }),
+    req('U', { url: 'u', body: { mode: 'raw', raw: '[1]' } }),
+    req('S', { url: 'u', body: { mode: 'raw', raw: 'plain' } }),
+    req('G', { url: 'u', body: { mode: 'graphql', graphql: { query: '{a}', variables: '{"x":1}' } } }),
+    req('E', { url: 'u', body: { mode: 'urlencoded', urlencoded: [{ key: 'k', value: 'v' }, { key: 'd', value: 'x', disabled: true }] } }),
+    req('F', { url: 'u', body: { mode: 'formdata', formdata: [{ key: 't', value: 'v', type: 'text' }, { key: 'f', type: 'file', src: 'a.png' }] } }),
+    req('X', { url: 'u', body: { mode: 'file', file: { src: 'a' } } }),
+  ]));
+  assert.deepEqual(byName(res, 'J').body, { mode: 'json', raw: '{"a":1}', fields: [] });
+  assert.equal(byName(res, 'T').body.mode, 'text');
+  assert.equal(byName(res, 'U').body.mode, 'json');
+  assert.equal(byName(res, 'S').body.mode, 'text');
+  assert.deepEqual(JSON.parse(byName(res, 'G').body.raw), { query: '{a}', variables: { x: 1 } });
+  assert.equal(byName(res, 'G').body.mode, 'json');
+  assert.deepEqual(byName(res, 'E').body.fields, [{ key: 'k', value: 'v', enabled: true }, { key: 'd', value: 'x', enabled: false }]);
+  assert.deepEqual(byName(res, 'F').body.fields, [{ key: 't', value: 'v', enabled: true }]);
+  assert.equal(byName(res, 'X').body.mode, 'none');
+  assert.ok(res.warnings.some(w => /file/i.test(w)));
+});
+
+test('test scripts import, pre-request scripts are dropped and counted', () => {
+  const res = parseImport(col([req('S', { url: 'u' }, { event: [
+    { listen: 'test', script: { exec: ['a()', 'b()'] } },
+    { listen: 'prerequest', script: { exec: ['p()'] } },
+  ] })]));
+  assert.equal(byName(res, 'S').script, 'a()\nb()');
+  assert.ok(res.warnings.some(w => /pre-request/i.test(w)));
+});
+
+test('auth: bearer, basic, apikey header, inheritance, noauth, unsupported', () => {
+  const bearer = { type: 'bearer', bearer: [{ key: 'token', value: 'T' }] };
+  const res = parseImport(col([
+    { name: 'F', auth: bearer, item: [
+      req('In', { url: 'u' }),
+      req('No', { url: 'u', auth: { type: 'noauth' } }, {}),
+      req('Basic', { url: 'u', auth: { type: 'basic', basic: [{ key: 'username', value: 'a' }, { key: 'password', value: 'b' }] } }),
+      req('Key', { url: 'u', auth: { type: 'apikey', apikey: [{ key: 'key', value: 'X-K' }, { key: 'value', value: 'v' }, { key: 'in', value: 'header' }] } }),
+      req('Oauth', { url: 'u', auth: { type: 'oauth2' } }),
+    ] },
+  ]));
+  assert.deepEqual(byName(res, 'In').headers, [{ key: 'Authorization', value: 'Bearer T', enabled: true }]);
+  assert.deepEqual(byName(res, 'No').headers, []);
+  assert.equal(byName(res, 'Basic').headers[0].value, `Basic ${Buffer.from('a:b').toString('base64')}`);
+  assert.deepEqual(byName(res, 'Key').headers, [{ key: 'X-K', value: 'v', enabled: true }]);
+  assert.ok(res.warnings.some(w => /auth/i.test(w)));
+});
+
+test('collection variables, saved responses and collection scripts', () => {
+  const res = parseImport(col([req('A', { url: 'u' }, { response: [{ name: 'ex' }] })], { variable: [{ key: 'host', value: 'h' }], event: [{ listen: 'test', script: { exec: ['x'] } }] }));
+  assert.deepEqual(res.variables, [{ key: 'host', value: 'h', secret: false }]);
+  assert.equal(res.items.length, 2);
+});
+
+test('_fetchwing: mock is forced off, docs kept, single-request files become kind "requests"', () => {
+  const file = JSON.stringify({
+    info: { name: 'R', schema: 'x' }, _fetchwing: { kind: 'request' },
+    item: [req('R', { method: 'GET', url: 'u' }, { _fetchwing: { mock: { enabled: true, status: 404, headers: [], body: 'b', delayMs: 5 }, docs: { type: 'doc' } } })],
+  });
+  const res = parseImport(file);
+  assert.equal(res.kind, 'requests');
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].parentId, null);
+  assert.equal(res.items[0].mock.enabled, false);
+  assert.equal(res.items[0].mock.status, 404);
+  assert.deepEqual(res.items[0].docs, { type: 'doc' });
+  assert.equal(describeImport(res), '1 request');
+});
+
+test('environment import: secrets, disabled values, empty keys', () => {
+  const res = parseImport(JSON.stringify({ name: 'Stg', values: [
+    { key: 'a', value: '1', enabled: true }, { key: 'tok', value: '', type: 'secret' },
+    { key: 'off', value: 'x', enabled: false }, { key: '', value: 'y' },
+  ] }));
+  assert.equal(res.kind, 'environment');
+  assert.equal(res.name, 'Stg');
+  assert.deepEqual(res.vars, [{ key: 'a', value: '1', secret: false }, { key: 'tok', value: '', secret: true }]);
+  assert.ok(res.warnings.some(w => /disabled/i.test(w)));
+  assert.equal(describeImport(res), 'Environment · 2 variables');
+});
+
+test('cURL text becomes requests; a bad command is skipped with a warning', () => {
+  const res = parseImport(`curl 'https://x.dev/a?x=1' -H 'Authorization: Bearer t' -b 'sid=1'\ncurl\n`);
+  assert.equal(res.kind, 'requests');
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].name, '/a');
+  assert.equal(res.items[0].parentId, null);
+  assert.deepEqual(res.items[0].headers.map(h => h.key), ['Authorization', 'Cookie']);
+  assert.ok(res.warnings.length);
+});
+
+test('errors: not JSON, unknown JSON, item not an array, too deep, too many items', () => {
+  assert.match(parseImport('hello').error, /cURL|JSON/i);
+  assert.match(parseImport('{"hello":"world"}').error, /Not a cURL command or a Postman/);
+  assert.ok(parseImport(JSON.stringify({ info: { name: 'x' }, item: 'nope' })).error);
+  let deep = req('leaf', { url: 'u' });
+  for (let i = 0; i < 33; i++) deep = { name: `f${i}`, item: [deep] };
+  assert.ok(parseImport(col([deep])).error);
+  const many = Array.from({ length: 5001 }, (_, i) => req(`r${i}`, { url: 'u' }));
+  assert.ok(parseImport(col(many)).error);
+});
+
+test('a __proto__ key in the file does not pollute or leak into items', () => {
+  const res = parseImport('{"__proto__":{"polluted":1},"info":{"name":"x"},"item":[{"name":"a","request":{"url":"u","__proto__":{"polluted":2}}}]}');
+  assert.equal(res.kind, 'collection');
+  assert.equal({}.polluted, undefined);
+  assert.equal(byName(res, 'a').polluted, undefined);
+});
+
+test('attachTo re-parents only top-level items', () => {
+  const items = [{ id: 'a', parentId: null }, { id: 'b', parentId: 'a' }];
+  assert.deepEqual(attachTo(items, 'T'), [{ id: 'a', parentId: 'T' }, { id: 'b', parentId: 'a' }]);
+});
+
+test('round trip: export → import keeps content, mock off, secret header blank', () => {
+  const { ws, c } = sample();
+  const res = parseImport(JSON.stringify(exportCollection(ws, c)));
+  assert.equal(res.kind, 'collection');
+  const create = byName(res, 'Create');
+  assert.deepEqual([create.method, create.url, create.script], ['POST', 'https://x.dev/users', 'fw.log(1)\nfw.log(2)']);
+  assert.deepEqual(create.body, { mode: 'json', raw: '{"a":1}', fields: [] });
+  assert.deepEqual(create.headers, [{ key: 'Authorization', value: '', enabled: true }, { key: 'X-Trace', value: '1', enabled: false }]);
+  assert.equal(create.mock.status, 201);
+  assert.equal(create.mock.enabled, false);
+  assert.deepEqual(create.docs, { type: 'doc', content: [] });
+  assert.equal(create.parentId, byName(res, 'Users').id);
+  assert.deepEqual(byName(res, 'Login').body.fields, [{ key: 'u', value: 'a', enabled: true }, { key: 'p', value: 'b', enabled: false }]);
+  assert.equal(res.items.some(i => i.name === 'Gone'), false);
+});
