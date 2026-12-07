@@ -4,7 +4,7 @@ import { children } from '../lib/model.js';
 import { el, icon, showMenu } from './ui.js';
 
 // handlers: { onSelect(id), onOpen(id), onRename(id, name), onMove(id, parentId, order),
-//             onNew(type, parentId), onDelete(id), isExpanded(id), toggle(id) }
+//             onNew(type, parentId), onExport(id), onDelete(id), isExpanded(id), toggle(id) }
 export function renderTree(container, ws, selectedId, handlers) {
   container.textContent = '';
   container.setAttribute('role', 'tree');
@@ -49,6 +49,7 @@ export function renderTree(container, ws, selectedId, handlers) {
       items.push('sep');
     }
     items.push({ label: 'Rename', icon: 'edit', action: () => startRename(row, item) });
+    if (item.type !== 'folder') items.push({ label: 'Export', icon: 'export', action: () => handlers.onExport(item.id) });
     items.push({
       label: 'Delete', icon: 'trash', danger: true, action: () => handlers.onDelete(item.id),
       confirm: item.type === 'request' ? `Delete "${item.name}"?` : `Delete "${item.name}" and everything in it?`,

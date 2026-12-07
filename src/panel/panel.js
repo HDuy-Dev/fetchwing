@@ -2,6 +2,8 @@
 
 import { children, newId, pathOf, liveRequests, liveEnvironments, sameRequestContent } from '../lib/model.js';
 import { parseCurl, splitCurlCommands } from '../lib/curl.js';
+import { exportCollection, exportRequest, exportEnvironment, exportFileName } from '../lib/postman.js';
+import { downloadJson } from './download.js';
 import { envVars, resolveVars } from '../lib/vars.js';
 import { isListedMock } from '../lib/mocks.js';
 import { renderTree } from './tree.js';
@@ -212,6 +214,21 @@ async function createEnv() {
   if (id) openEnvTab(id, { focusName: true });
 }
 
+async function exportEnv(id) {
+  if (state.envView?.envId === id) await state.envView.flush();
+  await refreshWorkspace();
+  const env = state.ws.environments[id];
+  if (env && !env.deleted) downloadJson(exportFileName(env.name, 'environment'), exportEnvironment(env));
+}
+
+async function exportItem(id) {
+  await refreshWorkspace();
+  const item = state.ws.items[id];
+  if (!item || item.deleted) return;
+  const data = item.type === 'request' ? exportRequest(state.ws, id) : exportCollection(state.ws, id);
+  downloadJson(exportFileName(item.name, 'collection'), data);
+}
+
 async function duplicateEnv(id) {
   if (state.envView?.envId === id) await state.envView.flush();
   await refreshWorkspace();
@@ -243,6 +260,7 @@ function renderEnvMain(id) {
     getWs: () => state.ws,
     mutate, send,
     onDuplicate: duplicateEnv,
+  onExport: exportEnv,
     onPendingChange: () => { if (tabKind(state.ws, state.activeId) === 'env' && state.section !== 'flows') drawTabs(); },
   });
 }
@@ -302,6 +320,7 @@ const treeHandlers = {
   onSelect: select,
   onRename: (id, name) => mutate({ type: 'renameItem', id, name }),
   onMove: (id, parentId, order) => mutate({ type: 'moveItem', id, parentId, order }),
+  onExport: exportItem,
   onNew: (type, parentId) => createItem(type, parentId, type === 'folder' ? 'New folder' : 'New request'),
   onDelete: async id => {
     await mutate({ type: 'deleteItem', id });
