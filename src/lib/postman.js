@@ -9,7 +9,9 @@ const SCHEMA = 'https://schema.getpostman.com/json/collection/v2.1.0/collection.
 
 // ---------- export ----------
 
-const exportHeader = h => ({ key: h.key, value: isSensitiveHeader(h.key) ? '' : h.value, disabled: h.enabled === false });
+// Blanked on export: the shared sensitive-header test plus token-like names (X-Auth-Token, X-CSRF-Token, Proxy-Authorization).
+const isSecretHeader = key => isSensitiveHeader(key) || /token|secret|^proxy-authorization$/i.test(key);
+const exportHeader = h => ({ key: h.key, value: isSecretHeader(h.key) ? '' : h.value, disabled: h.enabled === false });
 const exportField = f => ({ key: f.key, value: f.value, disabled: f.enabled === false });
 
 function exportBody(body) {
@@ -27,7 +29,8 @@ function exportRequestItem(r) {
     request: { method: r.method, header: (r.headers ?? []).map(exportHeader), url: { raw: r.url }, ...(body && { body }) },
   };
   if (r.script) out.event = [{ listen: 'test', script: { type: 'text/javascript', exec: r.script.split('\n') } }];
-  const extra = { ...(r.mock && { mock: r.mock }), ...(r.docs && { docs: r.docs }) };
+  const mock = r.mock && { ...r.mock, headers: (r.mock.headers ?? []).map(h => (isSecretHeader(h.key) ? { ...h, value: '' } : h)) };
+  const extra = { ...(mock && { mock }), ...(r.docs && { docs: r.docs }) };
   if (Object.keys(extra).length) out._fetchwing = extra;
   return out;
 }
@@ -73,7 +76,7 @@ const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
 const list = v => (Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const name = (v, fallback = 'Untitled') => str(v).trim() || fallback;
-const utf8Base64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const utf8Base64 = s => btoa(Array.from(new TextEncoder().encode(s), b => String.fromCharCode(b)).join(''));
 
 // Postman keeps auth settings as [{ key, value }] lists.
 const authParams = a => Object.fromEntries(list(a[a.type]).map(p => [str(p.key), str(p.value)]));
@@ -137,16 +140,24 @@ function scriptOf(events, count) {
   return script;
 }
 
-const MOCK_KEYS = ['status', 'headers', 'body', 'delayMs'];
+const clampInt = (v, lo, hi, fallback) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.trunc(v))) : fallback);
+const isPlainObject = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+// A file is untrusted: every mock field is coerced to what the mock editor and the page hook expect.
 function fetchwingExtras(node) {
   const fw = node._fetchwing;
-  if (!fw || typeof fw !== 'object') return {};
+  if (!isPlainObject(fw)) return {};
   const out = {};
-  if (fw.mock && typeof fw.mock === 'object') {
-    out.mock = { enabled: false };
-    for (const k of MOCK_KEYS) if (k in fw.mock) out.mock[k] = fw.mock[k];
+  if (isPlainObject(fw.mock)) {
+    out.mock = {
+      enabled: false,
+      status: clampInt(fw.mock.status, 100, 599, 200),
+      headers: list(fw.mock.headers).map(h => ({ key: str(h.key), value: str(h.value) })),
+      body: str(fw.mock.body),
+      delayMs: clampInt(fw.mock.delayMs, 0, 60000, 0),
+    };
   }
-  if (fw.docs && typeof fw.docs === 'object') out.docs = fw.docs;
+  if (isPlainObject(fw.docs)) out.docs = fw.docs;
   return out;
 }
 
@@ -180,7 +191,7 @@ function importCollection(file, singleRequest) {
       if (Array.isArray(node.item)) {
         const folder = { id: newId(), type: 'folder', parentId, name: name(node.name) };
         add(folder);
-        walk(node.item, folder.id, depth + 1, node.auth ?? inherited);
+        walk(node.item, folder.id, depth + 1, node.auth && node.auth.type !== 'inherit' ? node.auth : inherited);
       } else if (node.request !== undefined) {
         const request = node.request && typeof node.request === 'object' ? node.request : {};
         let auth = request.auth ?? inherited;
@@ -248,8 +259,7 @@ export function parseImport(text) {
     }
     if (Array.isArray(file.values)) return importEnvironment(file);
   } catch (err) {
-    if (err instanceof ImportError) return { error: err.message };
-    throw err;
+    return { error: err instanceof ImportError ? err.message : 'Could not read this file' };
   }
   return { error: NOT_RECOGNISED };
 }

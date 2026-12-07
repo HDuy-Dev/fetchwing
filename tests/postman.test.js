@@ -257,3 +257,48 @@ test('round trip: export → import keeps content, mock off, secret header blank
   assert.deepEqual(byName(res, 'Login').body.fields, [{ key: 'u', value: 'a', enabled: true }, { key: 'p', value: 'b', enabled: false }]);
   assert.equal(res.items.some(i => i.name === 'Gone'), false);
 });
+
+// ---------- review fixes ----------
+
+test('malformed _fetchwing mock and docs are coerced, not stored as-is', () => {
+  const file = JSON.stringify({ info: { name: 'x' }, item: [req('R', { url: 'u' }, { _fetchwing: {
+    mock: { enabled: true, status: {}, headers: 'x', body: 5, delayMs: 1e12 }, docs: 'nope',
+  } })] });
+  const r = parseImport(file).items.find(i => i.name === 'R');
+  assert.deepEqual(r.mock, { enabled: false, status: 200, headers: [], body: '5', delayMs: 60000 });
+  assert.equal('docs' in r, false);
+});
+
+test('mock headers keep key/value strings', () => {
+  const file = JSON.stringify({ info: { name: 'x' }, item: [req('R', { url: 'u' }, { _fetchwing: { mock: { status: 418, headers: [{ key: 'A', value: 1 }, 7] } } })] });
+  const r = parseImport(file).items.find(i => i.name === 'R');
+  assert.equal(r.mock.status, 418);
+  assert.deepEqual(r.mock.headers, [{ key: 'A', value: '1' }]);
+});
+
+test('export blanks token-like headers and sensitive mock headers too', () => {
+  let ws = emptyWorkspace();
+  const c = children(ws, null)[0].id;
+  ws = apply(ws, { type: 'addItem', id: 'r', itemType: 'request', parentId: c, name: 'R', fields: { headers: [
+    { key: 'Proxy-Authorization', value: 'p', enabled: true }, { key: 'X-Auth-Token', value: 't', enabled: true },
+    { key: 'X-CSRF-Token', value: 'c', enabled: true }, { key: 'Accept', value: 'json', enabled: true },
+  ] } });
+  ws = apply(ws, { type: 'updateMock', id: 'r', patch: { headers: [{ key: 'Set-Cookie', value: 's=1' }, { key: 'Content-Type', value: 'json' }] } });
+  const item = exportCollection(ws, c).item[0];
+  assert.deepEqual(item.request.header.map(h => h.value), ['', '', '', 'json']);
+  assert.deepEqual(item._fetchwing.mock.headers, [{ key: 'Set-Cookie', value: '' }, { key: 'Content-Type', value: 'json' }]);
+});
+
+test('a huge basic-auth password does not throw', () => {
+  const file = col([req('B', { url: 'u', auth: { type: 'basic', basic: [{ key: 'username', value: 'a' }, { key: 'password', value: 'p'.repeat(300000) }] } })]);
+  const res = parseImport(file);
+  assert.equal(res.kind, 'collection');
+  assert.ok(byName(res, 'B').headers[0].value.startsWith('Basic '));
+});
+
+test('a folder with auth "inherit" passes the collection auth down', () => {
+  const bearer = { type: 'bearer', bearer: [{ key: 'token', value: 'T' }] };
+  const res = parseImport(col([{ name: 'F', auth: { type: 'inherit' }, item: [req('A', { url: 'u' })] }], { auth: bearer }));
+  assert.deepEqual(byName(res, 'A').headers, [{ key: 'Authorization', value: 'Bearer T', enabled: true }]);
+  assert.deepEqual(res.warnings, []);
+});
