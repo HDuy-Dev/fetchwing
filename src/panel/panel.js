@@ -67,6 +67,7 @@ const state = {
   flowId: store.get('flow', null), // the flow shown while the Flows section is active
   flowView: null, // { flowId, view } while a flow is mounted in the main area
   captureView: null, // the Capture view while that section is showing
+  captureMemory: {}, // its filter, selection and open request, kept while away
   compareView: null, // the Compare view while that section is showing
   openTabs: store.get('tabs', []),
   expanded: new Set(store.get('expanded', [])),
@@ -436,6 +437,7 @@ function renderCaptureMain() {
   $('captureMain').hidden = false;
   state.captureView ??= mountCaptureView($('captureMain'), {
     store,
+    memory: state.captureMemory,
     onReload: () => chrome.devtools.inspectedWindow.reload(),
     ...createCaptureActions({
       state, addItem, refresh: refreshWorkspace, refreshOrigin,
@@ -444,6 +446,8 @@ function renderCaptureMain() {
   });
   return true;
 }
+// The store belongs to the DevTools page and outlives this panel: let go of it.
+window.addEventListener('pagehide', unmountCapture);
 window.addEventListener('fw-capture', () => { if (state.section === 'capture') render(); });
 
 // Shows the Compare view in place of the request area; false when another section is showing.

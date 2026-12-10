@@ -5,7 +5,7 @@ import { send } from './runtime.js';
 import { ensureOrigin } from './permissions.js';
 import { setMockOn } from './mock-editor.js';
 import { newRequest, children } from '../lib/model.js';
-import { requestFields, mockFields, requestName, toCurl, eligible, isWebUrl, capturedCollection, CAPTURED_NAME } from '../lib/capture.js';
+import { requestFields, mockFields, requestName, toCurl, eligible, isWebUrl, capturedCollection, findSame, CAPTURED_NAME } from '../lib/capture.js';
 
 // addItem(itemType, parentId, name, fields) -> id|null; openRequest(id, pane) shows a saved request.
 export function createCaptureActions({ state, addItem, openRequest, refresh, refreshOrigin }) {
@@ -30,7 +30,9 @@ export function createCaptureActions({ state, addItem, openRequest, refresh, ref
 
   async function open(r) {
     await refresh();
-    const [id] = await save([r], capturedCollection(state.ws)?.id, false, false);
+    const into = capturedCollection(state.ws)?.id;
+    const same = into && findSame(state.ws, into, requestFields(r, false));
+    const [id] = same ? [same.id] : await save([r], into, false, false);
     if (id) openRequest(id, 'response');
   }
 

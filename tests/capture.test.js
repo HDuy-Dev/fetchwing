@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection } from '../src/lib/capture.js';
+import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl } from '../src/lib/capture.js';
 import { parseCurl } from '../src/lib/curl.js';
 
 const entry = { time: 84.4, _resourceType: 'xhr',
@@ -135,4 +135,31 @@ test('the Capture section is not restored where there is no DevTools', () => {
   assert.equal(startSection('capture', false), 'collections');
   assert.equal(startSection('capture', true), 'capture');
   assert.equal(startSection('flows', false), 'flows');
+});
+
+test('HEAD is copied so curl does not wait for a body', () => {
+  const cmd = toCurl({ method: 'HEAD', url: 'https://a.dev/', requestBody: '', requestHeaders: [] });
+  assert.ok(cmd.startsWith("curl --head 'https://a.dev/'"));
+  assert.equal(parseCurl(cmd).method, 'HEAD');
+});
+
+test('a blocked request never shows a negative time', () => {
+  assert.equal(toRecord({ ...entry, time: -1 }, '', '').time, 0);
+});
+
+test('long non-web URLs are shortened for display only', () => {
+  const data = `data:image/png;base64,${'A'.repeat(5000)}`;
+  assert.equal(shortUrl(data).length, 201);
+  assert.ok(shortUrl(data).endsWith('…'));
+  assert.equal(shortUrl(`https://a.dev/${'x'.repeat(500)}`).length, 514);
+});
+
+test('opening the same capture again finds the saved request', () => {
+  const fields = { method: 'GET', url: 'https://a.dev/', headers: [], body: { mode: 'none', raw: '', fields: [] } };
+  const saved = { id: 'r', type: 'request', parentId: 'c', deleted: false, script: '', ...fields };
+  const ws = { items: { r: saved } };
+  assert.equal(findSame(ws, 'c', fields)?.id, 'r');
+  assert.equal(findSame(ws, 'other', fields), null);
+  assert.equal(findSame(ws, 'c', { ...fields, method: 'POST' }), null);
+  assert.equal(findSame({ items: { r: { ...saved, deleted: true } } }, 'c', fields), null);
 });

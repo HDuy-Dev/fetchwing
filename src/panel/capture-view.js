@@ -2,7 +2,7 @@
 
 import { el, icon, iconButton, toast } from './ui.js';
 import { renderJsonView, parseJson } from './json-view.js';
-import { filterRecords, isWebUrl } from '../lib/capture.js';
+import { filterRecords, isWebUrl, shortUrl } from '../lib/capture.js';
 
 // The headers people actually look for; the rest stay behind "Show all".
 const KEY_HEADERS = new Set(['content-type', 'cache-control', 'location', 'set-cookie', 'access-control-allow-origin', 'authorization', 'cookie']);
@@ -10,9 +10,9 @@ const KEY_HEADERS = new Set(['content-type', 'cache-control', 'location', 'set-c
 const urlParts = url => {
   try {
     const u = new URL(url);
-    return u.protocol.startsWith('http') ? { host: u.host, path: u.pathname + u.search, query: [...u.searchParams] } : { host: '', path: url, query: [] };
+    return u.protocol.startsWith('http') ? { host: u.host, path: u.pathname + u.search, query: [...u.searchParams] } : { host: '', path: shortUrl(url), query: [] };
   } catch {
-    return { host: '', path: url, query: [] };
+    return { host: '', path: shortUrl(url), query: [] };
   }
 };
 const statusClass = s => (s >= 400 || !s ? 'err' : s >= 300 ? 'redirect' : 'ok');
@@ -21,22 +21,19 @@ const timeText = ms => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`)
 const shortMethod = m => ({ DELETE: 'DEL', OPTIONS: 'OPT' })[m] ?? m;
 const hasPayload = r => Boolean(r.requestBody) || urlParts(r.url).query.length > 0;
 
-export function mountCaptureView(container, { store, onReload, onRowMenu, onAction }) {
-  let query = '';
-  let all = false;
-  let openId = null;
-  let tab = 'Response';
-  let allHeaders = false;
+// `memory` is the caller's object: what the user chose survives leaving the section and coming back.
+export function mountCaptureView(container, { store, onReload, onRowMenu, onAction, memory = {} }) {
+  let { query = '', all = false, openId = null, tab = 'Response', allHeaders = false } = memory;
   let visible = [];
   let drawnDetail = '';
   let frame = 0;
-  const picked = new Set();
+  const picked = (memory.picked ??= new Set());
   const rows = new Map(); // record id -> row element; records never change, so rows are reused
 
   const recText = el('span');
   const recBtn = el('button', { type: 'button', class: 'btn rec', onclick: () => store.setRecording(!store.recording()) }, el('span', { class: 'dot' }), recText);
   const clearBtn = el('button', { type: 'button', class: 'btn', onclick: () => { picked.clear(); openId = null; store.clear(); } }, 'Clear');
-  const filter = el('input', { type: 'search', class: 'cap-filter', placeholder: 'Filter by URL', 'aria-label': 'Filter by URL', oninput: () => { query = filter.value; draw(); } });
+  const filter = el('input', { type: 'search', class: 'cap-filter', value: query, placeholder: 'Filter by URL', 'aria-label': 'Filter by URL', oninput: () => { query = filter.value; draw(); } });
   const chips = [['Fetch/XHR', false], ['All', true]].map(([label, value]) =>
     el('button', { type: 'button', class: 'chip', 'aria-pressed': String(value === all), onclick: () => { all = value; chips.forEach((c, i) => c.setAttribute('aria-pressed', String(i === Number(all)))); draw(); } }, label));
 
@@ -65,7 +62,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   function rowFor(r) {
     const { host, path } = urlParts(r.url);
     const box = el('input', { type: 'checkbox', class: 'cbx', tabindex: '-1', 'aria-label': `Select ${r.method} ${path}`, onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? picked.add(r.id) : picked.delete(r.id); draw(); } });
-    const row = el('div', { class: 'cap-row', role: 'row', tabindex: '-1', title: r.url, dataset: { id: r.id } },
+    const row = el('div', { class: 'cap-row', role: 'row', tabindex: '-1', title: shortUrl(r.url), dataset: { id: r.id } },
       el('span', { role: 'gridcell' }, box),
       el('span', { role: 'gridcell', class: `m ${r.method}` }, shortMethod(r.method)),
       el('span', { role: 'gridcell', class: 'cap-path' }, r.mockId !== null ? el('span', { class: 'tag', title: 'Answered by a mock' }, 'MOCK') : null,
@@ -208,7 +205,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     detail.replaceChildren(
       el('div', { class: 'cap-head' },
         el('button', { type: 'button', class: 'btn back', onclick: back }, '← Back'),
-        el('p', { class: 'cap-url' }, el('span', { class: `m ${r.method}` }, r.method), ' ', r.url),
+        el('p', { class: 'cap-url' }, el('span', { class: `m ${r.method}` }, r.method), ' ', shortUrl(r.url)),
         iconButton('x', 'Close details', back, { class: 'ibtn close' })),
       el('p', { class: 'cap-meta' }, el('span', { class: `status ${statusClass(r.status)}` }, statusText(r.status)), ' ',
         mocked ? [el('span', { class: 'tag' }, 'MOCK'), ' '] : null, timeText(r.time)),
@@ -262,6 +259,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
 
   return {
     destroy() {
+      Object.assign(memory, { query, all, openId, tab, allHeaders });
       unsubscribe();
       cancelAnimationFrame(frame);
       container.replaceChildren();

@@ -3,6 +3,7 @@
 import { MAX_DISPLAY_BYTES } from './send.js';
 import { parseCurl } from './curl.js';
 import { isSecretHeader } from './postman.js';
+import { sameRequestContent } from './model.js';
 
 const text = v => (typeof v === 'string' ? v : '');
 const cut = (v, max = 8192) => text(v).slice(0, max);
@@ -12,7 +13,7 @@ const pairs = list => (Array.isArray(list) ? list : []).filter(p => Array.isArra
 // shortcut: the cap counts characters, not bytes; close enough for a memory guard.
 function record({ method, url, status, time, type, requestHeaders, requestBody, responseHeaders, bodyText, binary = false, tooLarge = text(bodyText).length > MAX_DISPLAY_BYTES, mockId = null }) {
   return {
-    method, url, status, time: Math.round(Number(time) || 0), type,
+    method, url, status, time: Math.max(0, Math.round(Number(time) || 0)), type,
     requestHeaders, requestBody: text(requestBody).slice(0, MAX_DISPLAY_BYTES), responseHeaders,
     bodyText: tooLarge || binary ? '' : text(bodyText), binary, tooLarge, mockId,
   };
@@ -85,7 +86,7 @@ export function toCurl({ method, url, requestHeaders, requestBody }) {
   const headers = sendable(requestHeaders).filter(([k]) => !['host', 'content-length', 'accept-encoding'].includes(k.toLowerCase()));
   const compressed = requestHeaders.some(([k]) => k.toLowerCase() === 'accept-encoding');
   return [
-    `curl -X ${quote(method)} ${quote(url)}`,
+    method === 'HEAD' ? `curl --head ${quote(url)}` : `curl -X ${quote(method)} ${quote(url)}`,
     ...headers.map(([k, v]) => `-H ${quote(`${k}: ${v}`)}`),
     ...(requestBody ? [`--data-raw ${quote(requestBody)}`] : []),
     ...(compressed ? ['--compressed'] : []),
@@ -121,3 +122,10 @@ export const capturedCollection = ws => Object.values(ws.items)
 
 // The section to reopen on: Capture needs DevTools, which the popup's editor window lacks.
 export const startSection = (stored, hasDevtools) => (stored === 'capture' && !hasDevtools ? 'collections' : stored);
+
+// A data: URL can be megabytes long; show only its start.
+export const shortUrl = url => (isWebUrl(url) || url.length <= 200 ? url : `${url.slice(0, 200)}…`);
+
+// The request already saved from this capture, so opening it twice doesn't duplicate it.
+export const findSame = (ws, parentId, fields) => Object.values(ws.items)
+  .find(i => i.type === 'request' && !i.deleted && i.parentId === parentId && sameRequestContent(i, fields)) ?? null;
