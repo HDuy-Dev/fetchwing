@@ -43,6 +43,19 @@ function installMockRuntime(win, { readyTimeoutMs = 300 } = {}) {
     return mocks ? mocks.get(runtimeKey(method, absolute(url))) ?? null : null;
   }
   const responseHeaders = mock => [...mock.headers.map(h => [h.key, h.value]), ['x-fetchwing-mock', '1']];
+  // Tells the DevTools Capture list what was answered here, since it never reaches the network.
+  function report(mock, method, url, requestHeaders, body) {
+    try {
+      const requestBody = typeof body === 'string' || (win.URLSearchParams && body instanceof win.URLSearchParams) ? String(body) : '';
+      win.postMessage({ source: 'fetchwing-main', type: 'hit', hit: {
+        method, url: absolute(url), requestHeaders, requestBody,
+        status: mock.status, responseHeaders: responseHeaders(mock), bodyText: NULL_BODY_STATUS.includes(mock.status) ? '' : mock.body,
+        delayMs: mock.delayMs || 0, time: mock.delayMs || 0, requestId: mock.requestId,
+      } }, '*');
+    } catch {
+      // Reporting must never change what the page gets back.
+    }
+  }
   const abortError = () => new win.DOMException('The user aborted a request.', 'AbortError');
 
   function wait(ms, signal) {
@@ -75,6 +88,9 @@ function installMockRuntime(win, { readyTimeoutMs = 300 } = {}) {
         headers: responseHeaders(mock),
       });
       Object.defineProperty(res, 'url', { value: absolute(url) });
+      let sent = [];
+      try { sent = [...new win.Headers(init?.headers ?? (isRequest ? input.headers : undefined))]; } catch { /* unreadable headers */ }
+      report(mock, method, url, sent, init?.body);
       return res;
     })();
   };
@@ -84,8 +100,13 @@ function installMockRuntime(win, { readyTimeoutMs = 300 } = {}) {
   if (OriginalXHR) {
     class FetchwingXHR extends OriginalXHR {
       open(method, url, async = true, ...rest) {
-        this.__fw = { method: String(method).toUpperCase(), url: String(url), async: async !== false, timers: [] };
+        this.__fw = { method: String(method).toUpperCase(), url: String(url), async: async !== false, timers: [], headers: [] };
         return super.open(method, url, async, ...rest);
+      }
+
+      setRequestHeader(name, value) {
+        super.setRequestHeader(name, value);
+        this.__fw?.headers.push([String(name), String(value)]);
       }
 
       send(body) {
@@ -93,8 +114,8 @@ function installMockRuntime(win, { readyTimeoutMs = 300 } = {}) {
         if (!info) return super.send(body);
         const known = lookupSync(info.method, info.url);
         if (known === null || (known === undefined && !info.async)) return super.send(body);
-        if (known) return this.__fwRespond(known);
-        lookup(info.method, info.url).then(mock => (mock ? this.__fwRespond(mock) : super.send(body)));
+        if (known) return this.__fwRespond(known, body);
+        lookup(info.method, info.url).then(mock => (mock ? this.__fwRespond(mock, body) : super.send(body)));
       }
 
       abort() {
@@ -116,7 +137,7 @@ function installMockRuntime(win, { readyTimeoutMs = 300 } = {}) {
         }
       }
 
-      __fwRespond(mock) {
+      __fwRespond(mock, body) {
         const info = this.__fw;
         info.mocked = true;
         const headers = responseHeaders(mock);
@@ -143,6 +164,7 @@ function installMockRuntime(win, { readyTimeoutMs = 300 } = {}) {
           this.__fwSet({ readyState: 4, responseText: text, response });
           fire('readystatechange');
           fire('load');
+          report(mock, info.method, info.url, info.headers, body);
           fire('loadend');
         }, mock.delayMs || 0);
       }

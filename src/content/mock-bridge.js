@@ -24,6 +24,11 @@
 
   // The page runtime may start after our first post; resend when it says so.
   window.addEventListener('message', event => {
-    if (event.source === window && event.data?.source === 'fetchwing-main' && event.data.type === 'ready') post();
+    if (event.source !== window || event.data?.source !== 'fetchwing-main') return;
+    if (event.data.type === 'ready') post();
+    // A request the runtime answered, for the Capture list in DevTools.
+    if (event.data.type === 'hit') {
+      try { chrome.runtime.sendMessage({ type: 'mockHit', hit: event.data.hit })?.catch(() => {}); } catch { /* extension reloaded */ }
+    }
   });
 })();

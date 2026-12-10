@@ -41,11 +41,13 @@ function fakeWindow() {
     location: { href: 'http://localhost:3000/app' },
     fetch: async (...args) => { calls.push(args); return new Response('real', { status: 200 }); },
     XMLHttpRequest: FakeXHR,
-    Response, Request, Headers, URL, Event, DOMException,
+    Response, Request, Headers, URL, URLSearchParams, Event, DOMException,
     ProgressEvent: Event,
     setTimeout, clearTimeout,
   };
-  return { win, calls };
+  const posted = [];
+  win.postMessage = data => posted.push(data);
+  return { win, calls, posted };
 }
 
 const MOCK = {
@@ -190,4 +192,41 @@ test('mock-main is in sync', () => {
   const main = readFileSync(new URL('../src/content/mock-main.js', import.meta.url), 'utf8');
   const runtime = readFileSync(new URL('../src/lib/mock-runtime.js', import.meta.url), 'utf8');
   assert.equal(main, buildMockMain(runtime), 'run `npm run sync`');
+});
+
+const hits = posted => posted.filter(p => p.type === 'hit');
+
+test('a mocked fetch reports one hit', async () => {
+  const { win, posted } = fakeWindow();
+  installMockRuntime(win).setMocks([MOCK]);
+  await win.fetch('/api/users?size=10&page=2', { headers: { 'x-q': '1' }, body: new URLSearchParams({ a: '1' }) });
+  assert.equal(hits(posted).length, 1);
+  const { source, hit } = hits(posted)[0];
+  assert.equal(source, 'fetchwing-main');
+  assert.deepEqual([hit.requestId, hit.status, hit.method, hit.url], ['r', 201, 'GET', 'http://localhost:3000/api/users?size=10&page=2']);
+  assert.deepEqual([hit.requestHeaders, hit.requestBody, hit.bodyText], [[['x-q', '1']], 'a=1', MOCK.body]);
+  assert.ok(hit.responseHeaders.some(([k]) => k === 'x-fetchwing-mock'));
+});
+
+test('a mocked XHR reports one hit, a passed-through call none', async () => {
+  const { win, posted } = fakeWindow();
+  installMockRuntime(win).setMocks([MOCK]);
+  await win.fetch('/other');
+  assert.equal(hits(posted).length, 0);
+  const xhr = new win.XMLHttpRequest();
+  xhr.open('GET', '/api/users?page=2&size=10');
+  xhr.setRequestHeader('X-Q', '1');
+  xhr.send();
+  await tick(10);
+  assert.equal(hits(posted).length, 1);
+  assert.deepEqual(hits(posted)[0].hit.requestHeaders, [['X-Q', '1']]);
+});
+
+test('reporting never affects the mocked response', async () => {
+  const { win } = fakeWindow();
+  win.postMessage = () => { throw new Error('nope'); };
+  installMockRuntime(win).setMocks([MOCK]);
+  assert.equal((await win.fetch('/api/users?page=2&size=10')).status, 201);
+  delete win.postMessage;
+  assert.equal((await win.fetch('/api/users?page=2&size=10')).status, 201);
 });
