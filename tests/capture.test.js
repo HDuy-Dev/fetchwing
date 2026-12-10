@@ -303,14 +303,14 @@ test('the order follows the Network tab: when the request left the queue, not wh
   assert.deepEqual(store.records().map(r => r.url.slice(14)), ['later', 'queued', 'slow']);
 });
 
-test('Preserve log on in the Network tab shows as on here, without changing our own setting', () => {
+test('Preserve log on in the Network tab turns it on here too', () => {
   let entries = [{ ...harEntry('https://a.dev/1', Date.now()), pageref: 'page_1' }, { ...harEntry('https://a.dev/2', Date.now()), pageref: 'page_2' }];
   let navigated;
   const network = { getHAR: cb => cb({ entries }), onNavigated: { addListener: fn => { navigated = fn; } } };
   const store = createCaptureStore();
   followNavigation(network, store);
   navigated();
-  assert.deepEqual([store.networkPreserves(), store.preserve()], [true, false]);
+  assert.deepEqual([store.networkPreserves(), store.preserve()], [true, true]);
   entries = [entries[1], { ...harEntry('https://a.dev/3', Date.now()), pageref: 'page_2' }];
   syncUnfinished(network, store);
   assert.equal(store.networkPreserves(), false);
@@ -325,4 +325,27 @@ test('the oldest request in the Network log decides, wherever it sits in the lis
   store.add({ url: 'https://a.dev/old', started: at });
   navigated();
   assert.equal(store.records().length, 1);
+});
+
+test('Preserve log can be switched off here while the Network tab keeps preserving', () => {
+  const at = Date.parse('2026-12-10T10:00:00.000Z');
+  const page = (name, ms, ref) => ({ ...harEntry(`https://a.dev/${name}`, at + ms), pageref: ref });
+  let navigated;
+  let entries = [page('new', 5000, 'page_2'), page('old', 0, 'page_1'), page('late', 100, 'page_1')];
+  const network = { getHAR: cb => cb({ entries }), onNavigated: { addListener: fn => { navigated = fn; } } };
+  const store = createCaptureStore();
+  followNavigation(network, store);
+  store.add({ url: 'https://a.dev/old', started: at });
+  navigated();
+  assert.equal(store.records().length, 1); // preserved, as Network does
+  store.setPreserve(false);
+  assert.equal(store.preserve(), false);
+  entries = [page('third', 9000, 'page_3'), ...entries];
+  navigated();
+  syncUnfinished(network, store);
+  assert.deepEqual(store.records().map(r => r.url), ['https://a.dev/third']);
+  assert.equal(store.preserve(), false); // stays off though Network still preserves
+  store.setNetworkPreserves(false);
+  store.setNetworkPreserves(true);
+  assert.equal(store.preserve(), true); // switched on again in Network: follow again
 });
