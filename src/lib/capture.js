@@ -172,3 +172,13 @@ export function fileKind({ status, type, responseHeaders }) {
   const mime = (responseHeaders.find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '').toLowerCase();
   return MIME_KINDS.find(([re]) => re.test(mime))?.[1] ?? TYPE_KINDS[type] ?? 'other';
 }
+
+// The Network tab starts its log over on a real load, not on pushState or #hash. Its oldest entry
+// says since when, on the same clock as ours. Asking the page itself fails: right after a
+// navigation it often has no execution context yet.
+export function followNavigation(network, store) {
+  network.onNavigated.addListener(() => network.getHAR(log => {
+    const oldest = log?.entries?.[0];
+    if (oldest) store.newPage(Date.parse(oldest.startedDateTime));
+  }));
+}

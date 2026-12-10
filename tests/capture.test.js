@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl, displayName, fileKind, countText } from '../src/lib/capture.js';
+import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl, displayName, fileKind, countText, followNavigation } from '../src/lib/capture.js';
 import { parseCurl } from '../src/lib/curl.js';
 
 const entry = { time: 84.4, _resourceType: 'xhr',
@@ -225,4 +225,19 @@ test('the log keeps far more than a busy page makes', () => {
   const store = createCaptureStore();
   for (let i = 0; i < 2000; i++) store.add({ url: 'https://a.dev/' });
   assert.equal(store.records().length, 2000);
+});
+
+test('a navigation drops what the Network log dropped, without asking the page', () => {
+  let navigated;
+  let entries = [];
+  const store = createCaptureStore();
+  followNavigation({ onNavigated: { addListener: fn => { navigated = fn; } }, getHAR: cb => cb({ entries }) }, store);
+  const rec = started => ({ url: `https://a.dev/${started}`, started: Date.parse(started) });
+  store.add(rec('2026-12-10T10:00:00.000Z'));
+  store.add(rec('2026-12-10T10:00:05.000Z'));
+  navigated('https://a.dev/'); // log not filled yet: nothing to go by
+  assert.equal(store.records().length, 2);
+  entries = [{ startedDateTime: '2026-12-10T10:00:05.000Z' }];
+  navigated('https://a.dev/');
+  assert.deepEqual(store.records().map(r => r.url), ['https://a.dev/2026-12-10T10:00:05.000Z']);
 });
