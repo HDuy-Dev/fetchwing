@@ -52,9 +52,6 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
   let list = [];
   let on = true;
   let keep = Boolean(preserve);
-  let inherited = false; // the Network tab is preserving its log
-  let declined = false; // ...but it was switched off here
-  const kept = () => keep || (inherited && !declined);
   let since = 0; // requests that started before this belong to a page that is gone
   let nextId = 0;
   const listeners = new Set();
@@ -97,24 +94,13 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
     records: () => list,
     // The inspected page loaded anew at `startedAt`; as in the Network tab, the log starts over.
     newPage(startedAt) {
-      if (kept()) return;
+      if (keep) return;
       since = Math.max(since, startedAt);
       list = list.filter(r => !(r.started < since));
       changed();
     },
-    preserve: kept,
-    networkPreserves: () => inherited,
-    setNetworkPreserves(value) {
-      if (value === inherited) return;
-      inherited = value;
-      if (!value) declined = false;
-      changed();
-    },
-    setPreserve(value) {
-      keep = Boolean(value);
-      declined = !keep && inherited;
-      changed();
-    },
+    preserve: () => keep,
+    setPreserve(value) { keep = Boolean(value); changed(); },
     recording: () => on,
     setRecording(value) {
       if (value && !on) since = Math.max(since, Date.now()); // what went by while off stays out
@@ -221,10 +207,6 @@ export function fileKind({ status, type, responseHeaders, pending }) {
   return MIME_KINDS.find(([re]) => re.test(mime))?.[1] ?? TYPE_KINDS[type] ?? 'other';
 }
 
-// Extensions can't read the Network tab's Preserve log box, but its log shows it: requests from
-// more than one page are only there when it is on. So it is known after the first navigation.
-const readPreserve = (log, store) => store.setNetworkPreserves(new Set((log?.entries ?? []).map(e => e.pageref).filter(Boolean)).size > 1);
-
 // When the page now shown began: the oldest request of the page that made the newest one. With
 // Preserve log on the HAR holds earlier pages too, in no useful order.
 function pageStart(entries) {
@@ -238,7 +220,6 @@ function pageStart(entries) {
 // navigation it often has no execution context yet.
 export function followNavigation(network, store) {
   network.onNavigated.addListener(() => network.getHAR(log => {
-    readPreserve(log, store);
     const start = pageStart(log?.entries ?? []);
     if (Number.isFinite(start)) store.newPage(start);
   }));
@@ -247,7 +228,6 @@ export function followNavigation(network, store) {
 // The extension API only reports a request once it ends; the Network log also has the ones that haven't.
 export function syncUnfinished(network, store) {
   network.getHAR(log => {
-    readPreserve(log, store);
     store.sync((log?.entries ?? []).map(entry => ({ ...toRecord(entry, '', ''), pending: true })));
   });
 }

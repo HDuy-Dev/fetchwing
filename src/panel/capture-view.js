@@ -294,9 +294,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       recBtn.replaceChildren(icon(store.recording() ? 'record' : 'recordOff'));
       recBtn.title = store.recording() ? 'Stop recording requests' : 'Record requests';
     }
-    const fromNetwork = store.networkPreserves();
     preserve.checked = store.preserve();
-    preserveLabel.title = fromNetwork && preserve.checked ? 'Preserve log is on in the Network tab' : '';
     const shown = shownPicked();
     const hidden = picked.size - shown.length;
     selBar.hidden = !picked.size;
