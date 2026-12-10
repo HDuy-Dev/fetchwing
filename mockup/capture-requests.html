@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fetchwing – Capture requests (mockup)</title>
+<!-- Real panel tokens and components; only the capture view is new. -->
+<link rel="stylesheet" href="../src/panel/panel.css">
+<style>
+  body { display: flex; flex-direction: column; }
+  .demo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 2px dashed var(--control); font-size: 12px; color: var(--muted); }
+  .demo .btn { height: 26px; }
+  .demo .btn[aria-pressed="true"] { border-color: var(--accent-line); color: var(--accent); }
+  .app { flex: 1; min-height: 0; height: auto; }
+  [data-mode="light"] { --get: #146c35; } /* 4.5:1 on a selected row */
+
+  .cap { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; container: cap / inline-size; }
+  .cap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--divider); }
+  .rec .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .rec[aria-pressed="true"] .dot { background: var(--err); }
+  .cap-filter { flex: 1; min-width: 140px; max-width: 320px; height: 30px; padding: 0 10px; border: 1px solid var(--control); border-radius: var(--r-lg); background: var(--bg); font: 12.5px var(--mono); }
+  .chips { display: flex; gap: 2px; }
+  .chip { height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: transparent; color: var(--muted); font-size: 12px; }
+  .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .cap-count { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+  .sel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; background: var(--accent-soft); border-bottom: 1px solid var(--divider); font-size: 12px; }
+  .sel-bar .btn { height: 26px; }
+
+  .cap-body { flex: 1; display: flex; min-height: 0; }
+  .list { flex: 1; min-width: 0; overflow: auto; container: list / inline-size; }
+  .row { display: grid; grid-template-columns: 24px 36px minmax(0,1fr) 32px 56px; align-items: center; gap: 8px; padding: 0 12px 0 8px; min-height: 32px; cursor: pointer; }
+  .row:hover { background: var(--hover); }
+  .row[aria-selected="true"], .row[aria-current="true"] { background: var(--select); }
+  .row .cbx { opacity: 0; }
+  @media (hover: none) { .row .cbx { opacity: 1; } }
+  .row:hover .cbx, .row:focus-visible .cbx, .list.picking .cbx { opacity: 1; }
+  .row:focus-visible { outline-offset: -2px; }
+  .path { display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; font: 12.5px var(--mono); }
+  .path .p { overflow: hidden; text-overflow: ellipsis; }
+  .path .host { color: var(--faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 4; }
+  .back { display: none; }
+  .btn svg.i, .btn-primary svg.i { width: 14px; height: 14px; }
+  .detail-actions button { width: 96px; height: 30px; padding: 0; justify-content: center; }
+  .tag { flex-shrink: 0; padding: 0 5px; border-radius: var(--r-sm); background: var(--mock-soft); color: var(--mock); font: 700 10px/16px var(--mono); }
+  .why { align-self: center; font-size: 12px; color: var(--muted); }
+  dialog.dialog { margin: 10vh auto auto; color: var(--text); }
+  dialog.dialog:not([open]) { display: none; }
+  dialog.dialog::backdrop { background: rgba(0,0,0,.4); }
+  .code { font: 600 12px var(--mono); color: var(--muted); }
+  .code.err { color: var(--err); }
+  .meta { margin: 6px 0 0; padding: 0 12px; font-size: 12px; color: var(--muted); }
+  .detail-pane { position: relative; }
+  .copy { position: absolute; top: 6px; right: 8px; }
+  .more { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 12px; cursor: pointer; }
+  .num { text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .detail { width: 52%; max-width: 720px; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--divider); }
+  .detail-head { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 0 12px; }
+  .detail-url { flex: 1; min-width: 0; margin: 4px 0; font: 12px/1.5 var(--mono); word-break: break-all; }
+  .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 12px; }
+  .detail .subtabs { padding: 0 12px; }
+  .detail-pane { flex: 1; overflow: auto; padding: 8px 12px; }
+  .detail-pane h4 { margin: 12px 0 2px; font-size: 12px; color: var(--faint); font-weight: 500; }
+  .detail-pane h4:first-child { margin-top: 0; }
+  .detail-pane pre { margin: 0; font: 12px/1.6 var(--mono); white-space: pre-wrap; word-break: break-all; }
+  .hdr { display: grid; grid-template-columns: minmax(100px, 32%) 1fr; column-gap: 12px; margin: 0; font: 12px/1.8 var(--mono); }
+  .hdr dt { color: var(--muted); word-break: break-word; }
+  .hdr dd { margin: 0; word-break: break-all; }
+  .tree details { margin: 0; border: 0; }
+  .tree summary { padding: 0; font: 12px/1.6 var(--mono); font-weight: 400; }
+  .tree .kids { padding-left: 16px; font: 12px/1.6 var(--mono); }
+  .tree .k { color: var(--j-key); } .tree .s { color: var(--j-str); } .tree .n { color: var(--j-num); } .tree .l { color: var(--j-lit); }
+
+  .dialog label.line { display: flex; align-items: center; gap: 6px; }
+  .dialog select { height: 30px; border: 1px solid var(--control); border-radius: var(--r-md); background: var(--bg); padding: 0 8px; }
+  .dialog .note { margin: 0; font-size: 12px; color: var(--muted); }
+
+  /* Narrow: the details take the list's place instead of squeezing under it. */
+  @container cap (max-width: 720px) {
+    .cap-body.has-detail .list { display: none; }
+    .detail { width: auto; max-width: none; flex: 1; border-left: 0; }
+    .detail-head .close { display: none; }
+    .detail-head .back { display: inline-flex; }
+    .cap-filter { min-width: 90px; }
+  }
+</style>
+</head>
+<body>
+<div class="demo">
+  <b>Mockup</b>
+  <button class="btn" data-demo="list" aria-pressed="true">Captured list</button>
+  <button class="btn" data-demo="empty">Empty (recording)</button>
+  <button class="btn" data-demo="paused">Paused</button>
+  <button class="btn" id="theme">Light / dark</button>
+  <button class="btn" id="narrow" aria-pressed="false">Narrow panel</button>
+</div>
+
+<div class="app" id="app">
+  <header class="top">
+    <div class="logo"><span class="mark"></span><span class="word">Fetchwing</span></div>
+    <div class="search">Search requests</div>
+    <button class="env-pill" type="button">Env: <span class="name">Staging</span></button>
+  </header>
+  <div class="body">
+    <nav class="rail" aria-label="Sections" id="rail"></nav>
+    <main class="main">
+      <div class="cap">
+        <div class="cap-bar">
+          <button class="btn rec" id="rec" type="button" aria-pressed="true"><span class="dot"></span><span id="recText">Recording</span></button>
+          <button class="btn" id="clear" type="button">Clear</button>
+          <input class="cap-filter" id="filter" type="search" placeholder="Filter by URL" aria-label="Filter by URL">
+          <div class="chips" role="group" aria-label="Request type" id="chips">
+            <button class="chip" type="button" aria-pressed="true">Fetch/XHR</button>
+            <button class="chip" type="button" aria-pressed="false">All</button>
+          </div>
+        </div>
+        <div class="sel-bar" id="selBar" hidden>
+          <input class="cbx" type="checkbox" id="all" aria-label="Select all">
+          <b id="selCount" role="status"></b>
+          <button class="btn" type="button" data-save="save">Save to collection</button>
+          <button class="btn" type="button" data-save="mock">Mock</button>
+          <button class="btn" type="button" id="unselect">Cancel</button>
+        </div>
+        <div class="cap-body">
+          <div class="list" id="list" role="grid" aria-label="Captured requests" aria-multiselectable="true"></div>
+          <aside class="detail" id="detail" aria-label="Request details" hidden></aside>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<dialog class="dialog" id="dialog" style="width:min(420px,92vw)"></dialog>
+<div class="menu" id="menu" role="menu" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ICONS = {
+  open: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  save: '<rect x="2" y="4" width="20" height="4" rx="1"/><path d="M3 8h18v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M10 12h4"/>',
+  mock: '<path d="M17 3l4 4-4 4"/><path d="M3 11V9a2 2 0 0 1 2-2h16"/><path d="M7 21l-4-4 4-4"/><path d="M21 13v2a2 2 0 0 1-2 2H3"/>',
+};
+ICONS.copy = '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>';
+ICONS.newTab = '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>';
+const icon = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const REQS = [
+  { m: 'GET', host: 'api.shop.dev', path: '/v1/me', status: 200, type: 'fetch', size: '612 B', time: '84 ms', res: { id: 41, name: 'Ada', plan: 'pro' } },
+  { m: 'GET', host: 'api.shop.dev', path: '/v1/products?page=1&limit=20', status: 200, type: 'fetch', size: '14.2 KB', time: '231 ms', res: { items: [{ id: 'p_1', price: 129000 }, { id: 'p_2', price: 89000 }], total: 128 } },
+  { m: 'GET', host: 'auth.shop.dev', path: '/v1/me', status: 302, type: 'fetch', size: '0 B', time: '40 ms', location: 'https://auth.shop.dev/login', res: '(empty body)' },
+  { m: 'POST', host: 'api.shop.dev', path: '/v1/cart/items', status: 201, type: 'xhr', size: '318 B', time: '142 ms', body: { productId: 'p_1', qty: 2 }, res: { cartId: 'c_9', count: 2 } },
+  { m: 'GET', host: 'api.shop.dev', path: '/v1/recommendations?user=41', status: 500, type: 'fetch', size: '96 B', time: '1.20 s', res: { error: 'upstream timeout' } },
+  { m: 'DELETE', host: 'api.shop.dev', path: '/v1/cart/items/p_2', status: 404, type: 'xhr', size: '54 B', time: '61 ms', res: { error: 'not found' } },
+  { m: 'GET', host: 'api.shop.dev', path: '/v1/banner', status: 200, type: 'fetch', size: '204 B', time: '3 ms', mocked: true, res: { title: 'Sale' } },
+  { m: 'GET', host: 'cdn.shop.dev', path: '/assets/hero.webp', status: 200, type: 'image', size: '182 KB', time: '120 ms', binary: true, res: '(binary, preview not available)' },
+];
+const PATHS = {
+  Collections: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  Environments: 'm12 3 9 5-9 5-9-5zM3 13l9 5 9-5',
+  Capture: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8',
+  Mocks: 'M17 3l4 4-4 4M3 11V9a2 2 0 0 1 2-2h16M7 21l-4-4 4-4M21 13v2a2 2 0 0 1-2 2H3',
+  Flows: 'M4 4h6v6H4zM14 14h6v6h-6zM10 7h7v7',
+  Compare: 'M4 4h6v16H4zM14 4h6v16h-6z',
+};
+$('rail').innerHTML = Object.entries(PATHS).map(([name, d]) =>
+  `<button type="button" aria-label="${name}" title="${name}"${name === 'Capture' ? ' aria-current="page"' : ''}><svg class="i" viewBox="0 0 24 24"><path d="${d}"/></svg></button>`).join('');
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const state = { demo: 'list', type: 'api', q: '', open: 1, picked: new Set(), tab: 'Response', allHeaders: false, recording: true };
+const statusClass = s => s >= 400 ? 'err' : s >= 300 ? 'redirect' : 'ok';
+const hasPayload = r => Boolean(r.body) || r.path.includes('?');
+const visible = () => state.demo === 'empty' ? [] : REQS.map((r, i) => ({ ...r, i }))
+  .filter(r => (state.type === 'all' || r.type !== 'image') && (r.host + r.path).toLowerCase().includes(state.q));
+// What an action applies to: the open request, or the ticked rows still on screen.
+const targets = (from, kind) => (typeof from === 'number' ? [from] : from === 'detail' ? [state.open] : visible().map(r => r.i).filter(i => state.picked.has(i)))
+  .filter(i => kind !== 'mock' || !REQS[i].binary);
+
+// Rebuilding the list or the details must not drop keyboard focus.
+function focusKey() {
+  const a = document.activeElement;
+  if (!a) return null;
+  if (a.dataset.i) return `.row[data-i="${a.dataset.i}"]`;
+  if (a.dataset.pick) return `.row[data-i="${a.dataset.pick}"]`;
+  if (a.dataset.tab) return `[data-tab="${a.dataset.tab}"]`;
+  if ('more' in a.dataset) return '[data-more]';
+  return a.id ? `#${a.id}` : null;
+}
+
+function render() {
+  const keep = focusKey();
+  draw();
+  if (keep) document.querySelector(keep)?.focus();
+}
+
+function draw() {
+  const rows = visible();
+  $('rec').setAttribute('aria-pressed', state.recording);
+  $('recText').textContent = state.recording ? 'Recording' : 'Paused';
+  const shown = rows.filter(r => state.picked.has(r.i)).length;
+  const hidden = state.picked.size - shown;
+  $('selBar').hidden = !state.picked.size;
+  $('selCount').textContent = `${shown} selected` + (hidden ? ` · ${hidden} hidden, not included` : '');
+  document.querySelector('.sel-bar [data-save="save"]').disabled = !shown;
+  document.querySelector('.sel-bar [data-save="mock"]').disabled = !targets('bar', 'mock').length;
+  $('all').checked = rows.length > 0 && shown === rows.length;
+  $('list').classList.toggle('picking', state.picked.size > 0);
+  renderDetail();
+
+  if (!rows.length) {
+    const [title, text] = state.demo !== 'empty' ? ['No matching requests', 'Change the filter or choose All.']
+      : !state.recording ? ['Recording is paused', 'Resume to list the requests this page makes.']
+      : ['Waiting for requests', 'Use the page, or reload it to catch the requests made on load. Nothing is stored until you save it.'];
+    $('list').innerHTML = `<div class="pane-hint" style="height:100%;justify-content:center"><b>${title}</b><span>${text}</span>${state.demo === 'empty' && state.recording ? '<button class="btn-primary" type="button">Reload page</button>' : ''}</div>`;
+    return;
+  }
+  const manyHosts = new Set(rows.map(r => r.host)).size > 1;
+  const current = rows.some(r => r.i === state.open) ? state.open : rows[0].i;
+  $('list').innerHTML = rows.map(r => `<div class="row" role="row" tabindex="${r.i === current ? 0 : -1}" data-i="${r.i}" aria-selected="${state.picked.has(r.i)}" ${state.open === r.i ? 'aria-current="true"' : ''} title="https://${r.host}${esc(r.path)}">
+      <span role="gridcell"><input class="cbx" type="checkbox" tabindex="-1" data-pick="${r.i}" aria-label="Select ${r.m} ${esc(r.path)}"${state.picked.has(r.i) ? ' checked' : ''}></span>
+      <span role="gridcell" class="m ${r.m}">${r.m === 'DELETE' ? 'DEL' : r.m}</span>
+      <span role="gridcell" class="path">${r.mocked ? '<span class="tag" title="Answered by a mock">MOCK</span>' : ''}<span class="p">${esc(r.path)}</span>${manyHosts ? `<span class="host">${r.host}</span>` : ''}</span>
+      <span role="gridcell" class="code ${r.status >= 400 ? 'err' : ''}">${r.status}</span>
+      <span role="gridcell" class="num">${r.time}</span></div>`).join('');
+}
+
+function renderDetail() {
+  const r = REQS[state.open];
+  $('detail').hidden = !r;
+  document.querySelector('.cap-body').classList.toggle('has-detail', Boolean(r));
+  if (!r) return;
+  if (state.tab === 'Payload' && !hasPayload(r)) state.tab = 'Response';
+  const tabs = Object.keys(TABS).filter(t => t !== 'Payload' || hasPayload(r));
+  $('detail').innerHTML = `
+    <div class="detail-head"><button class="btn back" type="button" id="back">← Back</button>
+      <p class="detail-url"><span class="m ${r.m}">${r.m}</span> https://${r.host}${esc(r.path)}</p>
+      <button class="ibtn close" type="button" id="closeDetail" aria-label="Close details" title="Close">✕</button></div>
+    <p class="meta"><span class="status ${statusClass(r.status)}">${r.status}</span> ${r.mocked ? '<span class="tag">MOCK</span> ' : ''}${r.time}</p>
+    <div class="detail-actions">
+      <button class="btn-primary" type="button" data-open>${icon('open')}Open</button>
+      <button class="btn" type="button" id="saveOne" data-save="save" data-from="detail">${icon('save')}Save</button>
+      <button class="btn" type="button" id="mockOne" ${r.mocked ? 'data-edit' : 'data-save="mock" data-from="detail"'}${r.binary ? ' disabled' : ''}>${icon('mock')}${r.mocked ? 'Edit mock' : 'Mock'}</button>
+      ${r.binary ? '<span class="why">Binary responses can\'t be mocked</span>' : ''}
+    </div>
+    <div class="subtabs" role="tablist">${tabs.map(t => `<button class="subtab" role="tab" type="button" data-tab="${t}" aria-controls="tabPane" aria-selected="${t === state.tab}" tabindex="${t === state.tab ? 0 : -1}">${t}</button>`).join('')}</div>
+    <div class="detail-pane" id="tabPane" role="tabpanel">${TABS[state.tab](r)}</div>`;
+}
+
+const list = (title, pairs) => `<h4>${title}</h4><dl class="hdr">${pairs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
+const tree = (v, key) => {
+  const label = key === undefined ? '' : `<span class="k">${esc(key)}</span>: `;
+  if (v && typeof v === 'object') {
+    return `<details open><summary>${label}${Array.isArray(v) ? `Array(${v.length})` : 'Object'}</summary><div class="kids">${Object.entries(v).map(([k, x]) => tree(x, k)).join('')}</div></details>`;
+  }
+  const cls = typeof v === 'string' ? 's' : typeof v === 'number' ? 'n' : 'l';
+  return `<div>${label}<span class="${cls}">${esc(JSON.stringify(v))}</span></div>`;
+};
+// The headers people actually look for; the rest stay behind "Show all".
+const KEY_HEADERS = ['content-type', 'cache-control', 'location', 'set-cookie', 'access-control-allow-origin', 'authorization', 'cookie'];
+const TABS = {
+  Response: r => typeof r.res === 'string' ? `<p class="side-empty">${esc(r.res)}</p>`
+    : `<button class="ibtn copy" type="button" data-copy aria-label="Copy response" title="Copy response">⧉</button><div class="tree">${tree(r.res)}</div>`,
+  Headers: r => {
+    const groups = [
+      ['Response', [['access-control-allow-origin', 'https://shop.dev'], ['cache-control', 'no-store'], ['content-encoding', 'gzip'],
+        ['content-type', r.type === 'image' ? 'image/webp' : 'application/json; charset=utf-8'], ['date', 'Thu, 10 Dec 2026 03:12:44 GMT'], ['x-request-id', 'req_8f21c4'],
+        ...(r.location ? [['location', r.location]] : []), ...(r.m === 'POST' ? [['set-cookie', 'cart=demo-cart; Path=/']] : [])]],
+      ['Request', [['accept', 'application/json, text/plain, */*'], ['authorization', 'Bearer demo-token-not-real'],
+        ['cookie', 'session=demo-session; theme=dark'], ['origin', 'https://shop.dev'], ['user-agent', 'Mozilla/5.0 (Macintosh) Chrome/142.0'], ...(r.body ? [['content-type', 'application/json']] : [])]],
+    ];
+    const total = groups.reduce((n, [, h]) => n + h.length, 0);
+    return groups.map(([title, h]) => list(title, state.allHeaders ? h : h.filter(([k]) => KEY_HEADERS.includes(k)))).join('') +
+      `<button class="more" type="button" data-more>${state.allHeaders ? 'Show fewer' : `Show all ${total} headers`}</button>`;
+  },
+  Payload: r => {
+    const query = [...new URLSearchParams(r.path.split('?')[1] ?? '')];
+    return (query.length ? list('Query', query) : '') + (r.body ? `<h4>Body</h4><div class="tree">${tree(r.body)}</div>` : '');
+  },
+};
+
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { $('toast').hidden = true; }, 2500);
+}
+
+let pending = [];
+function openDialog(kind, from) {
+  pending = targets(from, kind);
+  const n = pending.length;
+  const mock = kind === 'mock';
+  const skipped = mock && from !== 'detail' ? targets(from, 'save').length - n : 0;
+  $('dialog').setAttribute('aria-label', mock ? 'Mock' : 'Save');
+  $('dialog').innerHTML = `
+    <h2>${mock ? 'Mock' : 'Save'} ${n} request${n > 1 ? 's' : ''}</h2>
+    <label class="rows">Collection<select autofocus><option>Shop API</option><option>Playground</option><option>New collection</option></select></label>
+    ${mock ? '' : '<label class="line"><input class="cbx" type="checkbox"> Keep Cookie and Authorization headers</label>'}
+    <p class="note">${mock ? 'Status, response headers and body become the mock, and it is turned on. content-encoding, content-length and set-cookie are left out. A mock with the same method and URL is replaced.' : 'Saved requests sync to Drive if you are signed in, so those headers are left out by default.'}${skipped ? ` ${skipped} binary response skipped.` : ''}</p>
+    <div class="actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn-primary" type="button" data-confirm="${kind}">${mock ? 'Create mock' : 'Save'}</button></div>`;
+  $('dialog').showModal();
+}
+
+document.querySelectorAll('.sel-bar [data-save]').forEach(b => b.insertAdjacentHTML('afterbegin', icon(b.dataset.save)));
+// Right-click (or the keyboard's menu key) on a row: the same actions as the details, plus Copy cURL.
+function closeMenu() {
+  if ($('menu').hidden) return;
+  $('menu').hidden = true;
+  document.querySelector(`.row[data-i="${$('menu').dataset.row}"]`)?.focus();
+}
+function copyCurl(r) {
+  const q = v => `'${String(v).replace(/'/g, `'\\''`)}'`;
+  const body = r.body ? ` -H 'content-type: application/json' --data-raw ${q(JSON.stringify(r.body))}` : '';
+  navigator.clipboard?.writeText(`curl -X ${r.m} ${q(`https://${r.host}${r.path}`)}${body}`).catch(() => {});
+  toast('cURL copied');
+}
+document.addEventListener('contextmenu', e => {
+  const row = e.target.closest('.row');
+  if (!row) return closeMenu();
+  e.preventDefault();
+  const i = +row.dataset.i;
+  const r = REQS[i];
+  const menu = $('menu');
+  const item = (name, label, run, disabled) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.disabled = disabled;
+    b.innerHTML = icon(name) + label;
+    b.onclick = ev => { ev.stopPropagation(); closeMenu(); run(); };
+    return b;
+  };
+  menu.dataset.row = i;
+  menu.replaceChildren(
+    item('open', 'Open', () => toast('Opens in a request tab (not saved yet)')),
+    item('newTab', 'Open in new tab', () => toast(`Opens https://${r.host}${r.path} in a browser tab`), r.m !== 'GET'), // a browser tab can only GET
+    item('save', 'Save', () => openDialog('save', i)),
+    item('mock', r.mocked ? 'Edit mock' : 'Mock', () => r.mocked ? toast('Opens the mock that answered this request') : openDialog('mock', i), r.binary),
+    item('copy', 'Copy cURL', () => copyCurl(r)),
+  );
+  menu.hidden = false;
+  const box = row.getBoundingClientRect();
+  const x = e.clientX || box.left + 40;
+  const y = e.clientY || box.bottom;
+  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 4)}px`;
+  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 4)}px`;
+  menu.querySelector('button').focus();
+});
+document.addEventListener('mousedown', e => { if (!$('menu').contains(e.target)) $('menu').hidden = true; });
+$('menu').addEventListener('keydown', e => {
+  if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); return closeMenu(); }
+  const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+  if (!step) return;
+  e.preventDefault();
+  const items = [...$('menu').querySelectorAll('button:not(:disabled)')];
+  items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+});
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button, input, .row') ?? e.target; // an icon click resolves to its button
+  if (t.dataset.demo) {
+    Object.assign(state, { demo: t.dataset.demo === 'empty' ? 'empty' : 'list', recording: t.dataset.demo !== 'paused', open: null });
+    state.picked.clear();
+    document.querySelectorAll('[data-demo]').forEach(b => b.setAttribute('aria-pressed', b === t));
+  } else if (t.id === 'theme') document.documentElement.dataset.mode = document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark';
+  else if (t.id === 'narrow') {
+    const on = t.getAttribute('aria-pressed') !== 'true';
+    t.setAttribute('aria-pressed', on);
+    $('app').style.maxWidth = on ? '620px' : '';
+  } else if (t.id === 'rec') state.recording = !state.recording;
+  else if (t.id === 'clear') { state.demo = 'empty'; state.open = null; state.picked.clear(); }
+  else if (t.classList.contains('chip')) {
+    state.type = t.textContent === 'All' ? 'all' : 'api';
+    document.querySelectorAll('.chip').forEach(b => b.setAttribute('aria-pressed', b === t));
+  } else if (t.dataset.pick) { const i = +t.dataset.pick; t.checked ? state.picked.add(i) : state.picked.delete(i); }
+  else if (t.id === 'all') visible().forEach(r => t.checked ? state.picked.add(r.i) : state.picked.delete(r.i));
+  else if (t.id === 'unselect') state.picked.clear();
+  else if (t.id === 'closeDetail' || t.id === 'back') {
+    const row = `.row[data-i="${state.open}"]`;
+    state.open = null;
+    render();
+    document.querySelector(row)?.focus();
+    return;
+  }
+  else if (t.dataset.tab) state.tab = t.dataset.tab;
+  else if ('more' in t.dataset) state.allHeaders = !state.allHeaders;
+  else if ('copy' in t.dataset) return toast('Response copied');
+  else if (t.dataset.save) return openDialog(t.dataset.save, t.dataset.from);
+  else if ('close' in t.dataset) return $('dialog').close();
+  else if (t.dataset.confirm) { $('dialog').close(); pending.forEach(i => state.picked.delete(i)); toast(t.dataset.confirm === 'mock' ? 'Mock created and turned on' : 'Saved to Shop API'); }
+  else if ('edit' in t.dataset) return toast('Opens the mock that answered this request');
+  else if ('open' in t.dataset) return toast('Opens in a request tab (not saved yet)');
+  else if (t.classList.contains('row')) state.open = +t.dataset.i;
+  else return;
+  render();
+});
+$('filter').addEventListener('input', e => { state.q = e.target.value.toLowerCase(); render(); });
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if (t.classList?.contains('row')) {
+    const rows = [...document.querySelectorAll('.row')];
+    const at = rows.indexOf(t);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
+    if (to !== undefined) {
+      e.preventDefault();
+      if (!rows[to]) return;
+      t.tabIndex = -1;
+      rows[to].tabIndex = 0;
+      rows[to].focus();
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      t.querySelector('.cbx').click();
+    } else if (e.key === 'Enter') {
+      state.open = +t.dataset.i;
+      render();
+      if (!document.querySelector('.row')?.offsetParent) $('back').focus(); // narrow: the list is gone
+    }
+  } else if (t.dataset?.tab && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    e.preventDefault();
+    const tabs = [...document.querySelectorAll('[data-tab]')];
+    const next = tabs[(tabs.indexOf(t) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    state.tab = next.dataset.tab;
+    next.focus();
+    render();
+  }
+});
+render();
+</script>
+</body>
+</html>
