@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl } from '../src/lib/capture.js';
+import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName } from '../src/lib/capture.js';
+import { parseCurl } from '../src/lib/curl.js';
 
 const entry = { time: 84.4, _resourceType: 'xhr',
   request: { method: 'POST', url: 'https://a.dev/x?q=1', headers: [{ name: 'Accept', value: '*/*' }], postData: { text: '{"a":1}' } },
@@ -59,4 +60,31 @@ test('filter and url kinds', () => {
   assert.equal(filterRecords(rs, { query: 'me', all: false }).length, 1);
   assert.equal(filterRecords(rs, { query: '', all: true }).length, 2);
   assert.deepEqual(['http://a', 'data:x', 'blob:x', 'chrome-extension://x', ''].map(isWebUrl), [true, false, false, false, false]);
+});
+
+const rec = { method: 'POST', url: "https://a.dev/o'k?a=$1", status: 200, bodyText: '{"x":1}',
+  requestHeaders: [[':method', 'POST'], ['host', 'a.dev'], ['content-type', 'application/json'], ['authorization', 'Bearer t'], ['cookie', 's=1'], ['x-csrf-token', 'c']],
+  requestBody: '{"a":"it\'s \\\\ $HOME\n"}',
+  responseHeaders: [['content-type', 'application/json'], ['content-encoding', 'gzip'], ['set-cookie', 's=2']] };
+
+test('cURL round-trips through the parser, secrets included', () => {
+  const p = parseCurl(toCurl(rec));
+  assert.deepEqual([p.method, p.url, p.cookie, p.body.raw], ['POST', rec.url, 's=1', rec.requestBody]);
+  assert.ok(p.headers.some(h => h.key === 'authorization'));
+  assert.ok(!p.headers.some(h => h.key.startsWith(':')));
+});
+
+test('saved requests leave secrets out unless asked', () => {
+  assert.deepEqual(requestFields(rec, false).headers.map(h => h.key), ['content-type']);
+  assert.deepEqual(requestFields(rec, true).headers.map(h => h.key).sort(), ['Cookie', 'authorization', 'content-type', 'x-csrf-token']);
+  assert.equal(requestFields(rec, false).body.mode, 'json');
+});
+
+test('mock fields drop transport headers', () => {
+  assert.deepEqual(mockFields(rec, false), { status: 200, headers: [{ key: 'content-type', value: 'application/json' }], body: '{"x":1}', delayMs: 0 });
+});
+
+test('request name', () => {
+  assert.equal(requestName('https://a.dev/v1/me?x=1'), '/v1/me');
+  assert.equal(requestName('nope'), 'nope');
 });

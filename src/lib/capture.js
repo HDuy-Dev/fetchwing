@@ -1,6 +1,8 @@
 // Requests seen on the inspected page: plain records and the in-memory list of them.
 
 import { MAX_DISPLAY_BYTES } from './send.js';
+import { parseCurl } from './curl.js';
+import { isSecretHeader } from './postman.js';
 
 const text = v => (typeof v === 'string' ? v : '');
 const pairs = list => (Array.isArray(list) ? list : []).filter(p => Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string');
@@ -60,3 +62,40 @@ export function filterRecords(records, { query, all }) {
 }
 
 export const isWebUrl = url => /^https?:\/\//i.test(url);
+
+// Headers the browser sets itself, and (for mocks) ones that describe the transfer rather than the response.
+const REQUEST_DROP = new Set(['host', 'content-length', 'connection', 'accept-encoding']);
+const MOCK_DROP = new Set(['content-length', 'content-encoding', 'transfer-encoding', 'connection', 'keep-alive', 'set-cookie', 'date']);
+
+const sendable = headers => headers.filter(([k]) => !k.startsWith(':'));
+const kept = (headers, drop, keepSecrets) => sendable(headers)
+  .filter(([k]) => !drop.has(k.toLowerCase()) && (keepSecrets || !isSecretHeader(k)));
+const quote = v => `'${String(v).replace(/'/g, `'\\''`)}'`;
+
+export function toCurl({ method, url, requestHeaders, requestBody }) {
+  return [
+    `curl -X ${quote(method)} ${quote(url)}`,
+    ...sendable(requestHeaders).map(([k, v]) => `-H ${quote(`${k}: ${v}`)}`),
+    ...(requestBody ? [`--data-raw ${quote(requestBody)}`] : []),
+  ].join(' \\\n  ');
+}
+
+// A saved request, built through the cURL parser so it reads the body the way a pasted command does.
+export function requestFields(rec, keepSecrets) {
+  const requestHeaders = kept(rec.requestHeaders, REQUEST_DROP, keepSecrets);
+  const { method, url, headers, body, cookie } = parseCurl(toCurl({ ...rec, requestHeaders }));
+  return { method, url, body, headers: cookie ? [...headers, { key: 'Cookie', value: cookie, enabled: true }] : headers };
+}
+
+export function mockFields(rec, keepSecrets) {
+  return {
+    status: rec.status,
+    headers: kept(rec.responseHeaders, MOCK_DROP, keepSecrets).map(([key, value]) => ({ key, value })),
+    body: rec.bodyText,
+    delayMs: 0,
+  };
+}
+
+export function requestName(url) {
+  try { return new URL(url).pathname; } catch { return url; }
+}

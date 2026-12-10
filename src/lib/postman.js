@@ -10,7 +10,7 @@ const SCHEMA = 'https://schema.getpostman.com/json/collection/v2.1.0/collection.
 // ---------- export ----------
 
 // Blanked on export: the shared sensitive-header test plus token-like names (X-Auth-Token, X-CSRF-Token, Proxy-Authorization).
-const isSecretHeader = key => isSensitiveHeader(key) || /token|secret|^proxy-authorization$/i.test(key);
+export const isSecretHeader = key => isSensitiveHeader(key) || /token|secret|^proxy-authorization$/i.test(key);
 const exportHeader = h => ({ key: h.key, value: isSecretHeader(h.key) ? '' : h.value, disabled: h.enabled === false });
 const exportField = f => ({ key: f.key, value: f.value, disabled: f.enabled === false });
 
