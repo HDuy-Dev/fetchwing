@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl, displayName, fileKind, countText, followNavigation } from '../src/lib/capture.js';
+import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl, displayName, fileKind, countText, followNavigation, syncUnfinished } from '../src/lib/capture.js';
 import { parseCurl } from '../src/lib/curl.js';
 
 const entry = { time: 84.4, _resourceType: 'xhr',
@@ -240,4 +240,46 @@ test('a navigation drops what the Network log dropped, without asking the page',
   entries = [{ startedDateTime: '2026-12-10T10:00:05.000Z' }];
   navigated('https://a.dev/');
   assert.deepEqual(store.records().map(r => r.url), ['https://a.dev/2026-12-10T10:00:05.000Z']);
+});
+
+const harEntry = (url, at, status = 0) => ({ startedDateTime: new Date(at).toISOString(), time: 1, _resourceType: 'websocket', request: { method: 'GET', url, headers: [] }, response: { status, headers: [] } });
+
+test('requests still loading are listed from the Network log, then filled in when they finish', () => {
+  const store = createCaptureStore();
+  const at = Date.now() + 1000;
+  let entries = [harEntry('https://a.dev/slow', at), harEntry('ws://a.dev/ws', at, 101)];
+  const network = { getHAR: cb => cb({ entries }) };
+  syncUnfinished(network, store);
+  syncUnfinished(network, store);
+  assert.deepEqual(store.records().map(r => [r.url, r.pending, r.status]), [['https://a.dev/slow', true, 0], ['ws://a.dev/ws', true, 101]]);
+  const { id } = store.records()[0];
+  store.add(toRecord(harEntry('https://a.dev/slow', at, 200), 'done', ''));
+  assert.equal(store.records().length, 2);
+  assert.deepEqual([store.records()[0].id, store.records()[0].bodyText, store.records()[0].pending], [id, 'done', undefined]);
+  syncUnfinished(network, store);
+  assert.equal(store.records().length, 2);
+});
+
+test('the Network log does not bring back what was cleared, or sent while recording was off', () => {
+  const store = createCaptureStore();
+  const entries = [harEntry('https://a.dev/old', Date.now() - 1000)];
+  const network = { getHAR: cb => cb({ entries }) };
+  syncUnfinished(network, store);
+  assert.equal(store.records().length, 1);
+  store.clear();
+  store.newPage(0); // a same-page navigation must not undo the clear
+  syncUnfinished(network, store);
+  assert.equal(store.records().length, 0);
+  store.setRecording(false);
+  entries.push(harEntry('https://a.dev/paused', Date.now()));
+  syncUnfinished(network, store);
+  store.setRecording(true);
+  assert.equal(store.records().length, 0);
+});
+
+test('an unfinished request is not a failure, and cannot be mocked', () => {
+  assert.equal(fileKind({ pending: true, status: 0, type: 'fetch', responseHeaders: [] }), 'other');
+  assert.deepEqual(eligible([{ url: 'https://a.dev/', pending: true }], 'mock'), []);
+  assert.equal(displayName('ws://localhost:3000/ws'), 'ws');
+  assert.deepEqual(filterRecords([{ url: 'ws://a/', type: 'websocket' }], { query: '', type: 'socket' }).length, 1);
 });

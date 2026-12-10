@@ -54,32 +54,59 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
   let nextId = 0;
   const listeners = new Set();
   const changed = () => listeners.forEach(fn => fn());
+  const keyOf = r => `${r.started} ${r.method} ${r.url}`; // the same in a HAR entry and a finished one
+  const append = recs => {
+    const next = [...list, ...recs.map(r => ({ ...r, id: ++nextId }))];
+    list = next.slice(-limit);
+    if (next.length > limit) since = Math.max(since, list[0].started || 0); // don't let sync() bring them back
+  };
+  const replace = (at, rec) => { list = list.with(at, { ...rec, id: list[at].id }); };
   return {
     add(rec) {
       if (!rec || !on || rec.started < since) return;
-      list = [...list, { ...rec, id: ++nextId }].slice(-limit);
+      const waiting = list.findIndex(r => r.pending && keyOf(r) === keyOf(rec));
+      waiting < 0 ? append([rec]) : replace(waiting, rec);
       changed();
     },
-    clear() { list = []; changed(); },
+    // Placeholders for what the Network log has and no finished request has reported yet.
+    sync(recs) {
+      if (!on) return;
+      const at = new Map(list.map((r, i) => [keyOf(r), i]));
+      const fresh = [];
+      let updated = false;
+      for (const rec of recs) {
+        if (rec.started < since) continue;
+        const i = at.get(keyOf(rec));
+        if (i === undefined) fresh.push(rec);
+        else if (list[i].pending && list[i].status !== rec.status) { replace(i, rec); updated = true; }
+      }
+      if (fresh.length) append(fresh);
+      if (fresh.length || updated) changed();
+    },
+    clear() { list = []; since = Math.max(since, Date.now()); changed(); },
     records: () => list,
     // The inspected page loaded anew at `startedAt`; as in the Network tab, the log starts over.
     newPage(startedAt) {
       if (keep) return;
-      since = startedAt;
+      since = Math.max(since, startedAt);
       list = list.filter(r => !(r.started < since));
       changed();
     },
     preserve: () => keep,
     setPreserve(value) { keep = Boolean(value); changed(); },
     recording: () => on,
-    setRecording(value) { on = Boolean(value); changed(); },
+    setRecording(value) {
+      if (value && !on) since = Math.max(since, Date.now()); // what went by while off stays out
+      on = Boolean(value);
+      changed();
+    },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };
 }
 
 // The Network tab's type filters; whatever none of them claims is Other.
 export const TYPE_FILTERS = [['all', 'All'], ['fetch', 'Fetch/XHR', ['xhr', 'fetch']], ['doc', 'Doc', ['document']], ['css', 'CSS', ['stylesheet']], ['js', 'JS', ['script']],
-  ['font', 'Font', ['font']], ['img', 'Img', ['image']], ['media', 'Media', ['media']], ['manifest', 'Manifest', ['manifest']], ['wasm', 'Wasm', ['wasm']], ['other', 'Other']];
+  ['font', 'Font', ['font']], ['img', 'Img', ['image']], ['media', 'Media', ['media']], ['manifest', 'Manifest', ['manifest']], ['wasm', 'Wasm', ['wasm']], ['socket', 'Socket', ['websocket']], ['other', 'Other']];
 const categoryOf = type => TYPE_FILTERS.find(f => f[2]?.includes(type))?.[0] ?? 'other';
 
 export function filterRecords(records, { query, type = 'all' }) {
@@ -140,7 +167,7 @@ export function requestName(url) {
 }
 
 // The records an action can use: saving needs a web URL, mocking also a text body that was kept.
-export const eligible = (records, kind) => records.filter(r => isWebUrl(r.url) && (kind !== 'mock' || (!r.binary && !r.tooLarge)));
+export const eligible = (records, kind) => records.filter(r => isWebUrl(r.url) && (kind !== 'mock' || (!r.binary && !r.tooLarge && !r.pending)));
 
 export const CAPTURED_NAME = 'Captured';
 export const capturedCollection = ws => Object.values(ws.items)
@@ -158,7 +185,7 @@ export const findSame = (ws, parentId, fields) => Object.values(ws.items)
 
 // What the Network tab's Name column shows: the last path segment and the query.
 export function displayName(url) {
-  if (!isWebUrl(url)) return shortUrl(url);
+  if (!/^(https?|wss?):\/\//i.test(url)) return shortUrl(url);
   const { host, pathname, search } = new URL(url);
   const last = pathname.split('/').filter(Boolean).pop();
   return (last ? last + (pathname.endsWith('/') ? '/' : '') : host) + search;
@@ -167,8 +194,8 @@ export function displayName(url) {
 // Which icon a row gets: the failure first, then what came back, then what was asked for.
 const MIME_KINDS = [[/json/, 'json'], [/javascript|ecmascript/, 'script'], [/css/, 'style'], [/^image\//, 'image'], [/font/, 'font'], [/^(audio|video)\//, 'media'], [/^text\/|xml/, 'doc']];
 const TYPE_KINDS = { document: 'doc', script: 'script', stylesheet: 'style', image: 'image', font: 'font', media: 'media' };
-export function fileKind({ status, type, responseHeaders }) {
-  if (!status || status >= 400) return 'error';
+export function fileKind({ status, type, responseHeaders, pending }) {
+  if (status >= 400 || (!status && !pending)) return 'error';
   const mime = (responseHeaders.find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '').toLowerCase();
   return MIME_KINDS.find(([re]) => re.test(mime))?.[1] ?? TYPE_KINDS[type] ?? 'other';
 }
@@ -181,4 +208,9 @@ export function followNavigation(network, store) {
     const oldest = log?.entries?.[0];
     if (oldest) store.newPage(Date.parse(oldest.startedDateTime));
   }));
+}
+
+// The extension API only reports a request once it ends; the Network log also has the ones that haven't.
+export function syncUnfinished(network, store) {
+  network.getHAR(log => store.sync((log?.entries ?? []).map(entry => ({ ...toRecord(entry, '', ''), pending: true }))));
 }

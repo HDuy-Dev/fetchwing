@@ -5,7 +5,7 @@ import { renderJsonView, parseJson } from './json-view.js';
 import { filterRecords, countText, TYPE_FILTERS, isWebUrl, shortUrl, displayName, fileKind } from '../lib/capture.js';
 
 const queryOf = url => (isWebUrl(url) ? [...new URL(url).searchParams] : []);
-const statusText = s => s || '(failed)';
+const statusText = r => r.status || (r.pending ? '(pending)' : '(failed)');
 const timeText = ms => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`);
 // The icon for each kind of response; its colour comes from the kind in CSS.
 const KIND_ICONS = { json: 'fileJson', doc: 'fileDoc', script: 'fileScript', style: 'fileStyle', image: 'fileImage', font: 'fileFont', media: 'fileMedia', other: 'fileOther', error: 'fileError' };
@@ -77,7 +77,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
         r.mockId !== null ? el('span', { class: 'tag', title: 'Answered by a mock' }, 'MOCK') : null,
         el('span', { class: 'p' }, name)),
       el('span', { role: 'gridcell' }, r.method),
-      el('span', { role: 'gridcell' }, statusText(r.status)),
+      el('span', { role: 'gridcell' }, statusText(r)),
       el('span', { role: 'gridcell', class: 'type' }, r.type),
       el('span', { role: 'gridcell', class: 'num' }, timeText(r.time)));
     row.addEventListener('click', () => open(r.id));
@@ -120,7 +120,14 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     const tabStop = rows.get(Number(document.activeElement?.dataset?.id))?.dataset.id ?? String(wanted.has(openId) ? openId : visible[0]?.id);
     visible.forEach((r, i) => {
       let row = rows.get(r.id);
-      if (!row) rows.set(r.id, row = rowFor(r));
+      if (!row || row.record !== r) { // new, or a pending one that has since finished
+        const had = row && row === document.activeElement;
+        const next = rowFor(r);
+        row?.replaceWith(next);
+        rows.set(r.id, row = next);
+        row.record = r;
+        if (had) queueMicrotask(() => next.focus());
+      }
       // Moving a row that is already in place would drop its focus.
       if (list.children[i + 1] !== row) list.insertBefore(row, list.children[i + 1] ?? null);
       row.setAttribute('aria-selected', String(picked.has(r.id)));
@@ -173,7 +180,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   }
 
   // Why there is no body to show, or null.
-  const noBody = r => (r.binary ? '(binary, preview not available)'
+  const noBody = r => (r.pending ? 'Not finished: Chrome gives the body only once a request ends.' : r.binary ? '(binary, preview not available)'
     : r.tooLarge ? 'Response too large to keep (over 2 MB).'
       : !r.bodyText ? (r.status ? '(empty body)' : 'The request failed.') : null);
   const note = text => el('p', { class: 'side-empty' }, text);
@@ -183,7 +190,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       const general = [
         ['Request URL', shortUrl(r.url)],
         ['Request Method', r.method],
-        ['Status Code', el('span', { class: `dot-status${r.status >= 400 || !r.status ? ' err' : r.status >= 300 ? ' redirect' : ''}` }, statusText(r.status))],
+        ['Status Code', el('span', { class: `dot-status${r.status >= 400 || (!r.status && !r.pending) ? ' err' : r.status >= 300 ? ' redirect' : ''}` }, statusText(r))],
         ...(r.mockId !== null ? [['Answered By', el('span', { class: 'tag' }, 'MOCK')]] : []),
       ];
       box.append(...[
@@ -240,11 +247,11 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     const names = tabsFor(r);
     const shown = names.includes(tab) ? tab : 'Headers'; // `tab` stays, for the next request that has it
     // Only rebuild when what it shows changed, so folding and scrolling survive new requests.
-    const key = `${r.id}|${shown}`;
+    const key = `${r.id}|${shown}|${r.pending}|${r.status}`;
     if (key === drawnDetail) return;
     drawnDetail = key;
     const web = isWebUrl(r.url);
-    const unmockable = r.binary ? "Binary responses can't be mocked" : r.tooLarge ? 'Too large to mock' : '';
+    const unmockable = r.pending ? 'Not finished yet' : r.binary ? "Binary responses can't be mocked" : r.tooLarge ? 'Too large to mock' : '';
     const button = (label, name, action, props) => el('button', { type: 'button', class: 'btn', onclick: () => act(action, [r]), ...props }, icon(name), label);
     const pane = el('div', { class: `cap-pane ${shown.toLowerCase()}`, role: 'tabpanel' });
     detail.replaceChildren(
