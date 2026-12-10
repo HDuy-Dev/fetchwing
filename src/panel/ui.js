@@ -129,13 +129,14 @@ export function toast(message, ms = 2600, action) {
 }
 
 // Context menu. items: { label, icon?, action, danger?, confirm?, disabled?, className? } | 'sep'
-export function showMenu(x, y, items) {
+export function showMenu(x, y, items, onClose) {
   const menu = document.getElementById('menu');
   menu.textContent = '';
   const close = () => {
     menu.hidden = true;
     document.removeEventListener('mousedown', outside, true);
     document.removeEventListener('keydown', onKey, true);
+    onClose?.();
   };
   const outside = e => { if (!menu.contains(e.target)) close(); };
   const opener = document.activeElement;

@@ -114,7 +114,7 @@ export function createCaptureActions({ state, addItem, openRequest, refresh, ref
     return saveDialog(action, records);
   };
 
-  function onRowMenu(r, x, y) {
+  function onRowMenu(r, x, y, onClose) {
     const web = isWebUrl(r.url);
     showMenu(x, y, [
       { label: 'Open', icon: 'edit', disabled: !web, action: () => open(r) },
@@ -124,7 +124,7 @@ export function createCaptureActions({ state, addItem, openRequest, refresh, ref
         ? { label: 'Edit mock', icon: 'mock', action: () => editMock(r) }
         : { label: 'Mock', icon: 'mock', disabled: !eligible([r], 'mock').length, action: () => saveDialog('mock', [r]) },
       { label: 'Copy cURL', icon: 'copy', action: () => copyCurl(r) },
-    ]);
+    ], onClose);
   }
 
   return { onAction, onRowMenu };

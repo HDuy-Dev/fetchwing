@@ -74,7 +74,9 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       e.preventDefault();
       const at = row.getBoundingClientRect();
       row.focus();
-      onRowMenu(r, e.clientX || at.left + 40, e.clientY || at.bottom);
+      // Which row the menu is about stays lit while it is open.
+      row.classList.add('menu-open');
+      onRowMenu(r, e.clientX || at.left + 40, e.clientY || at.bottom, () => row.classList.remove('menu-open'));
     });
     return row;
   }
