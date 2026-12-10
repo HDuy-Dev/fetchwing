@@ -8,7 +8,8 @@
 .cap-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; cursor: pointer; }
 .cap-check .cbx { margin: 0; }
 .cap-filter { flex: 1; min-width: 90px; max-width: 320px; height: 30px; padding: 0 10px; border: 1px solid var(--control); border-radius: var(--r-lg); background: var(--bg); font: 12.5px var(--mono); }
-.chips { display: flex; gap: 2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 2px; }
+.cap-count { padding: 3px 12px; border-top: 1px solid var(--divider); background: var(--surface); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chip { height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: transparent; color: var(--muted); font-size: 12px; }
 .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .sel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; background: var(--accent-soft); border-bottom: 1px solid var(--divider); font-size: 12px; }

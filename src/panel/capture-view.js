@@ -2,7 +2,7 @@
 
 import { el, icon, iconButton, toast } from './ui.js';
 import { renderJsonView, parseJson } from './json-view.js';
-import { filterRecords, isWebUrl, shortUrl, displayName, fileKind } from '../lib/capture.js';
+import { filterRecords, countText, TYPE_FILTERS, isWebUrl, shortUrl, displayName, fileKind } from '../lib/capture.js';
 
 const queryOf = url => (isWebUrl(url) ? [...new URL(url).searchParams] : []);
 const statusText = s => s || '(failed)';
@@ -16,7 +16,8 @@ const MAX_NUMBERED_LINES = 5000;
 
 // `memory` is the caller's object: what the user chose survives leaving the section and coming back.
 export function mountCaptureView(container, { store, onReload, onRowMenu, onAction, memory = {} }) {
-  let { query = '', all = false, openId = null, tab = 'Headers' } = memory;
+  let { query = '', openId = null, tab = 'Headers' } = memory;
+  let type = localStorage.getItem('fw.captureType') ?? 'all'; // remembered, as the Network tab does
   const closed = (memory.closed ??= new Set()); // folded Headers sections
   let visible = [];
   let drawnDetail = '';
@@ -32,8 +33,14 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     localStorage.setItem('fw.preserveLog', preserve.checked ? '1' : '0');
   } });
   const filter = el('input', { type: 'search', class: 'cap-filter', value: query, placeholder: 'Filter by URL', 'aria-label': 'Filter by URL', oninput: () => { query = filter.value; draw(); } });
-  const chips = [['Fetch/XHR', false], ['All', true]].map(([label, value]) =>
-    el('button', { type: 'button', class: 'chip', 'aria-pressed': String(value === all), onclick: () => { all = value; chips.forEach((c, i) => c.setAttribute('aria-pressed', String(i === Number(all)))); draw(); } }, label));
+  const chips = TYPE_FILTERS.map(([value, label]) =>
+    el('button', { type: 'button', class: 'chip', dataset: { type: value }, 'aria-pressed': String(value === type), onclick: () => {
+      type = value;
+      localStorage.setItem('fw.captureType', type);
+      chips.forEach(c => c.setAttribute('aria-pressed', String(c.dataset.type === type)));
+      draw();
+    } }, label));
+  const count = el('div', { class: 'cap-count', role: 'status' });
 
   const shownPicked = () => visible.filter(r => picked.has(r.id));
   const act = (action, records) => { onAction(action, records); };
@@ -54,7 +61,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
 
   container.replaceChildren(el('div', { class: 'cap' },
     el('div', { class: 'cap-bar' }, recBtn, clearBtn, el('label', { class: 'cap-check' }, preserve, 'Preserve log'), filter, el('div', { class: 'chips', role: 'group', 'aria-label': 'Request type' }, chips)),
-    selBar, body));
+    selBar, body, count));
 
   // ---- list ----
 
@@ -269,7 +276,9 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     const records = store.records();
     const live = new Set(records.map(r => r.id));
     for (const id of picked) if (!live.has(id)) picked.delete(id);
-    visible = filterRecords(records, { query, all });
+    visible = filterRecords(records, { query, type });
+    const text = countText(visible, records);
+    if (count.textContent !== text) count.textContent = text; // unchanged text is not announced again
     recBtn.setAttribute('aria-pressed', String(store.recording()));
     if (recBtn.dataset.on !== String(store.recording())) {
       recBtn.dataset.on = String(store.recording());
@@ -297,7 +306,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
 
   return {
     destroy() {
-      Object.assign(memory, { query, all, openId, tab });
+      Object.assign(memory, { query, openId, tab });
       unsubscribe();
       cancelAnimationFrame(frame);
       container.replaceChildren();

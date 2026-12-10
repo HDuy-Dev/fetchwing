@@ -39,7 +39,7 @@ The user chose B: it keeps headers as complete as the DevTools API gives them an
 
 - `chrome.devtools.network.onRequestFinished` turns each entry into a plain record: method, URL, status, time, resource type, request and response headers, request body, and the response body from `getContent()`.
 - The records live in a buffer in the DevTools page. The panel gets the buffer through `panel.onShown` (the panel window) and is told about changes.
-- Limits: the newest 500 requests; a response body over 2 MB is not kept and the detail says so. Nothing is written to storage.
+- Limits: the newest 5000 requests; a response body over 2 MB is not kept and the detail says so. Nothing is written to storage.
 - The list survives page navigation until **Clear**. **Recording / Paused** stops or resumes adding. Recording is on when DevTools opens.
 
 ### Mocked requests
@@ -56,7 +56,7 @@ A mocked row shows only the headers the page itself set, not those the browser w
 
 ### Panel view
 
-The section is named Network⁺ in the UI, sits first on the rail and is what the DevTools panel opens on. As in the mockup: a `capture` rail section, no sidebar, list beside details (the list narrows to a quarter, at most 300px, as in the Network tab; details replace it under 520px). The list is laid out like the Network tab: Name (icon by response type, last URL segment and query), Method, Status, Type, Time; only Name while details are open. Filter by URL, `Fetch/XHR` (default) or `All`. Checkboxes appear on hover. Right-click menu on a row. Keyboard: arrows, Home/End, Space, Enter; arrows across the detail tabs. Details follow the Network tab with tabs: Headers (default; General, Response and Request as foldable sections), Payload (query parameters and body, only when there are any), Preview (JSON tree; HTML in a sandbox that runs and fetches nothing) and Response (raw text with line numbers); close button, tabs and Open/Save/Mock share one bar. New code goes in `src/panel/capture-view.js` and `capture.css`; pure logic in `src/lib/capture.js`.
+The section is named Network⁺ in the UI, sits first on the rail and is what the DevTools panel opens on. As in the mockup: a `capture` rail section, no sidebar, list beside details (the list narrows to a quarter, at most 300px, as in the Network tab; details replace it under 520px). The list is laid out like the Network tab: Name (icon by response type, last URL segment and query), Method, Status, Type, Time; only Name while details are open. Filter by URL and by the Network tab's type chips (`All` by default, remembered). A count under the list equals the Network tab's; mocked rows are counted apart. Up to 5000 records are kept. Checkboxes appear on hover. Right-click menu on a row. Keyboard: arrows, Home/End, Space, Enter; arrows across the detail tabs. Details follow the Network tab with tabs: Headers (default; General, Response and Request as foldable sections), Payload (query parameters and body, only when there are any), Preview (JSON tree; HTML in a sandbox that runs and fetches nothing) and Response (raw text with line numbers); close button, tabs and Open/Save/Mock share one bar. New code goes in `src/panel/capture-view.js` and `capture.css`; pure logic in `src/lib/capture.js`.
 
 ### Actions
 

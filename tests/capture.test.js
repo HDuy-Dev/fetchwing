@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl, displayName, fileKind } from '../src/lib/capture.js';
+import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl, displayName, fileKind, countText } from '../src/lib/capture.js';
 import { parseCurl } from '../src/lib/curl.js';
 
 const entry = { time: 84.4, _resourceType: 'xhr',
@@ -57,8 +57,8 @@ test('store keeps the newest, pauses and unsubscribes', () => {
 
 test('filter and url kinds', () => {
   const rs = [{ url: 'https://a.dev/ME', type: 'fetch' }, { url: 'https://a.dev/i.png', type: 'image' }];
-  assert.equal(filterRecords(rs, { query: 'me', all: false }).length, 1);
-  assert.equal(filterRecords(rs, { query: '', all: true }).length, 2);
+  assert.equal(filterRecords(rs, { query: 'me', type: 'fetch' }).length, 1);
+  assert.equal(filterRecords(rs, { query: '' }).length, 2);
   assert.deepEqual(['http://a', 'data:x', 'blob:x', 'chrome-extension://x', ''].map(isWebUrl), [true, false, false, false, false]);
 });
 
@@ -200,4 +200,29 @@ test('a new page drops the previous page\'s requests unless the log is preserved
   store.add(rec(2500));
   assert.deepEqual(store.records().map(r => r.started), [2000, 2500]);
   assert.equal(createCaptureStore({ preserve: true }).preserve(), true);
+});
+
+test('the type filters sort requests as the Network tab does', () => {
+  const rs = ['xhr', 'fetch', 'document', 'stylesheet', 'script', 'font', 'image', 'media', 'manifest', 'wasm', 'preflight', 'other', undefined]
+    .map(type => ({ url: 'https://a.dev/', type }));
+  const of = type => filterRecords(rs, { query: '', type }).map(r => r.type);
+  assert.equal(of('all').length, rs.length);
+  assert.deepEqual(of('fetch'), ['xhr', 'fetch']);
+  assert.deepEqual([of('doc'), of('css'), of('js'), of('font'), of('img'), of('media'), of('manifest'), of('wasm')],
+    [['document'], ['stylesheet'], ['script'], ['font'], ['image'], ['media'], ['manifest'], ['wasm']]);
+  assert.deepEqual(of('other'), ['preflight', 'other', undefined]);
+});
+
+test('the count matches the Network tab: mocked rows are counted apart', () => {
+  const net = { mockId: null }; const mock = { mockId: 'm' };
+  assert.equal(countText([net, net], [net, net]), '2 requests');
+  assert.equal(countText([net], [net, net]), '1 / 2 requests');
+  assert.equal(countText([net, mock], [net, mock]), '1 request · 1 mocked');
+  assert.equal(countText([], []), '0 requests');
+});
+
+test('the log keeps far more than a busy page makes', () => {
+  const store = createCaptureStore();
+  for (let i = 0; i < 2000; i++) store.add({ url: 'https://a.dev/' });
+  assert.equal(store.records().length, 2000);
 });

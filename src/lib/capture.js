@@ -46,7 +46,7 @@ export function hitToRecord(hit) {
   });
 }
 
-export function createCaptureStore({ limit = 500, preserve = false } = {}) {
+export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
   let list = [];
   let on = true;
   let keep = Boolean(preserve);
@@ -77,9 +77,23 @@ export function createCaptureStore({ limit = 500, preserve = false } = {}) {
   };
 }
 
-export function filterRecords(records, { query, all }) {
+// The Network tab's type filters; whatever none of them claims is Other.
+export const TYPE_FILTERS = [['all', 'All'], ['fetch', 'Fetch/XHR', ['xhr', 'fetch']], ['doc', 'Doc', ['document']], ['css', 'CSS', ['stylesheet']], ['js', 'JS', ['script']],
+  ['font', 'Font', ['font']], ['img', 'Img', ['image']], ['media', 'Media', ['media']], ['manifest', 'Manifest', ['manifest']], ['wasm', 'Wasm', ['wasm']], ['other', 'Other']];
+const categoryOf = type => TYPE_FILTERS.find(f => f[2]?.includes(type))?.[0] ?? 'other';
+
+export function filterRecords(records, { query, type = 'all' }) {
   const needle = String(query ?? '').toLowerCase();
-  return records.filter(r => (all || r.type === 'xhr' || r.type === 'fetch') && r.url.toLowerCase().includes(needle));
+  return records.filter(r => (type === 'all' || categoryOf(r.type) === type) && r.url.toLowerCase().includes(needle));
+}
+
+// "11 requests", as under the Network tab's list. Mocked ones never reach the network, so Network
+// doesn't have them: they are counted apart to keep the two numbers equal.
+export function countText(shown, all) {
+  const real = list => list.filter(r => r.mockId == null).length;
+  const [some, total] = [real(shown), real(all)];
+  const mocked = shown.length - some;
+  return `${some === total ? total : `${some} / ${total}`} request${total === 1 ? '' : 's'}${mocked ? ` · ${mocked} mocked` : ''}`;
 }
 
 export const isWebUrl = url => /^https?:\/\//i.test(url);
