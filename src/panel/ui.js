@@ -1,7 +1,10 @@
 // Small DOM helpers and the icon set shared by the panel views.
 
 const ICONS = {
-  capture: '<circle cx="12" cy="12" r="3"/><path d="M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>',
+  capture: '<path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/>',
+  record: '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" fill="currentColor"/>',
+  recordOff: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
+  clear: '<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
   newTab: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   fileJson: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10.5 8c-1.5 0-1 3.5-2.5 4 1.5.5 1 4 2.5 4M13.5 8c1.5 0 1 3.5 2.5 4-1.5.5-1 4-2.5 4"/>',
   fileDoc: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/>',

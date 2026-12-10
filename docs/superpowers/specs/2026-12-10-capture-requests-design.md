@@ -19,7 +19,7 @@ WebSocket or SSE frames, timing waterfall, HAR export, request interception or e
 
 ## Anti-goals
 
-- Becoming a second Network tab: only the information in the mockup is shown.
+- Copying every Network tab feature. The aim is a familiar Network tab with Fetchwing's actions on top: record, clear and Preserve log behave as there.
 - Secrets reaching Drive sync without the user asking.
 - Any new manifest permission.
 

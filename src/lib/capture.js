@@ -11,9 +11,9 @@ const pairs = list => (Array.isArray(list) ? list : []).filter(p => Array.isArra
   .slice(0, 200).map(([k, v]) => [cut(k), cut(v)]);
 
 // shortcut: the cap counts characters, not bytes; close enough for a memory guard.
-function record({ method, url, status, time, type, requestHeaders, requestBody, responseHeaders, bodyText, binary = false, tooLarge = text(bodyText).length > MAX_DISPLAY_BYTES, mockId = null }) {
+function record({ method, url, status, time, type, requestHeaders, requestBody, responseHeaders, bodyText, binary = false, tooLarge = text(bodyText).length > MAX_DISPLAY_BYTES, mockId = null, started = Date.now() }) {
   return {
-    method, url, status, time: Math.max(0, Math.round(Number(time) || 0)), type,
+    started, method, url, status, time: Math.max(0, Math.round(Number(time) || 0)), type,
     requestHeaders, requestBody: text(requestBody).slice(0, MAX_DISPLAY_BYTES), responseHeaders,
     bodyText: tooLarge || binary ? '' : text(bodyText), binary, tooLarge, mockId,
   };
@@ -30,6 +30,7 @@ export function toRecord(entry, content, encoding, skip = null) {
   const headers = list => list.map(h => [h.name, h.value]);
   return record({
     method: entry.request.method, url: entry.request.url, status: entry.response.status, time: entry.time, type: entry._resourceType,
+    started: Date.parse(entry.startedDateTime) || Date.now(),
     requestHeaders: headers(entry.request.headers), requestBody: entry.request.postData?.text,
     responseHeaders: headers(entry.response.headers), bodyText: content, binary: skip === 'binary' || encoding === 'base64', ...(skip === 'tooLarge' && { tooLarge: true }),
   });
@@ -45,20 +46,31 @@ export function hitToRecord(hit) {
   });
 }
 
-export function createCaptureStore({ limit = 500 } = {}) {
+export function createCaptureStore({ limit = 500, preserve = false } = {}) {
   let list = [];
   let on = true;
+  let keep = Boolean(preserve);
+  let since = 0; // requests that started before this belong to a page that is gone
   let nextId = 0;
   const listeners = new Set();
   const changed = () => listeners.forEach(fn => fn());
   return {
     add(rec) {
-      if (!rec || !on) return;
+      if (!rec || !on || rec.started < since) return;
       list = [...list, { ...rec, id: ++nextId }].slice(-limit);
       changed();
     },
     clear() { list = []; changed(); },
     records: () => list,
+    // The inspected page loaded anew at `startedAt`; as in the Network tab, the log starts over.
+    newPage(startedAt) {
+      if (keep) return;
+      since = startedAt;
+      list = list.filter(r => !(r.started < since));
+      changed();
+    },
+    preserve: () => keep,
+    setPreserve(value) { keep = Boolean(value); changed(); },
     recording: () => on,
     setRecording(value) { on = Boolean(value); changed(); },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },

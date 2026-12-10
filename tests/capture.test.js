@@ -181,3 +181,22 @@ test('the row icon follows the response, like the Network tab', () => {
   assert.equal(of('application/json', { status: 404 }), 'error');
   assert.equal(of('application/json', { status: 0 }), 'error');
 });
+
+test('a record knows when its request started', () => {
+  assert.equal(toRecord({ ...entry, startedDateTime: '2026-12-10T10:00:00.000Z' }, '', '').started, Date.parse('2026-12-10T10:00:00.000Z'));
+});
+
+test('a new page drops the previous page\'s requests unless the log is preserved', () => {
+  const store = createCaptureStore();
+  const rec = started => ({ url: `https://a.dev/${started}`, started });
+  store.add(rec(100)); store.add(rec(2000));
+  store.newPage(1000);
+  assert.deepEqual(store.records().map(r => r.started), [2000]);
+  store.add(rec(500)); // a body that arrived after the page was left
+  assert.equal(store.records().length, 1);
+  store.setPreserve(true);
+  store.newPage(3000);
+  store.add(rec(2500));
+  assert.deepEqual(store.records().map(r => r.started), [2000, 2500]);
+  assert.equal(createCaptureStore({ preserve: true }).preserve(), true);
+});

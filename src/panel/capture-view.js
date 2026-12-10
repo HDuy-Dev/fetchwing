@@ -24,9 +24,13 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   const picked = (memory.picked ??= new Set());
   const rows = new Map(); // record id -> row element; records never change, so rows are reused
 
-  const recText = el('span');
-  const recBtn = el('button', { type: 'button', class: 'btn rec', onclick: () => store.setRecording(!store.recording()) }, el('span', { class: 'dot' }), recText);
-  const clearBtn = el('button', { type: 'button', class: 'btn', onclick: () => { picked.clear(); openId = null; store.clear(); } }, 'Clear');
+  // The same two buttons, in the same place, as the Network tab's.
+  const recBtn = iconButton('record', 'Record requests', () => store.setRecording(!store.recording()), { class: 'ibtn rec' });
+  const clearBtn = iconButton('clear', 'Clear', () => { picked.clear(); openId = null; store.clear(); });
+  const preserve = el('input', { type: 'checkbox', class: 'cbx', onchange: () => {
+    store.setPreserve(preserve.checked);
+    localStorage.setItem('fw.preserveLog', preserve.checked ? '1' : '0');
+  } });
   const filter = el('input', { type: 'search', class: 'cap-filter', value: query, placeholder: 'Filter by URL', 'aria-label': 'Filter by URL', oninput: () => { query = filter.value; draw(); } });
   const chips = [['Fetch/XHR', false], ['All', true]].map(([label, value]) =>
     el('button', { type: 'button', class: 'chip', 'aria-pressed': String(value === all), onclick: () => { all = value; chips.forEach((c, i) => c.setAttribute('aria-pressed', String(i === Number(all)))); draw(); } }, label));
@@ -49,7 +53,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   const body = el('div', { class: 'cap-body' }, list, empty, detail);
 
   container.replaceChildren(el('div', { class: 'cap' },
-    el('div', { class: 'cap-bar' }, recBtn, clearBtn, filter, el('div', { class: 'chips', role: 'group', 'aria-label': 'Request type' }, chips)),
+    el('div', { class: 'cap-bar' }, recBtn, clearBtn, el('label', { class: 'cap-check' }, preserve, 'Preserve log'), filter, el('div', { class: 'chips', role: 'group', 'aria-label': 'Request type' }, chips)),
     selBar, body));
 
   // ---- list ----
@@ -267,7 +271,12 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     for (const id of picked) if (!live.has(id)) picked.delete(id);
     visible = filterRecords(records, { query, all });
     recBtn.setAttribute('aria-pressed', String(store.recording()));
-    recText.textContent = store.recording() ? 'Recording' : 'Paused';
+    if (recBtn.dataset.on !== String(store.recording())) {
+      recBtn.dataset.on = String(store.recording());
+      recBtn.replaceChildren(icon(store.recording() ? 'record' : 'recordOff'));
+      recBtn.title = store.recording() ? 'Stop recording requests' : 'Record requests';
+    }
+    preserve.checked = store.preserve();
     const shown = shownPicked();
     const hidden = picked.size - shown.length;
     selBar.hidden = !picked.size;

@@ -3,7 +3,17 @@
 
 import { toRecord, hitToRecord, bodySkip, createCaptureStore } from './lib/capture.js';
 
-const store = createCaptureStore();
+// The panel writes this; read here so it applies from the first request.
+const store = createCaptureStore({ preserve: localStorage.getItem('fw.preserveLog') === '1' });
+
+// onNavigated also fires for same-document changes (pushState, #hash). The document's own start
+// time moves only on a real load, so only that drops what came before it. The 100ms covers the
+// navigation request, which the HAR may stamp a moment earlier.
+chrome.devtools.network.onNavigated.addListener(() => {
+  chrome.devtools.inspectedWindow.eval('performance.timeOrigin', origin => {
+    if (typeof origin === 'number') store.newPage(origin - 100);
+  });
+});
 
 chrome.devtools.network.onRequestFinished.addListener(entry => {
   // Reading a body copies it across processes: don't while paused, or for one that won't be shown.
