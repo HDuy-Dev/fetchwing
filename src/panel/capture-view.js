@@ -9,7 +9,9 @@ const statusText = s => s || '(failed)';
 const timeText = ms => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`);
 // The icon for each kind of response; its colour comes from the kind in CSS.
 const KIND_ICONS = { json: 'fileJson', doc: 'fileDoc', script: 'fileScript', style: 'fileStyle', image: 'fileImage', font: 'fileFont', media: 'fileMedia', other: 'fileOther', error: 'fileError' };
-const TABS = ['Headers', 'Preview', 'Response'];
+const TABS = ['Headers', 'Payload', 'Preview', 'Response'];
+// Like the Network tab, Payload only appears for a request that sent something.
+const tabsFor = r => TABS.filter(n => n !== 'Payload' || r.requestBody || queryOf(r.url).length);
 const MAX_NUMBERED_LINES = 5000;
 
 // `memory` is the caller's object: what the user chose survives leaving the section and coming back.
@@ -131,14 +133,14 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   // ---- details ----
 
   // A foldable block of name/value lines, as in the Network tab's Headers.
-  function section(title, items) {
-    if (!items.length) return null;
-    const box = el('details', { class: 'sec', open: !closed.has(title) },
-      el('summary', {}, title),
-      el('dl', { class: 'hdr' }, items.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])));
+  function fold(title, ...kids) {
+    const box = el('details', { class: 'sec', open: !closed.has(title) }, el('summary', {}, title), ...kids);
     box.addEventListener('toggle', () => (box.open ? closed.delete(title) : closed.add(title)));
     return box;
   }
+  const section = (title, items) => (items.length
+    ? fold(title, el('dl', { class: 'hdr' }, items.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])))
+    : null);
 
   // JSON as a foldable tree; false when the text is not JSON.
   function tree(box, text) {
@@ -175,11 +177,13 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
         section('General', general),
         section('Response Headers', r.responseHeaders),
         section('Request Headers', r.requestHeaders),
-        section('Query String Parameters', queryOf(r.url)),
       ].filter(Boolean));
+    },
+    Payload(box, r) {
+      const params = section('Query String Parameters', queryOf(r.url));
+      if (params) box.append(params);
       if (!r.requestBody) return;
-      const payload = el('details', { class: 'sec', open: !closed.has('Request Payload') }, el('summary', {}, 'Request Payload'));
-      payload.addEventListener('toggle', () => (payload.open ? closed.delete('Request Payload') : closed.add('Request Payload')));
+      const payload = fold('Request Payload');
       if (!tree(payload, r.requestBody)) payload.append(el('pre', {}, r.requestBody));
       box.append(payload);
     },
@@ -220,26 +224,27 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     detail.hidden = !r;
     body.classList.toggle('has-detail', Boolean(r));
     if (!r) { drawnDetail = ''; detail.replaceChildren(); return; }
-    if (!TABS.includes(tab)) tab = 'Headers';
+    const names = tabsFor(r);
+    const shown = names.includes(tab) ? tab : 'Headers'; // `tab` stays, for the next request that has it
     // Only rebuild when what it shows changed, so folding and scrolling survive new requests.
-    const key = `${r.id}|${tab}`;
+    const key = `${r.id}|${shown}`;
     if (key === drawnDetail) return;
     drawnDetail = key;
     const web = isWebUrl(r.url);
     const unmockable = r.binary ? "Binary responses can't be mocked" : r.tooLarge ? 'Too large to mock' : '';
     const button = (label, name, action, props) => el('button', { type: 'button', class: 'btn', onclick: () => act(action, [r]), ...props }, icon(name), label);
-    const pane = el('div', { class: `cap-pane ${tab.toLowerCase()}`, role: 'tabpanel' });
+    const pane = el('div', { class: `cap-pane ${shown.toLowerCase()}`, role: 'tabpanel' });
     detail.replaceChildren(
       el('div', { class: 'cap-top' },
         iconButton('x', 'Close details', back, { class: 'ibtn close' }),
-        el('div', { class: 'subtabs', role: 'tablist' }, TABS.map(n => el('button', {
-          type: 'button', class: 'subtab', role: 'tab', dataset: { tab: n }, 'aria-selected': String(n === tab), tabindex: n === tab ? '0' : '-1',
+        el('div', { class: 'subtabs', role: 'tablist' }, names.map(n => el('button', {
+          type: 'button', class: 'subtab', role: 'tab', dataset: { tab: n }, 'aria-selected': String(n === shown), tabindex: n === shown ? '0' : '-1',
           onclick: () => setTab(n),
           onkeydown: e => {
-            const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? TABS.length - 1 : 0;
+            const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? names.length - 1 : 0;
             if (!step) return;
             e.preventDefault();
-            setTab(TABS[(TABS.indexOf(n) + step) % TABS.length]);
+            setTab(names[(names.indexOf(n) + step) % names.length]);
           },
         }, n))),
         el('div', { class: 'cap-actions' },
@@ -249,7 +254,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
             ? button('Edit mock', 'mock', 'editMock')
             : button('Mock', 'mock', 'mock', { disabled: !web || Boolean(unmockable), title: unmockable }))),
       pane);
-    PANES[tab](pane, r);
+    PANES[shown](pane, r);
   }
 
   // ---- redraw ----
