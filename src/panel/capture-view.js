@@ -1,23 +1,21 @@
-// The Capture view: the inspected page's requests, and the response, headers and payload of one.
+// The Capture view: the inspected page's requests, and the headers, preview and response of one.
 
 import { el, icon, iconButton, toast } from './ui.js';
 import { renderJsonView, parseJson } from './json-view.js';
 import { filterRecords, isWebUrl, shortUrl, displayName, fileKind } from '../lib/capture.js';
 
-// The headers people actually look for; the rest stay behind "Show all".
-const KEY_HEADERS = new Set(['content-type', 'cache-control', 'location', 'set-cookie', 'access-control-allow-origin', 'authorization', 'cookie']);
-
 const queryOf = url => (isWebUrl(url) ? [...new URL(url).searchParams] : []);
-const statusClass = s => (s >= 400 || !s ? 'err' : s >= 300 ? 'redirect' : 'ok');
 const statusText = s => s || '(failed)';
 const timeText = ms => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`);
 // The icon for each kind of response; its colour comes from the kind in CSS.
 const KIND_ICONS = { json: 'fileJson', doc: 'fileDoc', script: 'fileScript', style: 'fileStyle', image: 'fileImage', font: 'fileFont', media: 'fileMedia', other: 'fileOther', error: 'fileError' };
-const hasPayload = r => Boolean(r.requestBody) || queryOf(r.url).length > 0;
+const TABS = ['Headers', 'Preview', 'Response'];
+const MAX_NUMBERED_LINES = 5000;
 
 // `memory` is the caller's object: what the user chose survives leaving the section and coming back.
 export function mountCaptureView(container, { store, onReload, onRowMenu, onAction, memory = {} }) {
-  let { query = '', all = false, openId = null, tab = 'Response', allHeaders = false } = memory;
+  let { query = '', all = false, openId = null, tab = 'Headers' } = memory;
+  const closed = (memory.closed ??= new Set()); // folded Headers sections
   let visible = [];
   let drawnDetail = '';
   let frame = 0;
@@ -97,7 +95,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     } else if (e.key === 'Enter') {
       e.preventDefault();
       open(visible[at].id);
-      if (!list.offsetParent) detail.querySelector('.back').focus(); // narrow: the details took the list's place
+      if (!list.offsetParent) detail.querySelector('.close').focus(); // narrow: the details took the list's place
     }
   });
 
@@ -132,44 +130,74 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
 
   // ---- details ----
 
-  const pairs = (title, items) => [el('h4', {}, title), el('dl', { class: 'hdr' }, items.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))];
-
-  // JSON as a foldable tree, anything else as text.
-  function show(box, text) {
-    const value = parseJson(text);
-    if (value === null) return box.append(el('pre', {}, text));
-    const tree = el('div');
-    box.append(tree);
-    renderJsonView(tree, value);
+  // A foldable block of name/value lines, as in the Network tab's Headers.
+  function section(title, items) {
+    if (!items.length) return null;
+    const box = el('details', { class: 'sec', open: !closed.has(title) },
+      el('summary', {}, title),
+      el('dl', { class: 'hdr' }, items.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])));
+    box.addEventListener('toggle', () => (box.open ? closed.delete(title) : closed.add(title)));
+    return box;
   }
 
-  const TABS = {
+  // JSON as a foldable tree; false when the text is not JSON.
+  function tree(box, text) {
+    const value = parseJson(text);
+    if (value === null) return false;
+    const holder = el('div');
+    box.append(holder);
+    renderJsonView(holder, value);
+    return true;
+  }
+
+  // The raw text with line numbers; a huge one goes in as a single block.
+  function source(text) {
+    const lines = text.split('\n');
+    if (lines.length > MAX_NUMBERED_LINES) return el('pre', {}, text);
+    return el('ol', { class: 'src' }, lines.map(line => el('li', {}, line)));
+  }
+
+  // Why there is no body to show, or null.
+  const noBody = r => (r.binary ? '(binary, preview not available)'
+    : r.tooLarge ? 'Response too large to keep (over 2 MB).'
+      : !r.bodyText ? (r.status ? '(empty body)' : 'The request failed.') : null);
+  const note = text => el('p', { class: 'side-empty' }, text);
+
+  const PANES = {
+    Headers(box, r) {
+      const general = [
+        ['Request URL', shortUrl(r.url)],
+        ['Request Method', r.method],
+        ['Status Code', el('span', { class: `dot-status${r.status >= 400 || !r.status ? ' err' : r.status >= 300 ? ' redirect' : ''}` }, statusText(r.status))],
+        ...(r.mockId !== null ? [['Answered By', el('span', { class: 'tag' }, 'MOCK')]] : []),
+      ];
+      box.append(...[
+        section('General', general),
+        section('Response Headers', r.responseHeaders),
+        section('Request Headers', r.requestHeaders),
+        section('Query String Parameters', queryOf(r.url)),
+      ].filter(Boolean));
+      if (!r.requestBody) return;
+      const payload = el('details', { class: 'sec', open: !closed.has('Request Payload') }, el('summary', {}, 'Request Payload'));
+      payload.addEventListener('toggle', () => (payload.open ? closed.delete('Request Payload') : closed.add('Request Payload')));
+      if (!tree(payload, r.requestBody)) payload.append(el('pre', {}, r.requestBody));
+      box.append(payload);
+    },
+    Preview(box, r) {
+      const why = noBody(r);
+      if (why) return box.append(note(why));
+      if (tree(box, r.bodyText)) return;
+      if (!r.responseHeaders.some(([k, v]) => k.toLowerCase() === 'content-type' && v.includes('html'))) return box.append(source(r.bodyText));
+      // The page's own markup: no scripts, and nothing fetched from anywhere.
+      const guard = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">';
+      box.append(el('iframe', { class: 'cap-html', title: 'HTML preview', sandbox: '', srcdoc: guard + r.bodyText }));
+    },
     Response(box, r) {
-      if (r.binary) return box.append(el('p', { class: 'side-empty' }, '(binary, preview not available)'));
-      if (r.tooLarge) return box.append(el('p', { class: 'side-empty' }, 'Response too large to keep (over 2 MB).'));
-      if (!r.bodyText) return box.append(el('p', { class: 'side-empty' }, r.status ? '(empty body)' : 'The request failed.'));
+      const why = noBody(r);
+      if (why) return box.append(note(why));
       box.append(iconButton('copy', 'Copy response', async () => {
         try { await navigator.clipboard.writeText(r.bodyText); toast('Copied'); } catch { toast('Copy failed'); }
-      }, { class: 'ibtn copy' }));
-      show(box, r.bodyText);
-    },
-    Headers(box, r) {
-      const groups = [['Response', r.responseHeaders], ['Request', r.requestHeaders]];
-      for (const [title, headers] of groups) {
-        const items = allHeaders ? headers : headers.filter(([k]) => KEY_HEADERS.has(k.toLowerCase()));
-        if (items.length) box.append(...pairs(title, items));
-      }
-      const total = r.responseHeaders.length + r.requestHeaders.length;
-      box.append(el('button', { type: 'button', class: 'more-btn', onclick: () => { allHeaders = !allHeaders; draw(); detail.querySelector('.more-btn')?.focus(); } },
-        allHeaders ? 'Show fewer' : `Show all ${total} headers`));
-    },
-    Payload(box, r) {
-      const params = queryOf(r.url);
-      if (params.length) box.append(...pairs('Query', params));
-      if (r.requestBody) {
-        box.append(el('h4', {}, 'Body'));
-        show(box, r.requestBody);
-      }
+      }, { class: 'ibtn copy' }), source(r.bodyText));
     },
   };
 
@@ -192,41 +220,36 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     detail.hidden = !r;
     body.classList.toggle('has-detail', Boolean(r));
     if (!r) { drawnDetail = ''; detail.replaceChildren(); return; }
-    if (tab === 'Payload' && !hasPayload(r)) tab = 'Response';
+    if (!TABS.includes(tab)) tab = 'Headers';
     // Only rebuild when what it shows changed, so folding and scrolling survive new requests.
-    const key = `${r.id}|${tab}|${allHeaders}`;
+    const key = `${r.id}|${tab}`;
     if (key === drawnDetail) return;
     drawnDetail = key;
     const web = isWebUrl(r.url);
-    const mocked = r.mockId !== null;
-    const names = Object.keys(TABS).filter(n => n !== 'Payload' || hasPayload(r));
-    const pane = el('div', { class: 'cap-pane', role: 'tabpanel' });
+    const unmockable = r.binary ? "Binary responses can't be mocked" : r.tooLarge ? 'Too large to mock' : '';
+    const button = (label, name, action, props) => el('button', { type: 'button', class: 'btn', onclick: () => act(action, [r]), ...props }, icon(name), label);
+    const pane = el('div', { class: `cap-pane ${tab.toLowerCase()}`, role: 'tabpanel' });
     detail.replaceChildren(
-      el('div', { class: 'cap-head' },
-        el('button', { type: 'button', class: 'btn back', onclick: back }, '← Back'),
-        el('p', { class: 'cap-url' }, el('span', { class: `m ${r.method}` }, r.method), ' ', shortUrl(r.url)),
-        iconButton('x', 'Close details', back, { class: 'ibtn close' })),
-      el('p', { class: 'cap-meta' }, el('span', { class: `status ${statusClass(r.status)}` }, statusText(r.status)), ' ',
-        mocked ? [el('span', { class: 'tag' }, 'MOCK'), ' '] : null, timeText(r.time)),
-      el('div', { class: 'cap-actions' },
-        el('button', { type: 'button', class: 'btn-primary', disabled: !web, onclick: () => act('open', [r]) }, icon('edit'), 'Open'),
-        el('button', { type: 'button', class: 'btn', disabled: !web, onclick: () => act('save', [r]) }, icon('collection'), 'Save'),
-        mocked
-          ? el('button', { type: 'button', class: 'btn', onclick: () => act('editMock', [r]) }, icon('mock'), 'Edit mock')
-          : el('button', { type: 'button', class: 'btn', disabled: !web || r.binary || r.tooLarge, onclick: () => act('mock', [r]) }, icon('mock'), 'Mock'),
-        r.binary || r.tooLarge ? el('span', { class: 'why' }, r.binary ? "Binary responses can't be mocked" : "Too large to mock") : null),
-      el('div', { class: 'subtabs', role: 'tablist' }, names.map(n => el('button', {
-        type: 'button', class: 'subtab', role: 'tab', dataset: { tab: n }, 'aria-selected': String(n === tab), tabindex: n === tab ? '0' : '-1',
-        onclick: () => setTab(n),
-        onkeydown: e => {
-          const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? names.length - 1 : 0;
-          if (!step) return;
-          e.preventDefault();
-          setTab(names[(names.indexOf(n) + step) % names.length]);
-        },
-      }, n))),
+      el('div', { class: 'cap-top' },
+        iconButton('x', 'Close details', back, { class: 'ibtn close' }),
+        el('div', { class: 'subtabs', role: 'tablist' }, TABS.map(n => el('button', {
+          type: 'button', class: 'subtab', role: 'tab', dataset: { tab: n }, 'aria-selected': String(n === tab), tabindex: n === tab ? '0' : '-1',
+          onclick: () => setTab(n),
+          onkeydown: e => {
+            const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? TABS.length - 1 : 0;
+            if (!step) return;
+            e.preventDefault();
+            setTab(TABS[(TABS.indexOf(n) + step) % TABS.length]);
+          },
+        }, n))),
+        el('div', { class: 'cap-actions' },
+          button('Open', 'edit', 'open', { disabled: !web }),
+          button('Save', 'collection', 'save', { disabled: !web }),
+          r.mockId !== null
+            ? button('Edit mock', 'mock', 'editMock')
+            : button('Mock', 'mock', 'mock', { disabled: !web || Boolean(unmockable), title: unmockable }))),
       pane);
-    TABS[tab](pane, r);
+    PANES[tab](pane, r);
   }
 
   // ---- redraw ----
@@ -258,7 +281,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
 
   return {
     destroy() {
-      Object.assign(memory, { query, all, openId, tab, allHeaders });
+      Object.assign(memory, { query, all, openId, tab });
       unsubscribe();
       cancelAnimationFrame(frame);
       container.replaceChildren();
