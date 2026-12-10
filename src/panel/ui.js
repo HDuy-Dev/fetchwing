@@ -1,7 +1,7 @@
 // Small DOM helpers and the icon set shared by the panel views.
 
 const ICONS = {
-  capture: '<path d="M3 5h9M7 10h11M10 15h8M14 20h7" stroke-width="2.5"/>',
+  capture: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
   record: '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" fill="currentColor"/>',
   recordOff: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
   clear: '<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
