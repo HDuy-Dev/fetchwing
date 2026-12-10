@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName } from '../src/lib/capture.js';
+import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection } from '../src/lib/capture.js';
 import { parseCurl } from '../src/lib/curl.js';
 
 const entry = { time: 84.4, _resourceType: 'xhr',
@@ -87,4 +87,20 @@ test('mock fields drop transport headers', () => {
 test('request name', () => {
   assert.equal(requestName('https://a.dev/v1/me?x=1'), '/v1/me');
   assert.equal(requestName('nope'), 'nope');
+});
+
+test('which records an action can take', () => {
+  const rs = [{ url: 'https://a.dev/1' }, { url: 'data:x' }, { url: 'https://a.dev/2', binary: true }, { url: 'https://a.dev/3', tooLarge: true }];
+  assert.deepEqual(eligible(rs, 'save').map(r => r.url), ['https://a.dev/1', 'https://a.dev/2', 'https://a.dev/3']);
+  assert.deepEqual(eligible(rs, 'mock').map(r => r.url), ['https://a.dev/1']);
+});
+
+test('finds the live root collection named Captured', () => {
+  const items = {
+    a: { id: 'a', type: 'collection', parentId: null, name: 'Captured', deleted: true },
+    b: { id: 'b', type: 'folder', parentId: 'x', name: 'Captured', deleted: false },
+    c: { id: 'c', type: 'collection', parentId: null, name: 'Captured', deleted: false },
+  };
+  assert.equal(capturedCollection({ items }).id, 'c');
+  assert.equal(capturedCollection({ items: {} }), null);
 });

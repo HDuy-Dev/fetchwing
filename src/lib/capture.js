@@ -99,3 +99,10 @@ export function mockFields(rec, keepSecrets) {
 export function requestName(url) {
   try { return new URL(url).pathname; } catch { return url; }
 }
+
+// The records an action can use: saving needs a web URL, mocking also a text body that was kept.
+export const eligible = (records, kind) => records.filter(r => isWebUrl(r.url) && (kind !== 'mock' || (!r.binary && !r.tooLarge)));
+
+export const CAPTURED_NAME = 'Captured';
+export const capturedCollection = ws => Object.values(ws.items)
+  .find(i => i.type === 'collection' && !i.deleted && i.name === CAPTURED_NAME) ?? null;

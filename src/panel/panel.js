@@ -27,6 +27,7 @@ import { renderFlowList } from './flow-list.js';
 import { mountFlowView } from './flow-view.js';
 import { mountCompareView } from './compare-view.js';
 import { mountCaptureView } from './capture-view.js';
+import { createCaptureActions } from './capture-actions.js';
 import { ensureOrigin } from './permissions.js';
 import { el, icon, iconButton, toast, showMenu, openDialog, dismissDialog, afterDialog } from './ui.js';
 
@@ -435,8 +436,10 @@ function renderCaptureMain() {
   state.captureView ??= mountCaptureView($('captureMain'), {
     store,
     onReload: () => chrome.devtools.inspectedWindow.reload(),
-    onRowMenu: () => {},
-    onAction: () => {},
+    ...createCaptureActions({
+      state, addItem, refresh: refreshWorkspace, refreshOrigin,
+      openRequest: (id, pane) => { state.pane = pane; expandPath(id); select(id); },
+    }),
   });
   return true;
 }
