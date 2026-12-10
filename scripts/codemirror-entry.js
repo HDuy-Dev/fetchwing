@@ -1,9 +1,9 @@
 // What the Script editor needs from CodeMirror. Bundled into src/vendor/codemirror.js
 // by `npm run vendor`; the extension loads no code from the network.
-export { EditorState, Transaction } from '@codemirror/state';
+export { EditorState, Transaction, StateEffect } from '@codemirror/state';
 export {
   EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
-  highlightSpecialChars, drawSelection, placeholder,
+  highlightSpecialChars, drawSelection, placeholder, MatchDecorator, ViewPlugin, Decoration,
 } from '@codemirror/view';
 export {
   syntaxHighlighting, HighlightStyle, foldGutter, foldKeymap, codeFolding, indentOnInput,

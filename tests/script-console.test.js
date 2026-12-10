@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { consoleEntries, NO_ENV_WARNING } from '../src/lib/script-console.js';
+import { consoleEntries, splitLinks, NO_ENV_WARNING } from '../src/lib/script-console.js';
 
 test('logs, then error, then env changes', () => {
   const entries = consoleEntries({
@@ -31,4 +31,10 @@ test('no active environment warns instead of listing changes', () => {
 
 test('empty result gives no entries', () => {
   assert.deepEqual(consoleEntries({ logs: [], changes: [] }, { secretKeys: new Set(), envSaved: false }), []);
+});
+
+test('splitLinks finds http URLs and leaves trailing punctuation out', () => {
+  assert.deepEqual(splitLinks('go ->>https://a.io/p?x=1&y=en-US_- now'), ['go ->>', 'https://a.io/p?x=1&y=en-US_-', ' now']);
+  assert.deepEqual(splitLinks('{"u":"http://a.io/"}, (https://b.io).'), ['{"u":"', 'http://a.io/', '"}, (', 'https://b.io', ').']);
+  assert.deepEqual(splitLinks('javascript:alert(1)'), ['javascript:alert(1)']);
 });

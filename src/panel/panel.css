@@ -106,11 +106,14 @@ svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-widt
 .side-content { flex: 1; overflow: auto; padding: 0 4px 8px; }
 .side-empty { padding: 12px; color: var(--muted); font-size: 12px; }
 .node { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 8px 0 calc(8px + var(--d, 0) * 14px); border: 0; border-radius: var(--r-md); background: transparent; text-align: left; white-space: nowrap; cursor: pointer; user-select: none; }
+.node { position: relative; }
+/* one indent guide per level */
+.node::before { content: ''; position: absolute; top: 0; bottom: 0; left: 15px; width: calc(var(--d, 0) * 14px); background: repeating-linear-gradient(90deg, var(--divider) 0 1px, transparent 1px 14px); pointer-events: none; }
+.node .m { width: 26px; font-size: 10px; }
 .node:hover { background: var(--hover); }
 .node[aria-selected="true"] { background: var(--select); }
 .node.drop-into { box-shadow: inset 0 0 0 1px var(--accent-line); }
 .node.drop-before { box-shadow: inset 0 2px 0 var(--accent-line); }
-.node .caret { color: var(--faint); width: 12px; flex-shrink: 0; }
 .node .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .node.collection .name { font-weight: 600; }
 .node input { flex: 1; min-width: 0; height: 22px; padding: 0 4px; border: 1px solid var(--accent-line); border-radius: var(--r-sm); background: var(--bg); }
@@ -136,7 +139,7 @@ svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-widt
 .dialog h3 { margin: 4px 0 0; font-size: 12px; font-weight: 600; }
 .dialog .list-row { min-height: 30px; }
 .tab-body { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; }
-.urlgroup select.m { width: auto; height: auto; }
+.urlgroup .method-btn { width: auto; }
 
 /* ---------- main: tabs + work area ---------- */
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -164,7 +167,9 @@ svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-widt
 .urlbar { display: flex; gap: 8px; }
 .urlgroup { flex: 1; min-width: 0; display: flex; align-items: stretch; height: 38px; border: 1px solid var(--control); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
 .urlgroup:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.urlgroup select { border: 0; border-right: 1px solid var(--divider); padding: 0 8px 0 12px; font: 700 12px/1 var(--mono); background: var(--surface-2); outline: none; }
+.urlgroup .method-btn { display: flex; align-items: center; gap: 4px; border: 0; border-right: 1px solid var(--divider); padding: 0 8px 0 12px; font: 700 12px/1 var(--mono); background: var(--surface-2); cursor: pointer; }
+.urlgroup .method-btn .i { width: 12px; height: 12px; color: var(--muted); }
+.urlgroup .method-btn:focus-visible { outline-offset: -3px; }
 .urlgroup input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0 12px; font: 12.5px var(--mono); outline: none; }
 .send { height: 38px; padding: 0 20px; border-radius: var(--r-lg); border: 0; background: var(--accent-fill); color: var(--accent-ink); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex-shrink: 0; }
 .send:hover { filter: brightness(1.06); }
@@ -293,6 +298,8 @@ table.kv tr.blank input[type="text"]:focus { border-style: solid; border-color: 
 .menu { position: fixed; z-index: 20; min-width: 200px; max-width: 360px; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 4px; }
 .menu .item, .menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; background: transparent; border-radius: var(--r-md); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu button:hover { background: var(--hover); }
+.menu:has(.m) { min-width: 104px; }
+.menu button.on { background: var(--select); }
 .menu .sep { height: 1px; background: var(--divider); margin: 4px 0; }
 .menu .danger { color: var(--mock); font-weight: 600; }
 .menu .confirm { padding: 6px 8px; color: var(--err); }
@@ -427,6 +434,7 @@ table.kv tr.blank input[type="text"]:focus { border-style: solid; border-color: 
 .console-row { display: flex; gap: 10px; padding: 3px 16px; border-bottom: 1px solid var(--divider); }
 .console-row pre { margin: 0; white-space: pre-wrap; word-break: break-word; flex: 1; min-width: 0; font: inherit; }
 .console-level { width: 40px; flex-shrink: 0; color: var(--faint); text-transform: uppercase; font-size: 10.5px; padding-top: 1px; }
+.console-row a { color: var(--accent); text-decoration: underline; }
 .console-row.warn { background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .console-row.warn .console-level { color: var(--warn); }
 .console-row.error { background: var(--err-soft); }
@@ -458,3 +466,18 @@ table.kv tr.blank input[type="text"]:focus { border-style: solid; border-color: 
 .imp-rows .k { color: var(--faint); }
 .imp-rows .ok { color: var(--ok); }
 .imp-rows .bad { color: var(--err); }
+.var-suggest { position: fixed; z-index: 30; max-height: 14em; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-lg); box-shadow: var(--shadow); font: 12.5px var(--mono); }
+.var-suggest li { padding: 4px 8px; border-radius: var(--r-md); cursor: pointer; white-space: nowrap; }
+.var-suggest li.on, .var-suggest li:hover { background: var(--select); }
+.var-field { position: relative; display: flex; min-width: 0; }
+.urlgroup .var-field { flex: 1; }
+.var-field > input, .var-field > textarea { flex: 1; min-width: 0; }
+.var-marks { position: absolute; overflow: hidden; pointer-events: none; color: transparent; box-sizing: border-box; border: 0; display: flex; align-items: center; white-space: pre; }
+.var-field.multi .var-marks { display: block; white-space: pre-wrap; overflow-wrap: break-word; }
+.var-marks > span { display: block; }
+.var-marks mark { color: transparent; border-radius: 3px; background: color-mix(in srgb, var(--accent) 28%, transparent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.var-marks mark.missing { background: color-mix(in srgb, var(--err) 22%, transparent); box-shadow: inset 0 0 0 1px var(--err); text-decoration: wavy underline var(--err); text-decoration-skip-ink: none; }
+/* In code the variable is a solid chip with its own ink, so it stands out from string colours. */
+.cm-var { background: var(--accent-fill); border-radius: 3px; }
+.cm-var-missing { background: var(--err); }
+.cm-var, .cm-var * { color: var(--accent-ink) !important; }

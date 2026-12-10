@@ -4,7 +4,7 @@ import { children, newId, pathOf, liveRequests, liveEnvironments, sameRequestCon
 import { exportCollection, exportRequest, exportEnvironment, exportFileName, parseImport, attachTo, MAX_IMPORT_BYTES } from '../lib/postman.js';
 import { openImportDialog } from './import-dialog.js';
 import { downloadJson } from './download.js';
-import { envVars, resolveVars } from '../lib/vars.js';
+import { envVars, resolveVars, resolveRequest } from '../lib/vars.js';
 import { isListedMock } from '../lib/mocks.js';
 import { renderTree } from './tree.js';
 import { renderTabs } from './tabs.js';
@@ -31,6 +31,7 @@ import { el, icon, iconButton, toast, showMenu, openDialog, dismissDialog, after
 
 const $ = id => document.getElementById(id);
 import { send } from './runtime.js';
+import { attachVarSuggest } from './var-suggest.js';
 import { GONE_ERROR } from '../lib/runtime-send.js';
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`fw.${key}`)) ?? fallback; } catch { return fallback; } },
@@ -41,6 +42,7 @@ const store = {
 navigator.storage?.persist?.().catch(() => {});
 
 initSplit({ work: $('work'), req: $('editor'), handle: $('splitter'), store });
+attachVarSuggest($('editor'), () => Object.keys(envVars(state.ws)));
 initSideResize({ body: document.querySelector('.body'), rail: document.querySelector('.rail'), side: $('side'), handle: $('sideSplitter'), store });
 
 const ERRORS = {
@@ -728,6 +730,8 @@ function renderSide() {
   const content = $('sideContent');
   // Not :focus, which stops matching while the window is in the background.
   const typingIn = content.contains(document.activeElement) && document.activeElement.matches('.env-filter') ? document.activeElement : null;
+  // Compare has nothing to list, so the sidebar steps aside and the view takes its width.
+  $('app').classList.toggle('no-side', state.section === 'compare');
   title.textContent = RAIL[state.section][1];
   actions.textContent = '';
   content.textContent = '';
@@ -752,23 +756,7 @@ function renderSide() {
     const list = el('div');
     content.append(list);
     renderFlowList(list, state.ws, state.flowId, flowListHandlers);
-  } else if (state.section === 'compare') {
-    // How Compare works: behind an info button, closed until asked for.
-    const helpOpen = store.get('compareHelp', false);
-    const setHelp = open => { store.set('compareHelp', open); renderSide(); };
-    actions.append(iconButton('info', 'How Compare works', () => setHelp(!helpOpen), { 'aria-expanded': String(helpOpen), 'aria-pressed': String(helpOpen) }));
-    if (helpOpen) {
-      content.append(el('section', { class: 'compare-help', 'aria-label': 'How Compare works' },
-        el('div', { class: 'compare-help-head' }, icon('info'), el('span', {}, 'How Compare works'),
-          iconButton('x', 'Close', () => setHelp(false), { class: 'ibtn ml-auto' })),
-        el('p', {}, 'Paste a response into ', el('b', {}, 'A'), ' to view it as a tree. Paste another into ', el('b', {}, 'B'), ' to compare them.'),
-        el('ul', {},
-          el('li', {}, 'Key order does not count as a difference'),
-          el('li', {}, 'Arrays are matched by ', el('code', {}, 'id'), ' when they have one'),
-          el('li', {}, 'Right-click a row to ignore a noisy key or copy its path'),
-          el('li', {}, 'The draft is saved on this device only'))));
-    }
-  } else {
+  } else if (state.section === 'mocks') {
     const on = mocksOn();
     actions.append(iconButton('pause', 'Pause all', pauseAll, { disabled: !on.length }));
     const mocks = liveRequests(state.ws).filter(isListedMock);
@@ -854,7 +842,8 @@ function render() {
     if (!stale) state.editor?.flush();
     state.editorFor = item.id;
     state.editor = createRequestEditor($('editor'), item, {
-      missingFor: url => resolveVars(url, envVars(state.ws)).missing,
+      missingFor: draft => resolveRequest(draft, envVars(state.ws)).missing,
+      vars: () => envVars(state.ws),
       onChange: patch => mutate({ type: 'updateRequest', id: item.id, patch }),
       onPendingChange: drawTabs,
       onSend: sendActive,

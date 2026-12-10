@@ -43,3 +43,19 @@ test('flow variables win over the environment', () => {
   assert.deepEqual(withFlowVars({ base: 'x', token: 'env' }, { token: 't', ids: [7, 9] }), { base: 'x', token: 't', ids: '[7,9]' });
   assert.deepEqual(withFlowVars({ a: '1' }), { a: '1' });
 });
+
+test('varQuery finds the open {{ before the caret', async () => {
+  const { varQuery } = await import('../src/lib/vars.js');
+  assert.deepEqual(varQuery('{{ba', 4), { from: 0, query: 'ba' });
+  assert.deepEqual(varQuery('x/{{', 4), { from: 2, query: '' });
+  assert.equal(varQuery('{{base}}/', 9), null);
+  assert.equal(varQuery('{ba', 3), null);
+});
+
+test('applyVar inserts the name and reuses a closing }}', async () => {
+  const { applyVar } = await import('../src/lib/vars.js');
+  assert.deepEqual(applyVar('{{ba/x', 4, 'base'), { value: '{{base}}/x', caret: 8 });
+  assert.deepEqual(applyVar('{{}}/x', 2, 'base'), { value: '{{base}}/x', caret: 8 });
+  assert.deepEqual(applyVar('a {{to}}', 5, 'token'), { value: 'a {{token}}', caret: 11 });
+  assert.equal(applyVar('plain', 5, 'x'), null);
+});

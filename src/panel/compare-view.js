@@ -54,6 +54,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
   const cache = {}; // slot -> { text, parsed, view }; view (treeView) only once a viewer shows it
   let ignore = []; // key names the diff leaves out
   let diffView = null;
+  let helpOpen = false;
   let destroyed = false;
   let rendering = false;
   let waiting = false; // a render held back a frame so "Comparing…" shows
@@ -96,6 +97,28 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
   // A alone beside an empty B: the viewer gets the width and B's box stays narrow.
   const aloneA = () => showsTree('A') && !showsTree('B') && !slotInfo('B').parsed?.error;
 
+  function helpCard() {
+    return el('section', { class: 'compare-help', id: 'compareHelp', 'aria-label': 'How Compare works' },
+      el('div', { class: 'compare-help-head' }, icon('info'), el('span', {}, 'How Compare works'),
+        el('span', { class: 'grow' }), button('Close', 'x', () => setHelp(false), { iconOnly: true })),
+      el('p', {}, 'Paste a response into ', el('b', {}, 'A'), ' to view it as a tree. Paste another into ', el('b', {}, 'B'), ' to compare them.'),
+      el('ul', {},
+        el('li', {}, 'Key order does not count as a difference'),
+        el('li', {}, 'Arrays are matched by ', el('code', {}, 'id'), ' when they have one'),
+        el('li', {}, 'Right-click a row to ignore a noisy key or copy its path'),
+        el('li', {}, 'The draft is saved on this device only')));
+  }
+
+  // Shows or hides the card in place, so a paste box keeps what is being typed.
+  function setHelp(open) {
+    helpOpen = open;
+    container.querySelector(':scope > .compare-help')?.remove();
+    if (open) container.append(helpCard());
+    const info = container.querySelector('.help-toggle');
+    info?.setAttribute('aria-expanded', String(open));
+    if (!open) info?.focus();
+  }
+
   function toolbar() {
     const shown = SLOTS.filter(showsTree);
     const folded = shown.some(s => tree(s).folded());
@@ -108,6 +131,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
       fold,
       other ? el('span', { class: 'tmsg', role: 'status' }, icon('alert'), `Can't compare: ${bad} is not valid JSON`) : null,
       el('span', { class: 'grow' }),
+      button('How Compare works', 'info', () => setHelp(!helpOpen), { iconOnly: true, class: 'ibtn help-toggle', 'aria-expanded': String(helpOpen), 'aria-controls': 'compareHelp' }),
       button('Swap A⇄B', 'swap', swap, { disabled: !text.A && !text.B }),
       el('span', { class: 'sep' }),
       button('Clear', 'trash', clearBoth, { disabled: !text.A.trim() && !text.B.trim(), title: 'Clear A and B' }),
@@ -192,6 +216,7 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
       ignoreChips(ignore, key => changeIgnore(ignore.filter(k => k !== key))),
       el('div', { class: `cols-head${aloneA() ? ' single' : ''}` }, slotHead('A'), slotHead('B')),
       body(),
+      helpOpen ? helpCard() : null,
     ].filter(Boolean);
     // Removing a focused box can report a blur that is not the user leaving it.
     rendering = true;
@@ -296,6 +321,12 @@ export function mountCompareView(container, { storage = chrome.storage.local, is
     const was = shown.some(v => v.folded());
     tree(view.dataset.slot).toggle(Number(row.dataset.row));
     if (shown.some(v => v.folded()) !== was) container.querySelector(':scope > .ctool')?.replaceWith(toolbar());
+  });
+
+  on('keydown', e => {
+    if (e.key !== 'Escape' || !helpOpen) return;
+    e.preventDefault(); // DevTools would open its console drawer
+    setHelp(false);
   });
 
   on('paste', e => {

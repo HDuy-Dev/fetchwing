@@ -48,3 +48,18 @@ export function withFlowVars(envVarsMap, flowVars = {}) {
   }
   return out;
 }
+
+// The `{{partial` being typed just before the caret, or null when the caret isn't inside an open `{{`.
+export function varQuery(text, caret) {
+  const m = /\{\{\s*([^{}\s]*)$/.exec(text.slice(0, caret));
+  return m ? { from: m.index, query: m[1] } : null;
+}
+
+// Replaces that `{{partial` with `{{name}}`, reusing a `}}` already after the caret.
+export function applyVar(text, caret, name) {
+  const q = varQuery(text, caret);
+  if (!q) return null;
+  const rest = text.slice(caret).replace(/^[^{}\s]*\s*\}\}/, '');
+  const value = `${text.slice(0, q.from)}{{${name}}}`;
+  return { value: value + rest, caret: value.length };
+}

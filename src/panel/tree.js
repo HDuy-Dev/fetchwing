@@ -5,6 +5,8 @@ import { el, icon, showMenu } from './ui.js';
 
 // handlers: { onSelect(id), onOpen(id), onRename(id, name), onMove(id, parentId, order),
 //             onNew(type, parentId), onExport(id), onDelete(id), isExpanded(id), toggle(id) }
+const SHORT_METHODS = { PATCH: 'PAT', DELETE: 'DEL', OPTIONS: 'OPT' };
+
 export function renderTree(container, ws, selectedId, handlers) {
   container.textContent = '';
   container.setAttribute('role', 'tree');
@@ -69,11 +71,11 @@ export function renderTree(container, ws, selectedId, handlers) {
       draggable: 'true',
       dataset: { id: item.id },
       style: `--d:${depth}`,
+      title: item.type === 'request' ? item.url || undefined : undefined,
     },
-    isContainer ? el('span', { class: 'caret', 'aria-hidden': 'true' }, expanded ? '▾' : '▸') : null,
-    item.type === 'folder' ? icon('folder', 'folder-icon') : null,
-    item.type === 'request' ? el('span', { class: `m ${item.method}` }, item.method) : null,
-    el('span', { class: 'name', title: item.name }, item.name),
+    isContainer ? icon(item.type + (expanded ? 'Open' : ''), 'folder-icon') : null,
+    item.type === 'request' ? el('span', { class: `m ${item.method}` }, SHORT_METHODS[item.method] ?? item.method) : null,
+    el('span', { class: 'name', title: item.type === 'request' && item.url ? `${item.name}\n${item.url}` : item.name }, item.name),
     item.type === 'request' && item.mock.enabled ? el('span', { class: 'mdot', title: 'Mock on', 'aria-label': 'Mock on' }) : null);
 
     row.addEventListener('click', e => {

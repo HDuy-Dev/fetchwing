@@ -1,6 +1,6 @@
 /* Compare: paste JSON into A and B, view each as a tree or side by side. Scoped to .compare-main. */
 
-.compare-main { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; container: cmp / inline-size; }
+.compare-main { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; container: cmp / inline-size; }
 
 /* Diff colours. Light mode darkens strings, numbers and line numbers so they pass AA on the tints. */
 [data-mode="dark"] .compare-main {
@@ -13,12 +13,14 @@
   --j-str: #166534; --j-num: #854d0e; --faint: #566579;
 }
 
-/* ---------- sidebar help ---------- */
-.compare-help { margin: 10px; padding: 8px 10px 10px 12px; border: 1px solid var(--divider); border-radius: var(--r-lg); background: var(--surface-2); color: var(--muted); font-size: 12px; line-height: 1.6; }
+/* Compare has no sidebar. */
+.app.no-side .side, .app.no-side .side-splitter, .app.no-side .drawer-toggle { display: none !important; }
+
+/* ---------- help card, under the toolbar's info button ---------- */
+.compare-help { position: absolute; top: 44px; right: 8px; z-index: 6; width: min(300px, calc(100% - 16px)); max-height: calc(100% - 52px); overflow: auto; box-shadow: var(--shadow); padding: 8px 10px 10px 12px; border: 1px solid var(--divider); border-radius: var(--r-lg); background: var(--surface-2); color: var(--muted); font-size: 12px; line-height: 1.6; }
 .compare-help-head { display: flex; align-items: center; gap: 6px; margin: 0 -4px 4px 0; color: var(--text); font-weight: 600; }
-.compare-help-head .i { width: 14px; height: 14px; color: var(--accent); }
-.compare-help-head .ibtn { width: 24px; height: 24px; }
-.compare-help-head .ibtn .i { color: inherit; }
+.compare-help-head > .i { width: 14px; height: 14px; color: var(--accent); }
+.compare-main .compare-help-head .ibtn { height: 24px; min-width: 24px; padding: 0; }
 .compare-help p { margin: 0; }
 .compare-help ul { margin: 6px 0 0; padding-left: 16px; }
 .compare-help code { font: 11.5px var(--mono); color: var(--text); }

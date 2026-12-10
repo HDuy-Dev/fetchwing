@@ -151,10 +151,10 @@ const formatJsonText = async (text, cursor) => {
 
 // options: { doc, onChange(text), onBlur(), getInputs(), onFormatError(message),
 //            language ('javascript' | 'json'), placeholder, completions (a CodeMirror source),
-//            label, dataKey, formatOnPaste, keys (extra key bindings, checked first) }
+//            label, dataKey, formatOnPaste, keys (extra key bindings, checked first), marks (extra extensions) }
 export function createCodeEditor({
   doc = '', onChange, onBlur, getInputs = () => [], onFormatError, language = 'javascript',
-  placeholder: hint = SCRIPT_PLACEHOLDER, completions: source, label = 'Script', dataKey = 'script', formatOnPaste = false, keys = [],
+  placeholder: hint = SCRIPT_PLACEHOLDER, completions: source, label = 'Script', dataKey = 'script', formatOnPaste = false, keys = [], marks = [],
 }) {
   const isJson = language === 'json';
   const formatText = isJson ? formatJsonText : formatScript;
@@ -180,7 +180,7 @@ export function createCodeEditor({
         lineNumbers(), highlightActiveLineGutter(), foldGutter(), codeFolding(), highlightSpecialChars(), history(), drawSelection(),
         indentOnInput(), bracketMatching(), closeBrackets(), highlightActiveLine(),
         EditorState.tabSize.of(2),
-        ...(isJson ? [json(), syntaxHighlighting(jsonHighlight)] : [
+        ...(isJson ? [json(), syntaxHighlighting(jsonHighlight), source ? autocompletion({ override: [source], icons: false }) : []] : [
           javascript(),
           javascriptLanguage.data.of({ autocomplete: source ?? completions(getInputs) }),
           autocompletion({ activateOnTyping: true, icons: false }),
@@ -189,6 +189,7 @@ export function createCodeEditor({
         hint ? placeholder(hint) : [],
         keymap.of([...keys, formatKey, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
         theme,
+        marks,
         EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false', 'data-key': dataKey }),
         EditorView.updateListener.of(u => {
           if (u.docChanged && u.transactions.some(tr => !tr.annotation(Transaction.remote))) onChange?.(u.state.doc.toString());

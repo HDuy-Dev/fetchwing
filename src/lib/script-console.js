@@ -13,3 +13,6 @@ export function consoleEntries(result, { secretKeys, envSaved }) {
   }
   return entries;
 }
+
+// Splits log text around http(s) URLs: odd indexes are the URLs. Trailing punctuation stays plain text.
+export const splitLinks = text => String(text).split(/(https?:\/\/[^\s"'<>`]*[^\s"'<>`.,;:!?)\]}])/);

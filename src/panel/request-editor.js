@@ -1,10 +1,11 @@
 // Request editor: method + URL + Send, missing-variable warning, Docs / Params / Headers / Body / Script.
 
-import { el, icon, debounce, METHODS, toast } from './ui.js';
+import { el, icon, debounce, METHODS, toast, showMenu } from './ui.js';
 import { BODY_MODES, bodyBadge, bodylessWarning, blankRowLabels } from '../lib/body-view.js';
 import { reformatted } from '../lib/json-format.js';
 import { createCodeEditor, requestCompletions } from './code-editor.js';
 import { createRichText, hasText } from './rich-text.js';
+import { varCompletions, varMarks, refreshVarMarks, withVarMarks } from './var-suggest.js';
 
 const BODY_HINTS = {
   urlencoded: 'Sent as key=value&key2=value2.',
@@ -34,11 +35,11 @@ export function joinUrl(base, rows) {
   return query ? `${base}?${query}` : base;
 }
 
-// opts: { onChange(patch), onSend(), onCancel(), onAddVar(name), missingFor(url): string[], onPendingChange() }
+// opts: { onChange(patch), onSend(), onCancel(), onAddVar(name), missingFor(draft): string[], vars(): {name: value}, onPendingChange() }
 export function createRequestEditor(container, request, opts) {
   const draft = structuredClone({ method: request.method, url: request.url, headers: request.headers, body: request.body, script: request.script ?? '', docs: request.docs ?? null });
   const save = debounce(() => { opts.onChange(structuredClone(draft)); opts.onPendingChange?.(); }, 300);
-  const touch = () => { save(); opts.onPendingChange?.(); };
+  const touch = () => { save(); updateMissing(); opts.onPendingChange?.(); };
   let tab = hasText(draft.docs) ? 'docs' : 'params';
   let busy = false;
   // The tab's editor (CodeMirror or Tiptap), destroyed when the tab is redrawn.
@@ -46,9 +47,15 @@ export function createRequestEditor(container, request, opts) {
   container.disposeEditor?.();
   container.disposeEditor = () => { tabEditor?.destroy(); tabEditor = null; };
 
-  const methodSel = el('select', { 'aria-label': 'Method', class: `m ${draft.method}` },
-    METHODS.map(m => el('option', { value: m, selected: m === draft.method }, m)));
+  const methodSel = el('button', { type: 'button', class: 'method-btn', 'aria-haspopup': 'menu' });
+  const drawMethod = () => {
+    methodSel.className = `method-btn m ${draft.method}`;
+    methodSel.setAttribute('aria-label', `Method: ${draft.method}`);
+    methodSel.replaceChildren(draft.method, icon('chevron'));
+  };
+  drawMethod();
   const urlInput = el('input', { type: 'text', value: draft.url, placeholder: 'https://api.example.com/path or {{base}}/path', 'aria-label': 'URL', spellcheck: 'false' });
+  const urlField = withVarMarks(urlInput, opts.vars);
   const sendBtn = el('button', { class: 'send', type: 'button', title: 'Send (⌘↵)' }, 'Send');
   const missingEl = el('div', { class: 'var-warning', role: 'status', hidden: true });
   const tabsEl = el('div', { class: 'subtabs', role: 'tablist' });
@@ -63,7 +70,7 @@ export function createRequestEditor(container, request, opts) {
   };
 
   const updateMissing = () => {
-    const missing = opts.missingFor(draft.url);
+    const missing = opts.missingFor(draft);
     missingEl.textContent = '';
     missingEl.hidden = !missing.length;
     if (!missing.length) return;
@@ -71,15 +78,21 @@ export function createRequestEditor(container, request, opts) {
       el('button', { type: 'button', class: 'ibtn', 'aria-label': `Add variable ${missing[0]}`, title: 'Add variable', onclick: () => opts.onAddVar(missing[0]) }, icon('plus')));
   };
 
-  methodSel.addEventListener('change', () => {
-    draft.method = methodSel.value;
-    methodSel.className = `m ${draft.method}`;
+  const pickMethod = method => {
+    methodSel.focus();
+    if (method === draft.method) return;
+    draft.method = method;
+    drawMethod();
     updateBodyWarning();
     touch();
+  };
+  methodSel.addEventListener('click', () => {
+    const box = methodSel.getBoundingClientRect();
+    showMenu(box.left, box.bottom + 4, METHODS.map(m => ({ label: m, className: `m ${m}${m === draft.method ? ' on' : ''}`, action: () => pickMethod(m) })));
+    document.querySelector('#menu .on')?.focus();
   });
   urlInput.addEventListener('input', () => {
     draft.url = urlInput.value;
-    updateMissing();
     if (tab === 'params') { renderTab(); drawTabs(); }
     touch();
   });
@@ -127,8 +140,8 @@ export function createRequestEditor(container, request, opts) {
             type: 'checkbox', class: 'cbx', checked: row.enabled !== false, 'aria-label': 'Enabled',
             onchange: e => { row.enabled = e.target.checked; onEdit(); },
           }) : null),
-          el('td', {}, input('key')),
-          el('td', {}, input('value')),
+          el('td', {}, withVarMarks(input('key'), opts.vars)),
+          el('td', {}, withVarMarks(input('value'), opts.vars)),
           el('td', { class: 'act' }, isBlank ? null : el('button', {
             type: 'button', class: 'ibtn row-x', 'aria-label': 'Remove row', title: 'Remove',
             onclick: () => { rows.splice(i, 1); onEdit(); draw(); },
@@ -156,7 +169,7 @@ export function createRequestEditor(container, request, opts) {
         onEdit: () => {
           draft.url = joinUrl(base, rows);
           urlInput.value = draft.url;
-          updateMissing();
+          urlField.paint();
           drawTabs();
           touch();
         },
@@ -246,6 +259,8 @@ export function createRequestEditor(container, request, opts) {
         dataKey: 'body',
         placeholder: JSON_PLACEHOLDER,
         formatOnPaste: true,
+        completions: varCompletions(() => Object.keys(opts.vars())),
+        marks: varMarks(opts.vars),
         onChange: text => { draft.body.raw = text; touch(); },
         onFormatError: formatError,
         keys: sendKey,
@@ -255,7 +270,7 @@ export function createRequestEditor(container, request, opts) {
       const area = el('textarea', { class: 'code-area', spellcheck: 'false', 'aria-label': 'Body', placeholder: TEXT_PLACEHOLDER });
       area.value = draft.body.raw;
       area.addEventListener('input', () => { draft.body.raw = area.value; touch(); });
-      tabBody.append(area);
+      tabBody.append(withVarMarks(area, opts.vars));
     } else {
       tabBody.append(kvTable(draft.body.fields, { withEnabled: true, onEdit: () => touch() }),
         el('div', { class: 'hint body-note' }, BODY_HINTS[mode]));
@@ -280,7 +295,7 @@ export function createRequestEditor(container, request, opts) {
 
   container.textContent = '';
   container.append(
-    el('div', { class: 'urlbar' }, el('div', { class: 'urlgroup' }, methodSel, urlInput), sendBtn),
+    el('div', { class: 'urlbar' }, el('div', { class: 'urlgroup' }, methodSel, urlField), sendBtn),
     missingEl,
     tabsEl,
     tabBody,
@@ -301,6 +316,11 @@ export function createRequestEditor(container, request, opts) {
       else sendBtn.append('Send');
       sendBtn.title = on ? 'Cancel' : 'Send (⌘↵)';
     },
-    refreshMissing: updateMissing,
+    // The environment changed: recheck which variables exist.
+    refreshMissing() {
+      updateMissing();
+      container.querySelectorAll('.var-field').forEach(f => f.paint());
+      if (tab === 'body' && draft.body.mode === 'json') tabEditor?.view.dispatch({ effects: refreshVarMarks.of(null) });
+    },
   };
 }
