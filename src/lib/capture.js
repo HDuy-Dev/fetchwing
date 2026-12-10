@@ -137,3 +137,12 @@ export function displayName(url) {
   const last = pathname.split('/').filter(Boolean).pop();
   return (last ? last + (pathname.endsWith('/') ? '/' : '') : host) + search;
 }
+
+// Which icon a row gets: the failure first, then what came back, then what was asked for.
+const MIME_KINDS = [[/json/, 'json'], [/javascript|ecmascript/, 'script'], [/css/, 'style'], [/^image\//, 'image'], [/font/, 'font'], [/^(audio|video)\//, 'media'], [/^text\/|xml/, 'doc']];
+const TYPE_KINDS = { document: 'doc', script: 'script', stylesheet: 'style', image: 'image', font: 'font', media: 'media' };
+export function fileKind({ status, type, responseHeaders }) {
+  if (!status || status >= 400) return 'error';
+  const mime = (responseHeaders.find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '').toLowerCase();
+  return MIME_KINDS.find(([re]) => re.test(mime))?.[1] ?? TYPE_KINDS[type] ?? 'other';
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl, displayName } from '../src/lib/capture.js';
+import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl, displayName, fileKind } from '../src/lib/capture.js';
 import { parseCurl } from '../src/lib/curl.js';
 
 const entry = { time: 84.4, _resourceType: 'xhr',
@@ -171,4 +171,13 @@ test('a row is named like the Network tab: last segment and query', () => {
   assert.equal(displayName('https://a.dev/'), 'a.dev');
   assert.equal(displayName('https://a.dev/?q=1'), 'a.dev?q=1');
   assert.equal(displayName('data:text/plain,hi'), 'data:text/plain,hi');
+});
+
+test('the row icon follows the response, like the Network tab', () => {
+  const of = (mime, extra = {}) => fileKind({ status: 200, type: 'fetch', responseHeaders: mime ? [['Content-Type', mime]] : [], ...extra });
+  assert.deepEqual(['application/json; charset=utf-8', 'application/problem+json', 'text/html', 'text/plain', 'text/javascript', 'application/javascript', 'text/css', 'image/svg+xml', 'font/woff2', 'application/font-woff', 'video/mp4', 'application/octet-stream'].map(m => of(m)),
+    ['json', 'json', 'doc', 'doc', 'script', 'script', 'style', 'image', 'font', 'font', 'media', 'other']);
+  assert.deepEqual(['document', 'script', 'stylesheet', 'image', 'fetch'].map(type => of('', { type })), ['doc', 'script', 'style', 'image', 'other']);
+  assert.equal(of('application/json', { status: 404 }), 'error');
+  assert.equal(of('application/json', { status: 0 }), 'error');
 });

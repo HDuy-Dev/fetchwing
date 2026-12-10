@@ -2,7 +2,7 @@
 
 import { el, icon, iconButton, toast } from './ui.js';
 import { renderJsonView, parseJson } from './json-view.js';
-import { filterRecords, isWebUrl, shortUrl, displayName } from '../lib/capture.js';
+import { filterRecords, isWebUrl, shortUrl, displayName, fileKind } from '../lib/capture.js';
 
 // The headers people actually look for; the rest stay behind "Show all".
 const KEY_HEADERS = new Set(['content-type', 'cache-control', 'location', 'set-cookie', 'access-control-allow-origin', 'authorization', 'cookie']);
@@ -11,7 +11,8 @@ const queryOf = url => (isWebUrl(url) ? [...new URL(url).searchParams] : []);
 const statusClass = s => (s >= 400 || !s ? 'err' : s >= 300 ? 'redirect' : 'ok');
 const statusText = s => s || '(failed)';
 const timeText = ms => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`);
-const shortMethod = m => ({ DELETE: 'DEL', OPTIONS: 'OPT' })[m] ?? m;
+// The icon for each kind of response; its colour comes from the kind in CSS.
+const KIND_ICONS = { json: 'fileJson', doc: 'fileDoc', script: 'fileScript', style: 'fileStyle', image: 'fileImage', font: 'fileFont', media: 'fileMedia', other: 'fileOther', error: 'fileError' };
 const hasPayload = r => Boolean(r.requestBody) || queryOf(r.url).length > 0;
 
 // `memory` is the caller's object: what the user chose survives leaving the section and coming back.
@@ -40,6 +41,9 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     el('button', { type: 'button', class: 'btn', onclick: () => { picked.clear(); draw(); } }, 'Cancel'));
 
   const list = el('div', { class: 'cap-list', role: 'grid', 'aria-label': 'Captured requests', 'aria-multiselectable': 'true' });
+  const columns = el('div', { class: 'cap-cols', role: 'row' },
+    ['Name', 'Method', 'Status', 'Type', 'Time'].map(name => el('span', { role: 'columnheader' }, name)));
+  list.append(columns);
   const empty = el('div', { class: 'pane-hint cap-empty', hidden: true });
   const detail = el('aside', { class: 'cap-detail', 'aria-label': 'Request details', hidden: true });
   const body = el('div', { class: 'cap-body' }, list, empty, detail);
@@ -55,12 +59,15 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   function rowFor(r) {
     const name = displayName(r.url);
     const box = el('input', { type: 'checkbox', class: 'cbx', tabindex: '-1', 'aria-label': `Select ${r.method} ${name}`, onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? picked.add(r.id) : picked.delete(r.id); draw(); } });
-    const row = el('div', { class: 'cap-row', role: 'row', tabindex: '-1', title: shortUrl(r.url), dataset: { id: r.id } },
-      el('span', { role: 'gridcell' }, box),
-      el('span', { role: 'gridcell', class: `m ${r.method}` }, shortMethod(r.method)),
-      el('span', { role: 'gridcell', class: `cap-path${r.status >= 400 || !r.status ? ' err' : ''}` }, r.mockId !== null ? el('span', { class: 'tag', title: 'Answered by a mock' }, 'MOCK') : null,
+    const kind = fileKind(r);
+    const row = el('div', { class: `cap-row${kind === 'error' ? ' failed' : ''}`, role: 'row', tabindex: '-1', title: shortUrl(r.url), dataset: { id: r.id } },
+      el('span', { role: 'gridcell', class: 'cap-name' },
+        el('span', { class: 'lead' }, icon(KIND_ICONS[kind], `file k-${kind}`), box),
+        r.mockId !== null ? el('span', { class: 'tag', title: 'Answered by a mock' }, 'MOCK') : null,
         el('span', { class: 'p' }, name)),
-      el('span', { role: 'gridcell', class: `code${r.status >= 400 || !r.status ? ' err' : ''}` }, statusText(r.status)),
+      el('span', { role: 'gridcell' }, r.method),
+      el('span', { role: 'gridcell' }, statusText(r.status)),
+      el('span', { role: 'gridcell', class: 'type' }, r.type),
       el('span', { role: 'gridcell', class: 'num' }, timeText(r.time)));
     row.addEventListener('click', () => open(r.id));
     row.addEventListener('contextmenu', e => {
@@ -102,7 +109,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       let row = rows.get(r.id);
       if (!row) rows.set(r.id, row = rowFor(r));
       // Moving a row that is already in place would drop its focus.
-      if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
+      if (list.children[i + 1] !== row) list.insertBefore(row, list.children[i + 1] ?? null);
       row.setAttribute('aria-selected', String(picked.has(r.id)));
       row.querySelector('.cbx').checked = picked.has(r.id);
       r.id === openId ? row.setAttribute('aria-current', 'true') : row.removeAttribute('aria-current');

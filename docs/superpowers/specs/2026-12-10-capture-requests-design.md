@@ -56,7 +56,7 @@ A mocked row shows only the headers the page itself set, not those the browser w
 
 ### Panel view
 
-As in the mockup: a `capture` rail section, no sidebar, list beside details (details replace the list under 720px). Filter by URL, `Fetch/XHR` (default) or `All`. Checkboxes appear on hover. Right-click menu on a row. Keyboard: arrows, Home/End, Space, Enter; arrows across the detail tabs. Detail response uses the existing JSON tree. New code goes in `src/panel/capture-view.js` and `capture.css`; pure logic in `src/lib/capture.js`.
+As in the mockup: a `capture` rail section, no sidebar, list beside details (details replace the list under 720px). The list is laid out like the Network tab: Name (icon by response type, last URL segment and query), Method, Status, Type, Time; only Name while details are open. Filter by URL, `Fetch/XHR` (default) or `All`. Checkboxes appear on hover. Right-click menu on a row. Keyboard: arrows, Home/End, Space, Enter; arrows across the detail tabs. Detail response uses the existing JSON tree. New code goes in `src/panel/capture-view.js` and `capture.css`; pure logic in `src/lib/capture.js`.
 
 ### Actions
 
