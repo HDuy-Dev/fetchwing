@@ -283,3 +283,22 @@ test('an unfinished request is not a failure, and cannot be mocked', () => {
   assert.equal(displayName('ws://localhost:3000/ws'), 'ws');
   assert.deepEqual(filterRecords([{ url: 'ws://a/', type: 'websocket' }], { query: '', type: 'socket' }).length, 1);
 });
+
+test('rows are ordered by when the request started, not when it finished', () => {
+  const store = createCaptureStore();
+  const rec = started => ({ url: `https://a.dev/${started}`, started });
+  store.add(rec(300)); store.add(rec(100)); store.add(rec(200));
+  assert.deepEqual(store.records().map(r => r.started), [100, 200, 300]);
+});
+
+test('the order follows the Network tab: when the request left the queue, not when it was issued', () => {
+  const store = createCaptureStore();
+  const har = (name, at, queued) => toRecord({ ...entry, startedDateTime: new Date(at).toISOString(), request: { ...entry.request, url: `https://a.dev/${name}` }, timings: { _blocked_queueing: queued } }, '', '');
+  store.add(har('queued', 1000, 120));
+  store.add(har('later', 1050, 2));
+  assert.deepEqual(store.records().map(r => r.url.slice(14)), ['later', 'queued']);
+  store.sync([{ ...har('slow', 1010, undefined), pending: true }]);
+  assert.deepEqual(store.records().map(r => r.url.slice(14)), ['slow', 'later', 'queued']);
+  store.add(har('slow', 1010, 200)); // its timing is known once it ends
+  assert.deepEqual(store.records().map(r => r.url.slice(14)), ['later', 'queued', 'slow']);
+});

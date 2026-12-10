@@ -11,9 +11,9 @@ const pairs = list => (Array.isArray(list) ? list : []).filter(p => Array.isArra
   .slice(0, 200).map(([k, v]) => [cut(k), cut(v)]);
 
 // shortcut: the cap counts characters, not bytes; close enough for a memory guard.
-function record({ method, url, status, time, type, requestHeaders, requestBody, responseHeaders, bodyText, binary = false, tooLarge = text(bodyText).length > MAX_DISPLAY_BYTES, mockId = null, started = Date.now() }) {
+function record({ method, url, status, time, type, requestHeaders, requestBody, responseHeaders, bodyText, binary = false, tooLarge = text(bodyText).length > MAX_DISPLAY_BYTES, mockId = null, started = Date.now(), order = started }) {
   return {
-    started, method, url, status, time: Math.max(0, Math.round(Number(time) || 0)), type,
+    started, order, method, url, status, time: Math.max(0, Math.round(Number(time) || 0)), type,
     requestHeaders, requestBody: text(requestBody).slice(0, MAX_DISPLAY_BYTES), responseHeaders,
     bodyText: tooLarge || binary ? '' : text(bodyText), binary, tooLarge, mockId,
   };
@@ -31,6 +31,8 @@ export function toRecord(entry, content, encoding, skip = null) {
   return record({
     method: entry.request.method, url: entry.request.url, status: entry.response.status, time: entry.time, type: entry._resourceType,
     started: Date.parse(entry.startedDateTime) || Date.now(),
+    // The Network tab sorts by when the request left the queue; the HAR gives that as a delay.
+    order: (Date.parse(entry.startedDateTime) || Date.now()) + Math.max(0, entry.timings?._blocked_queueing || 0),
     requestHeaders: headers(entry.request.headers), requestBody: entry.request.postData?.text,
     responseHeaders: headers(entry.response.headers), bodyText: content, binary: skip === 'binary' || encoding === 'base64', ...(skip === 'tooLarge' && { tooLarge: true }),
   });
@@ -55,17 +57,20 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
   const listeners = new Set();
   const changed = () => listeners.forEach(fn => fn());
   const keyOf = r => `${r.started} ${r.method} ${r.url}`; // the same in a HAR entry and a finished one
+  // As the Network tab lists them; requests are reported in the order they end.
+  const sorted = records => records.sort((x, y) => (x.order ?? x.started ?? 0) - (y.order ?? y.started ?? 0));
   const append = recs => {
-    const next = [...list, ...recs.map(r => ({ ...r, id: ++nextId }))];
+    const next = sorted([...list, ...recs.map(r => ({ ...r, id: ++nextId }))]);
     list = next.slice(-limit);
     if (next.length > limit) since = Math.max(since, list[0].started || 0); // don't let sync() bring them back
   };
-  const replace = (at, rec) => { list = list.with(at, { ...rec, id: list[at].id }); };
+  const replace = (at, rec) => list.with(at, { ...rec, id: list[at].id });
   return {
     add(rec) {
       if (!rec || !on || rec.started < since) return;
       const waiting = list.findIndex(r => r.pending && keyOf(r) === keyOf(rec));
-      waiting < 0 ? append([rec]) : replace(waiting, rec);
+      if (waiting < 0) append([rec]);
+      else list = sorted(replace(waiting, rec));
       changed();
     },
     // Placeholders for what the Network log has and no finished request has reported yet.
@@ -73,15 +78,17 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
       if (!on) return;
       const at = new Map(list.map((r, i) => [keyOf(r), i]));
       const fresh = [];
-      let updated = false;
+      let updated = list;
       for (const rec of recs) {
         if (rec.started < since) continue;
         const i = at.get(keyOf(rec));
         if (i === undefined) fresh.push(rec);
-        else if (list[i].pending && list[i].status !== rec.status) { replace(i, rec); updated = true; }
+        else if (list[i].pending && (list[i].status !== rec.status || list[i].order !== rec.order)) updated = updated.with(i, { ...rec, id: list[i].id });
       }
+      const moved = updated !== list;
+      if (moved) list = sorted([...updated]); // indexes in `at` are used up by now
       if (fresh.length) append(fresh);
-      if (fresh.length || updated) changed();
+      if (fresh.length || moved) changed();
     },
     clear() { list = []; since = Math.max(since, Date.now()); changed(); },
     records: () => list,
