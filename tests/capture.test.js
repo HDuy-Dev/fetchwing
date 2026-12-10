@@ -302,3 +302,27 @@ test('the order follows the Network tab: when the request left the queue, not wh
   store.add(har('slow', 1010, 200)); // its timing is known once it ends
   assert.deepEqual(store.records().map(r => r.url.slice(14)), ['later', 'queued', 'slow']);
 });
+
+test('Preserve log on in the Network tab shows as on here, without changing our own setting', () => {
+  let entries = [{ ...harEntry('https://a.dev/1', Date.now()), pageref: 'page_1' }, { ...harEntry('https://a.dev/2', Date.now()), pageref: 'page_2' }];
+  let navigated;
+  const network = { getHAR: cb => cb({ entries }), onNavigated: { addListener: fn => { navigated = fn; } } };
+  const store = createCaptureStore();
+  followNavigation(network, store);
+  navigated();
+  assert.deepEqual([store.networkPreserves(), store.preserve()], [true, false]);
+  entries = [entries[1], { ...harEntry('https://a.dev/3', Date.now()), pageref: 'page_2' }];
+  syncUnfinished(network, store);
+  assert.equal(store.networkPreserves(), false);
+});
+
+test('the oldest request in the Network log decides, wherever it sits in the list', () => {
+  const at = Date.parse('2026-12-10T10:00:00.000Z');
+  let navigated;
+  const entries = [{ ...harEntry('https://a.dev/new', at + 5000), pageref: 'page_2' }, { ...harEntry('https://a.dev/old', at), pageref: 'page_1' }];
+  const store = createCaptureStore();
+  followNavigation({ getHAR: cb => cb({ entries }), onNavigated: { addListener: fn => { navigated = fn; } } }, store);
+  store.add({ url: 'https://a.dev/old', started: at });
+  navigated();
+  assert.equal(store.records().length, 1);
+});

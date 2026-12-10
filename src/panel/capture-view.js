@@ -28,10 +28,12 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   // The same two buttons, in the same place, as the Network tab's.
   const recBtn = iconButton('record', 'Record requests', () => store.setRecording(!store.recording()), { class: 'ibtn rec' });
   const clearBtn = iconButton('clear', 'Clear', () => { picked.clear(); openId = null; store.clear(); });
+  const preserveLabel = el('label', { class: 'cap-check' });
   const preserve = el('input', { type: 'checkbox', class: 'cbx', onchange: () => {
     store.setPreserve(preserve.checked);
     localStorage.setItem('fw.preserveLog', preserve.checked ? '1' : '0');
   } });
+  preserveLabel.append(preserve, 'Preserve log');
   const filter = el('input', { type: 'search', class: 'cap-filter', value: query, placeholder: 'Filter by URL', 'aria-label': 'Filter by URL', oninput: () => { query = filter.value; draw(); } });
   const chips = TYPE_FILTERS.map(([value, label]) =>
     el('button', { type: 'button', class: 'chip', dataset: { type: value }, 'aria-pressed': String(value === type), onclick: () => {
@@ -60,7 +62,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   const body = el('div', { class: 'cap-body' }, list, empty, detail);
 
   container.replaceChildren(el('div', { class: 'cap' },
-    el('div', { class: 'cap-bar' }, recBtn, clearBtn, el('label', { class: 'cap-check' }, preserve, 'Preserve log'), filter, el('div', { class: 'chips', role: 'group', 'aria-label': 'Request type' }, chips)),
+    el('div', { class: 'cap-bar' }, recBtn, clearBtn, preserveLabel, filter, el('div', { class: 'chips', role: 'group', 'aria-label': 'Request type' }, chips)),
     selBar, body, count));
 
   // ---- list ----
@@ -292,7 +294,10 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       recBtn.replaceChildren(icon(store.recording() ? 'record' : 'recordOff'));
       recBtn.title = store.recording() ? 'Stop recording requests' : 'Record requests';
     }
-    preserve.checked = store.preserve();
+    const fromNetwork = store.networkPreserves();
+    preserve.checked = store.preserve() || fromNetwork;
+    preserve.disabled = fromNetwork; // unticking here couldn't drop what the Network tab keeps
+    preserveLabel.title = fromNetwork ? 'Preserve log is on in the Network tab' : '';
     const shown = shownPicked();
     const hidden = picked.size - shown.length;
     selBar.hidden = !picked.size;

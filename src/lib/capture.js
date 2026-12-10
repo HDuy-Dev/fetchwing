@@ -52,6 +52,7 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
   let list = [];
   let on = true;
   let keep = Boolean(preserve);
+  let inherited = false; // the Network tab is preserving its log
   let since = 0; // requests that started before this belong to a page that is gone
   let nextId = 0;
   const listeners = new Set();
@@ -100,6 +101,12 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
       changed();
     },
     preserve: () => keep,
+    networkPreserves: () => inherited,
+    setNetworkPreserves(value) {
+      if (value === inherited) return;
+      inherited = value;
+      changed();
+    },
     setPreserve(value) { keep = Boolean(value); changed(); },
     recording: () => on,
     setRecording(value) {
@@ -207,17 +214,26 @@ export function fileKind({ status, type, responseHeaders, pending }) {
   return MIME_KINDS.find(([re]) => re.test(mime))?.[1] ?? TYPE_KINDS[type] ?? 'other';
 }
 
+// Extensions can't read the Network tab's Preserve log box, but its log shows it: requests from
+// more than one page are only there when it is on. So it is known after the first navigation.
+const readPreserve = (log, store) => store.setNetworkPreserves(new Set((log?.entries ?? []).map(e => e.pageref).filter(Boolean)).size > 1);
+
 // The Network tab starts its log over on a real load, not on pushState or #hash. Its oldest entry
 // says since when, on the same clock as ours. Asking the page itself fails: right after a
 // navigation it often has no execution context yet.
 export function followNavigation(network, store) {
   network.onNavigated.addListener(() => network.getHAR(log => {
-    const oldest = log?.entries?.[0];
-    if (oldest) store.newPage(Date.parse(oldest.startedDateTime));
+    readPreserve(log, store);
+    // Not the first entry: with Preserve log on, the new page's requests are listed before the old.
+    const oldest = Math.min(...(log?.entries ?? []).map(e => Date.parse(e.startedDateTime)));
+    if (Number.isFinite(oldest)) store.newPage(oldest);
   }));
 }
 
 // The extension API only reports a request once it ends; the Network log also has the ones that haven't.
 export function syncUnfinished(network, store) {
-  network.getHAR(log => store.sync((log?.entries ?? []).map(entry => ({ ...toRecord(entry, '', ''), pending: true }))));
+  network.getHAR(log => {
+    readPreserve(log, store);
+    store.sync((log?.entries ?? []).map(entry => ({ ...toRecord(entry, '', ''), pending: true })));
+  });
 }
