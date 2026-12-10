@@ -139,7 +139,7 @@ $('logoMark').append(icon('logo'));
 $('searchBox').append(icon('search'), el('span', {}, 'Search requests'), el('span', { class: 'ml-auto mono', style: 'font-size:11px' }, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'));
 $('settingsBtn').append(icon('gear'));
 $('drawerToggle').append(icon('menu'));
-const RAIL = { collections: ['folder', 'Collections'], environments: ['layers', 'Environments'], mocks: ['mock', 'Mocks'], flows: ['flow', 'Flows'], compare: ['compare', 'Compare'], capture: ['capture', 'Capture'] };
+const RAIL = { collections: ['folder', 'Collections'], environments: ['layers', 'Environments'], mocks: ['mock', 'Mocks'], flows: ['flow', 'Flows'], compare: ['compare', 'Compare'], capture: ['capture', 'Network⁺'] };
 // Capture needs the DevTools network API, which the popup's editor window doesn't have.
 if (!chrome.devtools) document.querySelector('.rail [data-section="capture"]').hidden = true;
 document.querySelectorAll('.rail [data-section]').forEach(btn => {

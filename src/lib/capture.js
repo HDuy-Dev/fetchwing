@@ -132,8 +132,8 @@ export const CAPTURED_NAME = 'Captured';
 export const capturedCollection = ws => Object.values(ws.items)
   .find(i => i.type === 'collection' && !i.deleted && i.name === CAPTURED_NAME) ?? null;
 
-// The section to reopen on: Capture needs DevTools, which the popup's editor window lacks.
-export const startSection = (stored, hasDevtools) => (stored === 'capture' && !hasDevtools ? 'collections' : stored);
+// Fetchwing opens on Network+ in DevTools; the popup's editor window can't show it and reopens where it was.
+export const startSection = (stored, hasDevtools) => (hasDevtools ? 'capture' : stored === 'capture' ? 'collections' : stored);
 
 // A data: URL can be megabytes long; show only its start.
 export const shortUrl = url => (isWebUrl(url) || url.length <= 200 ? url : `${url.slice(0, 200)}…`);

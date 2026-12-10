@@ -131,9 +131,10 @@ test('every field of a forged hit is capped', () => {
   assert.ok(r.requestHeaders[0][0].length <= 8192 && r.requestHeaders[0][1].length <= 8192);
 });
 
-test('the Capture section is not restored where there is no DevTools', () => {
+test('Network+ opens first in DevTools and never where there is none', () => {
+  assert.equal(startSection('flows', true), 'capture');
+  assert.equal(startSection('collections', true), 'capture');
   assert.equal(startSection('capture', false), 'collections');
-  assert.equal(startSection('capture', true), 'capture');
   assert.equal(startSection('flows', false), 'flows');
 });
 
