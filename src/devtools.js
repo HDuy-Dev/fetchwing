@@ -1,11 +1,15 @@
 // Loaded as soon as DevTools opens: adds the panel and records the inspected page's requests,
 // so nothing is missed while another DevTools tab is in front.
 
-import { toRecord, hitToRecord, createCaptureStore } from './lib/capture.js';
+import { toRecord, hitToRecord, bodySkip, createCaptureStore } from './lib/capture.js';
 
 const store = createCaptureStore();
 
 chrome.devtools.network.onRequestFinished.addListener(entry => {
+  // Reading a body copies it across processes: don't while paused, or for one that won't be shown.
+  if (!store.recording()) return;
+  const skip = bodySkip(entry);
+  if (skip) return store.add(toRecord(entry, '', '', skip));
   entry.getContent((content, encoding) => store.add(toRecord(entry, content, encoding)));
 });
 

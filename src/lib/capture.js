@@ -5,11 +5,12 @@ import { parseCurl } from './curl.js';
 import { isSecretHeader } from './postman.js';
 
 const text = v => (typeof v === 'string' ? v : '');
-const pairs = list => (Array.isArray(list) ? list : []).filter(p => Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string');
+const cut = (v, max = 8192) => text(v).slice(0, max);
+const pairs = list => (Array.isArray(list) ? list : []).filter(p => Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string')
+  .slice(0, 200).map(([k, v]) => [cut(k), cut(v)]);
 
 // shortcut: the cap counts characters, not bytes; close enough for a memory guard.
-function record({ method, url, status, time, type, requestHeaders, requestBody, responseHeaders, bodyText, binary = false, mockId = null }) {
-  const tooLarge = text(bodyText).length > MAX_DISPLAY_BYTES;
+function record({ method, url, status, time, type, requestHeaders, requestBody, responseHeaders, bodyText, binary = false, tooLarge = text(bodyText).length > MAX_DISPLAY_BYTES, mockId = null }) {
   return {
     method, url, status, time: Math.round(Number(time) || 0), type,
     requestHeaders, requestBody: text(requestBody).slice(0, MAX_DISPLAY_BYTES), responseHeaders,
@@ -17,12 +18,19 @@ function record({ method, url, status, time, type, requestHeaders, requestBody, 
   };
 }
 
-export function toRecord(entry, content, encoding) {
+// Bodies not worth asking DevTools for: media is never shown, and an oversized one is not kept.
+export function bodySkip(entry) {
+  const { mimeType = '', size = 0 } = entry.response.content ?? {};
+  if (/^(image(?!\/svg)|font|audio|video)\//i.test(mimeType)) return 'binary';
+  return size > MAX_DISPLAY_BYTES ? 'tooLarge' : null;
+}
+
+export function toRecord(entry, content, encoding, skip = null) {
   const headers = list => list.map(h => [h.name, h.value]);
   return record({
     method: entry.request.method, url: entry.request.url, status: entry.response.status, time: entry.time, type: entry._resourceType,
     requestHeaders: headers(entry.request.headers), requestBody: entry.request.postData?.text,
-    responseHeaders: headers(entry.response.headers), bodyText: content, binary: encoding === 'base64',
+    responseHeaders: headers(entry.response.headers), bodyText: content, binary: skip === 'binary' || encoding === 'base64', ...(skip === 'tooLarge' && { tooLarge: true }),
   });
 }
 
@@ -30,9 +38,9 @@ export function toRecord(entry, content, encoding) {
 export function hitToRecord(hit) {
   if (typeof hit?.method !== 'string' || typeof hit.url !== 'string' || typeof hit.status !== 'number') return null;
   return record({
-    method: hit.method, url: hit.url, status: hit.status, time: hit.time, type: 'fetch',
+    method: cut(hit.method, 16), url: cut(hit.url), status: hit.status, time: hit.time, type: 'fetch',
     requestHeaders: pairs(hit.requestHeaders), requestBody: hit.requestBody,
-    responseHeaders: pairs(hit.responseHeaders), bodyText: hit.bodyText, mockId: text(hit.requestId),
+    responseHeaders: pairs(hit.responseHeaders), bodyText: hit.bodyText, mockId: cut(hit.requestId, 64),
   });
 }
 
@@ -73,10 +81,14 @@ const kept = (headers, drop, keepSecrets) => sendable(headers)
 const quote = v => `'${String(v).replace(/'/g, `'\\''`)}'`;
 
 export function toCurl({ method, url, requestHeaders, requestBody }) {
+  // Like the Network tab: curl sets these itself, and --compressed makes it decode the reply.
+  const headers = sendable(requestHeaders).filter(([k]) => !['host', 'content-length', 'accept-encoding'].includes(k.toLowerCase()));
+  const compressed = requestHeaders.some(([k]) => k.toLowerCase() === 'accept-encoding');
   return [
     `curl -X ${quote(method)} ${quote(url)}`,
-    ...sendable(requestHeaders).map(([k, v]) => `-H ${quote(`${k}: ${v}`)}`),
+    ...headers.map(([k, v]) => `-H ${quote(`${k}: ${v}`)}`),
     ...(requestBody ? [`--data-raw ${quote(requestBody)}`] : []),
+    ...(compressed ? ['--compressed'] : []),
   ].join(' \\\n  ');
 }
 
@@ -106,3 +118,6 @@ export const eligible = (records, kind) => records.filter(r => isWebUrl(r.url) &
 export const CAPTURED_NAME = 'Captured';
 export const capturedCollection = ws => Object.values(ws.items)
   .find(i => i.type === 'collection' && !i.deleted && i.name === CAPTURED_NAME) ?? null;
+
+// The section to reopen on: Capture needs DevTools, which the popup's editor window lacks.
+export const startSection = (stored, hasDevtools) => (stored === 'capture' && !hasDevtools ? 'collections' : stored);

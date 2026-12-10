@@ -28,6 +28,7 @@ import { mountFlowView } from './flow-view.js';
 import { mountCompareView } from './compare-view.js';
 import { mountCaptureView } from './capture-view.js';
 import { createCaptureActions } from './capture-actions.js';
+import { startSection } from '../lib/capture.js';
 import { ensureOrigin } from './permissions.js';
 import { el, icon, iconButton, toast, showMenu, openDialog, dismissDialog, afterDialog } from './ui.js';
 
@@ -61,7 +62,7 @@ const state = {
   ws: null,
   isEditorWindow: false, // set below, once the URL is read
   mockSites: [],
-  section: store.get('section', 'collections'),
+  section: startSection(store.get('section', 'collections'), Boolean(chrome.devtools)),
   selectedId: store.get('selected', null),
   flowId: store.get('flow', null), // the flow shown while the Flows section is active
   flowView: null, // { flowId, view } while a flow is mounted in the main area

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection } from '../src/lib/capture.js';
+import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection } from '../src/lib/capture.js';
 import { parseCurl } from '../src/lib/curl.js';
 
 const entry = { time: 84.4, _resourceType: 'xhr',
@@ -103,4 +103,36 @@ test('finds the live root collection named Captured', () => {
   };
   assert.equal(capturedCollection({ items }).id, 'c');
   assert.equal(capturedCollection({ items: {} }), null);
+});
+
+test('copied cURL asks curl to decompress instead of sending transport headers', () => {
+  const cmd = toCurl({ method: 'GET', url: 'https://a.dev/', requestBody: '', requestHeaders: [['Accept-Encoding', 'gzip, br'], ['Host', 'a.dev'], ['Content-Length', '9'], ['accept', '*/*']] });
+  assert.ok(cmd.includes('--compressed'));
+  assert.ok(!/accept-encoding|host:|content-length/i.test(cmd));
+  assert.deepEqual(parseCurl(cmd).headers.map(h => h.key), ['accept']);
+  assert.ok(!toCurl({ method: 'GET', url: 'https://a.dev/', requestBody: '', requestHeaders: [] }).includes('--compressed'));
+});
+
+test('media and oversized bodies are not fetched at all', () => {
+  const of = (mimeType, size) => bodySkip({ response: { content: { mimeType, size } } });
+  assert.deepEqual(['image/png', 'font/woff2', 'video/mp4', 'audio/ogg'].map(t => of(t, 10)), ['binary', 'binary', 'binary', 'binary']);
+  assert.deepEqual([of('application/json', 10), of('image/svg+xml', 10), bodySkip({ response: {} })], [null, null, null]);
+  assert.equal(of('application/json', 3 * 1024 * 1024), 'tooLarge');
+  const r = toRecord(entry, '', '', 'tooLarge');
+  assert.deepEqual([r.tooLarge, r.binary, r.bodyText], [true, false, '']);
+  assert.equal(toRecord(entry, '', '', 'binary').binary, true);
+});
+
+test('every field of a forged hit is capped', () => {
+  const long = 'x'.repeat(100_000);
+  const r = hitToRecord({ method: long, url: `https://a.dev/${long}`, status: 200, requestHeaders: Array(1000).fill([long, long]), requestId: long });
+  assert.ok(r.method.length <= 16 && r.url.length <= 8192 && r.mockId.length <= 64);
+  assert.equal(r.requestHeaders.length, 200);
+  assert.ok(r.requestHeaders[0][0].length <= 8192 && r.requestHeaders[0][1].length <= 8192);
+});
+
+test('the Capture section is not restored where there is no DevTools', () => {
+  assert.equal(startSection('capture', false), 'collections');
+  assert.equal(startSection('capture', true), 'capture');
+  assert.equal(startSection('flows', false), 'flows');
 });
