@@ -2,24 +2,17 @@
 
 import { el, icon, iconButton, toast } from './ui.js';
 import { renderJsonView, parseJson } from './json-view.js';
-import { filterRecords, isWebUrl, shortUrl } from '../lib/capture.js';
+import { filterRecords, isWebUrl, shortUrl, displayName } from '../lib/capture.js';
 
 // The headers people actually look for; the rest stay behind "Show all".
 const KEY_HEADERS = new Set(['content-type', 'cache-control', 'location', 'set-cookie', 'access-control-allow-origin', 'authorization', 'cookie']);
 
-const urlParts = url => {
-  try {
-    const u = new URL(url);
-    return u.protocol.startsWith('http') ? { host: u.host, path: u.pathname + u.search, query: [...u.searchParams] } : { host: '', path: shortUrl(url), query: [] };
-  } catch {
-    return { host: '', path: shortUrl(url), query: [] };
-  }
-};
+const queryOf = url => (isWebUrl(url) ? [...new URL(url).searchParams] : []);
 const statusClass = s => (s >= 400 || !s ? 'err' : s >= 300 ? 'redirect' : 'ok');
 const statusText = s => s || '(failed)';
 const timeText = ms => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`);
 const shortMethod = m => ({ DELETE: 'DEL', OPTIONS: 'OPT' })[m] ?? m;
-const hasPayload = r => Boolean(r.requestBody) || urlParts(r.url).query.length > 0;
+const hasPayload = r => Boolean(r.requestBody) || queryOf(r.url).length > 0;
 
 // `memory` is the caller's object: what the user chose survives leaving the section and coming back.
 export function mountCaptureView(container, { store, onReload, onRowMenu, onAction, memory = {} }) {
@@ -60,13 +53,13 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   function open(id) { openId = id; draw(); }
 
   function rowFor(r) {
-    const { host, path } = urlParts(r.url);
-    const box = el('input', { type: 'checkbox', class: 'cbx', tabindex: '-1', 'aria-label': `Select ${r.method} ${path}`, onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? picked.add(r.id) : picked.delete(r.id); draw(); } });
+    const name = displayName(r.url);
+    const box = el('input', { type: 'checkbox', class: 'cbx', tabindex: '-1', 'aria-label': `Select ${r.method} ${name}`, onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? picked.add(r.id) : picked.delete(r.id); draw(); } });
     const row = el('div', { class: 'cap-row', role: 'row', tabindex: '-1', title: shortUrl(r.url), dataset: { id: r.id } },
       el('span', { role: 'gridcell' }, box),
       el('span', { role: 'gridcell', class: `m ${r.method}` }, shortMethod(r.method)),
-      el('span', { role: 'gridcell', class: 'cap-path' }, r.mockId !== null ? el('span', { class: 'tag', title: 'Answered by a mock' }, 'MOCK') : null,
-        el('span', { class: 'p' }, path), el('span', { class: 'host' }, host)),
+      el('span', { role: 'gridcell', class: `cap-path${r.status >= 400 || !r.status ? ' err' : ''}` }, r.mockId !== null ? el('span', { class: 'tag', title: 'Answered by a mock' }, 'MOCK') : null,
+        el('span', { class: 'p' }, name)),
       el('span', { role: 'gridcell', class: `code${r.status >= 400 || !r.status ? ' err' : ''}` }, statusText(r.status)),
       el('span', { role: 'gridcell', class: 'num' }, timeText(r.time)));
     row.addEventListener('click', () => open(r.id));
@@ -116,7 +109,6 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       row.tabIndex = row.dataset.id === tabStop ? 0 : -1;
     });
     list.classList.toggle('picking', picked.size > 0);
-    list.classList.toggle('many-hosts', new Set(visible.map(r => urlParts(r.url).host)).size > 1);
   }
 
   function drawEmpty() {
@@ -165,7 +157,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
         allHeaders ? 'Show fewer' : `Show all ${total} headers`));
     },
     Payload(box, r) {
-      const { query: params } = urlParts(r.url);
+      const params = queryOf(r.url);
       if (params.length) box.append(...pairs('Query', params));
       if (r.requestBody) {
         box.append(el('h4', {}, 'Body'));

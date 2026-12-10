@@ -129,3 +129,11 @@ export const shortUrl = url => (isWebUrl(url) || url.length <= 200 ? url : `${ur
 // The request already saved from this capture, so opening it twice doesn't duplicate it.
 export const findSame = (ws, parentId, fields) => Object.values(ws.items)
   .find(i => i.type === 'request' && !i.deleted && i.parentId === parentId && sameRequestContent(i, fields)) ?? null;
+
+// What the Network tab's Name column shows: the last path segment and the query.
+export function displayName(url) {
+  if (!isWebUrl(url)) return shortUrl(url);
+  const { host, pathname, search } = new URL(url);
+  const last = pathname.split('/').filter(Boolean).pop();
+  return (last ? last + (pathname.endsWith('/') ? '/' : '') : host) + search;
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl } from '../src/lib/capture.js';
+import { toRecord, hitToRecord, createCaptureStore, filterRecords, isWebUrl, toCurl, requestFields, mockFields, requestName, eligible, capturedCollection, bodySkip, startSection, findSame, shortUrl, displayName } from '../src/lib/capture.js';
 import { parseCurl } from '../src/lib/curl.js';
 
 const entry = { time: 84.4, _resourceType: 'xhr',
@@ -162,4 +162,13 @@ test('opening the same capture again finds the saved request', () => {
   assert.equal(findSame(ws, 'other', fields), null);
   assert.equal(findSame(ws, 'c', { ...fields, method: 'POST' }), null);
   assert.equal(findSame({ items: { r: { ...saved, deleted: true } } }, 'c', fields), null);
+});
+
+test('a row is named like the Network tab: last segment and query', () => {
+  assert.equal(displayName('https://a.dev/bin/product-catalogue.json'), 'product-catalogue.json');
+  assert.equal(displayName('https://a.dev/en/newglobalheader/'), 'newglobalheader/');
+  assert.equal(displayName('https://a.dev/bin/api/didauth?action=getUserInfo&time=1'), 'didauth?action=getUserInfo&time=1');
+  assert.equal(displayName('https://a.dev/'), 'a.dev');
+  assert.equal(displayName('https://a.dev/?q=1'), 'a.dev?q=1');
+  assert.equal(displayName('data:text/plain,hi'), 'data:text/plain,hi');
 });
