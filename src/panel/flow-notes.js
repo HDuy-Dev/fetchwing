@@ -314,6 +314,7 @@ export function createNotes({ world, root, track, isPanning, getZoom, onSelect, 
     position,
     edit,
     stopEditing,
+    isEditing: () => editing !== null,
     remove,
     items: () => [...entries.values()].map(geometry),
     destroy() {

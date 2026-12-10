@@ -1,0 +1,129 @@
+/* Compare: paste JSON into A and B, view each as a tree or side by side. Scoped to .compare-main. */
+
+.compare-main { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; container: cmp / inline-size; }
+
+/* Diff colours. Light mode darkens strings, numbers and line numbers so they pass AA on the tints. */
+[data-mode="dark"] .compare-main {
+  --add-mark: #4ade80; --del-mark: #f87171; --chg-mark: #fbbf24; --ign-mark: #8b98ad;
+  --tint: 13%; --tint-strong: 30%; --hatch: rgba(139,152,173,.18);
+}
+[data-mode="light"] .compare-main {
+  --add-mark: #15803d; --del-mark: #b91c1c; --chg-mark: #a16207; --ign-mark: #5f6e83;
+  --tint: 9%; --tint-strong: 20%; --hatch: rgba(95,110,131,.18);
+  --j-str: #166534; --j-num: #854d0e; --faint: #566579;
+}
+
+/* Compare has no sidebar. */
+.app.no-side .side, .app.no-side .side-splitter, .app.no-side .drawer-toggle { display: none !important; }
+
+/* ---------- help card, under the toolbar's info button ---------- */
+.compare-help { position: absolute; top: 44px; right: 8px; z-index: 6; width: min(300px, calc(100% - 16px)); max-height: calc(100% - 52px); overflow: auto; box-shadow: var(--shadow); padding: 8px 10px 10px 12px; border: 1px solid var(--divider); border-radius: var(--r-lg); background: var(--surface-2); color: var(--muted); font-size: 12px; line-height: 1.6; }
+.compare-help-head { display: flex; align-items: center; gap: 6px; margin: 0 -4px 4px 0; color: var(--text); font-weight: 600; }
+.compare-help-head > .i { width: 14px; height: 14px; color: var(--accent); }
+.compare-main .compare-help-head .ibtn { height: 24px; min-width: 24px; padding: 0; }
+.compare-help p { margin: 0; }
+.compare-help ul { margin: 6px 0 0; padding-left: 16px; }
+.compare-help code { font: 11.5px var(--mono); color: var(--text); }
+
+/* ---------- toolbar ---------- */
+.compare-main .ctool { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-height: 40px; padding: 0 8px; border-bottom: 1px solid var(--divider); background: var(--surface); flex-shrink: 0; }
+.compare-main .ibtn { width: auto; height: 28px; min-width: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; font-size: 12px; white-space: nowrap; }
+.compare-main .btn-primary { height: 28px; padding: 0 12px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.compare-main .sep { width: 1px; height: 18px; background: var(--divider); margin: 0 4px; }
+.compare-main .grow { flex: 1; }
+.compare-main .tmsg { display: inline-flex; align-items: center; gap: 6px; color: var(--err); font-size: 12px; padding: 0 6px; }
+.compare-main .count { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--divider); font: 13px var(--mono); color: var(--text); white-space: nowrap; }
+.compare-main .count b { color: var(--chg-mark); }
+.compare-main .count.same b { color: var(--ok); }
+.compare-main .count small { color: var(--muted); font-size: 12px; }
+
+/* ---------- ignored keys ---------- */
+.compare-main .chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--divider); background: var(--surface); font-size: 12px; color: var(--muted); flex-shrink: 0; }
+.compare-main .chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 4px 0 8px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--divider); font: 11.5px var(--mono); color: var(--text); }
+.compare-main .chip button { width: 18px; height: 18px; border: 0; border-radius: 9px; background: none; color: var(--muted); display: grid; place-items: center; padding: 0; cursor: pointer; }
+.compare-main .chip button:hover { background: var(--hover); color: var(--text); }
+.compare-main .chip button svg.i { width: 12px; height: 12px; }
+
+/* ---------- column headers ---------- */
+.compare-main .cols-head { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
+.compare-main .cols-head.single { grid-template-columns: 1fr 300px; }
+.compare-main .chead { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; font-size: 12px; color: var(--muted); min-width: 0; }
+.compare-main .chead + .chead { border-left: 1px solid var(--divider); }
+.compare-main .slot { font: 700 11px var(--mono); width: 20px; height: 20px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--accent-line); color: var(--accent); flex-shrink: 0; }
+.compare-main .chead .meta { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- body ---------- */
+.compare-main .cbody { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); }
+.compare-main .cbody.single { grid-template-columns: 1fr 300px; }
+.compare-main .pastebox { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 10px; gap: 8px; }
+.compare-main .pastebox + .pastebox, .compare-main .viewer + .pastebox, .compare-main .pastebox + .viewer, .compare-main .viewer + .viewer { border-left: 1px solid var(--divider); }
+.compare-main .pastebox textarea { flex: 1; min-height: 0; resize: none; border: 1px dashed var(--control); border-radius: var(--r-lg); background: var(--bg); color: var(--text); font: 12px/1.5 var(--mono); padding: 12px; outline: none; white-space: pre; overflow: auto; }
+.compare-main .pastebox textarea:focus { border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.compare-main .pastebox textarea::placeholder { color: var(--faint); }
+.compare-main .pastebox.bad textarea { border: 1px solid var(--err); }
+.compare-main .perr { display: flex; gap: 6px; align-items: flex-start; color: var(--err); font-size: 12px; background: var(--err-soft); border-radius: var(--r-md); padding: 6px 8px; }
+.compare-main .phint { font-size: 11.5px; color: var(--muted); }
+
+/* ---------- rows ---------- */
+.compare-main .viewer { overflow: auto; min-height: 0; min-width: 0; }
+.compare-main .json { flex: none; font: 12.5px/1.6 var(--mono); padding: 4px 0 24px; --ind: 2ch; }
+/* Rows come in chunks the browser skips while off screen; row-table.js sets each one's
+   estimated height (contain-intrinsic-size), and `auto` keeps its real one once seen. */
+.compare-main .dchunk { content-visibility: auto; }
+.compare-main .drow { position: relative; display: grid; grid-template-columns: 1fr; }
+.compare-main .drow:hover .half { background-color: color-mix(in srgb, var(--hover) 55%, transparent); }
+.compare-main .half { display: flex; align-items: flex-start; min-width: 0; padding-right: 30px; }
+.compare-main .half .ln { width: 38px; flex-shrink: 0; text-align: right; padding-right: 4px; color: var(--faint); user-select: none; }
+.compare-main .half .g { width: 14px; flex-shrink: 0; text-align: center; font-weight: 700; user-select: none; }
+.compare-main .half .fold { width: 16px; flex-shrink: 0; border: 0; background: transparent; color: var(--faint); padding: 0; font: inherit; line-height: inherit; cursor: pointer; }
+.compare-main .half .fold:hover { color: var(--accent); }
+.compare-main .half .jc { white-space: pre-wrap; word-break: break-word; min-width: 0; padding-left: calc(var(--d) * var(--ind)); }
+.compare-main .more { color: var(--muted); background: var(--surface-2); border: 0; border-radius: var(--r-sm); padding: 0 4px; margin: 0 2px; font: inherit; cursor: pointer; }
+.compare-main .jtag { margin-left: 8px; padding: 0 5px; border: 1px solid var(--divider); border-radius: var(--r-sm); color: var(--muted); font-size: 11px; user-select: none; }
+
+/* ---------- diff ---------- */
+.compare-main .cbody.diff { flex: 1; display: block; overflow: auto; min-height: 0; }
+.compare-main .dtable .drow { grid-template-columns: 1fr 1fr; scroll-margin: 40px 0; }
+.compare-main .dtable .drow:hover .half.fill { background-color: transparent; }
+.compare-main .half + .half { box-shadow: -1px 0 0 var(--divider); }
+.compare-main .more .dn { color: var(--chg-mark); font-weight: 600; }
+.compare-main .ttag { margin-left: 8px; padding: 0 5px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--chg-mark) 22%, transparent); color: var(--text); font-size: 11px; font-weight: 600; user-select: none; }
+
+.compare-main .half.fill { background-image: repeating-linear-gradient(-45deg, transparent 0 5px, var(--hatch) 5px 7px); }
+.compare-main .half.add { background: color-mix(in srgb, var(--add-mark) var(--tint), transparent); }
+.compare-main .half.del { background: color-mix(in srgb, var(--del-mark) var(--tint), transparent); }
+.compare-main .half.chg { background: color-mix(in srgb, var(--chg-mark) var(--tint), transparent); }
+.compare-main .half.add .g { color: var(--add-mark); }
+.compare-main .half.del .g { color: var(--del-mark); }
+.compare-main .half.chg .g { color: var(--chg-mark); }
+.compare-main .half.ign .g { color: var(--ign-mark); }
+.compare-main .half.del .jc { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--del-mark) 60%, transparent); }
+.compare-main .half.chg .v { color: var(--text); font-weight: 600; border-radius: 3px; padding: 0 2px; }
+.compare-main .half.chg .v span { color: inherit; }
+.compare-main .half.chg.L .v { background: color-mix(in srgb, var(--del-mark) var(--tint-strong), transparent); }
+.compare-main .half.chg.R .v { background: color-mix(in srgb, var(--add-mark) var(--tint-strong), transparent); }
+.compare-main .half.ign { opacity: .55; }
+.compare-main .half.in .ln, .compare-main .half.in .fold { color: var(--chg-mark); }
+.compare-main .drow.cur .half:not(.fill) { box-shadow: inset 0 2px 0 var(--accent-line), inset 0 -2px 0 var(--accent-line); }
+.compare-main .drow.cur .half:first-child:not(.fill) { box-shadow: inset 2px 0 0 var(--accent-line), inset 0 2px 0 var(--accent-line), inset 0 -2px 0 var(--accent-line); }
+
+/* one button, moved into the row under the pointer or with focus (compare-diff.js) */
+.compare-main .cp { position: absolute; right: 4px; top: 1px; height: 18px; display: none; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--divider); border-radius: var(--r-sm); background: var(--surface); color: var(--muted); font: 11px Inter, system-ui, sans-serif; cursor: pointer; }
+.compare-main .cp svg.i { width: 12px; height: 12px; }
+.compare-main .drow:hover .cp, .compare-main .drow:focus-within .cp, .compare-main .drow:focus .cp { display: inline-flex; }
+.compare-main .cp:hover { color: var(--text); border-color: var(--control); }
+
+.compare-main .banner { display: flex; align-items: center; gap: 8px; margin: 10px 12px 6px; padding: 8px 12px; border-radius: var(--r-md); font: 12.5px Inter, system-ui, sans-serif; }
+.compare-main .banner.ok { background: color-mix(in srgb, var(--ok) 10%, transparent); color: var(--text); }
+.compare-main .banner.ok svg { color: var(--ok); }
+.compare-main .cbusy { padding: 16px; color: var(--muted); font-size: 12.5px; }
+
+/* the path in the row menu (the menu lives outside .compare-main) */
+.menu .menu-hint { margin-left: auto; padding-left: 16px; font: 11px var(--mono); color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- narrow ---------- */
+@container cmp (max-width: 1000px) { .compare-main .json { --ind: 1.2ch; } }
+@container cmp (max-width: 700px) {
+  .compare-main .half .ln, .compare-main .tlabel, .compare-main .cp span { display: none; }
+  .compare-main .cols-head.single, .compare-main .cbody.single { grid-template-columns: 1fr 200px; }
+}

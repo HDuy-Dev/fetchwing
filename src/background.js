@@ -8,8 +8,10 @@ import { executeSend } from './lib/send.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { createAuth } from './lib/google-auth.js';
 import { createDriveStore } from './lib/drive-store.js';
+import { createImageSync } from './lib/image-sync.js';
+import { openImageStore } from './lib/image-store.js';
 import { createSyncer } from './lib/sync.js';
-import { openEditorWindow } from './lib/editor-window.js';
+import { openEditorTab } from './lib/editor-window.js';
 
 const SCRIPT_IDS = ['fw-bridge', 'fw-main'];
 let nextRuleId = 1000;
@@ -54,6 +56,21 @@ const auth = createAuth({
   now: () => Date.now(),
 });
 
+const driveStore = createDriveStore({ fetchFn: (url, init) => fetch(url, init), getToken: () => auth.getToken(), onUnauthorized: () => auth.invalidate() });
+
+async function measureImage(blob) {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const size = { width: bmp.width, height: bmp.height };
+    bmp.close();
+    return size;
+  } catch {
+    return { width: null, height: null };
+  }
+}
+
+const imageSync = createImageSync({ store: openImageStore(), drive: driveStore, now: () => Date.now(), measure: measureImage });
+
 const syncer = createSyncer({
   getWorkspace: () => readWorkspace(),
   updateWorkspace: fn => enqueue(async () => {
@@ -67,7 +84,14 @@ const syncer = createSyncer({
     await chrome.storage.local.set({ syncStatus: { state: 'off', email: null, error: null, lastSyncAt: null, ...syncStatus, ...patch } });
   },
   auth,
-  store: createDriveStore({ fetchFn: (url, init) => fetch(url, init), getToken: () => auth.getToken(), onUnauthorized: () => auth.invalidate() }),
+  store: driveStore,
+  images: {
+    run: async args => {
+      const r = await imageSync.run(args);
+      if (r.downloaded.length) await chrome.storage.local.set({ imageRev: Date.now() });
+      return r;
+    },
+  },
   local: chrome.storage.local,
   now: () => Date.now(),
 });
@@ -194,8 +218,8 @@ async function handle(msg) {
       const tab = await chrome.tabs.get(msg.tabId).catch(() => null);
       return { origin: tab ? originOf(tab.url) : null };
     }
-    case 'openEditorWindow':
-      await openEditorWindow(chrome, { requestId: msg.requestId, flowId: msg.flowId, tabId: msg.tabId });
+    case 'openEditorTab':
+      await openEditorTab(chrome, { requestId: msg.requestId, flowId: msg.flowId, tabId: msg.tabId, section: msg.section });
       return { ok: true };
     case 'listAccess': {
       const { origins = [] } = await chrome.permissions.getAll();

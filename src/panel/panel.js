@@ -1,8 +1,10 @@
 // Fetchwing DevTools panel: wires the views to the background worker.
 
 import { children, newId, pathOf, liveRequests, liveEnvironments, sameRequestContent } from '../lib/model.js';
-import { parseCurl, splitCurlCommands } from '../lib/curl.js';
-import { envVars, resolveVars } from '../lib/vars.js';
+import { exportCollection, exportRequest, exportEnvironment, exportFileName, parseImport, attachTo, MAX_IMPORT_BYTES } from '../lib/postman.js';
+import { openImportDialog } from './import-dialog.js';
+import { downloadJson } from './download.js';
+import { envVars, resolveVars, resolveRequest } from '../lib/vars.js';
 import { isListedMock } from '../lib/mocks.js';
 import { renderTree } from './tree.js';
 import { renderTabs } from './tabs.js';
@@ -23,18 +25,24 @@ import { openSettings } from './settings-view.js';
 import { editorParams } from '../lib/editor-window.js';
 import { renderFlowList } from './flow-list.js';
 import { mountFlowView } from './flow-view.js';
+import { mountCompareView } from './compare-view.js';
 import { ensureOrigin } from './permissions.js';
 import { el, icon, iconButton, toast, showMenu, openDialog, dismissDialog, afterDialog } from './ui.js';
 
 const $ = id => document.getElementById(id);
 import { send } from './runtime.js';
+import { attachVarSuggest } from './var-suggest.js';
 import { GONE_ERROR } from '../lib/runtime-send.js';
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`fw.${key}`)) ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`fw.${key}`, JSON.stringify(value)); } catch {} },
 };
 
+// Ask Chrome to keep local data (flow images) when the disk runs low.
+navigator.storage?.persist?.().catch(() => {});
+
 initSplit({ work: $('work'), req: $('editor'), handle: $('splitter'), store });
+attachVarSuggest($('editor'), () => Object.keys(envVars(state.ws)));
 initSideResize({ body: document.querySelector('.body'), rail: document.querySelector('.rail'), side: $('side'), handle: $('sideSplitter'), store });
 
 const ERRORS = {
@@ -44,6 +52,7 @@ const ERRORS = {
   not_found: 'That item no longer exists.',
   cycle: "Blocks can't connect in a loop.",
   invalid_edge: "Can't connect those blocks.",
+  invalid_arrow: "Those can't be connected.",
 };
 
 const state = {
@@ -54,6 +63,7 @@ const state = {
   selectedId: store.get('selected', null),
   flowId: store.get('flow', null), // the flow shown while the Flows section is active
   flowView: null, // { flowId, view } while a flow is mounted in the main area
+  compareView: null, // the Compare view while that section is showing
   openTabs: store.get('tabs', []),
   expanded: new Set(store.get('expanded', [])),
   responses: new Map(), // requestId -> { loading, startedAt } | { error } | { response }
@@ -73,8 +83,8 @@ const isEditorWindow = params.isEditor && !chrome.devtools;
 state.isEditorWindow = isEditorWindow;
 export let inspectedTabId = chrome.devtools?.inspectedWindow?.tabId ?? params.tabId;
 // The request to show once the workspace has loaded; a later click replaces it.
-let pendingReveal = isEditorWindow && (params.requestId || params.flowId)
-  ? { requestId: params.requestId, flowId: params.flowId, tabId: params.tabId } : null;
+let pendingReveal = isEditorWindow && (params.requestId || params.flowId || params.section)
+  ? { requestId: params.requestId, flowId: params.flowId, section: params.section, tabId: params.tabId } : null;
 
 // Theme is chosen in the panel; the first time it starts from the DevTools theme.
 const devtoolsDark = chrome.devtools?.panels?.themeName === 'dark' || (!chrome.devtools?.panels && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -124,7 +134,7 @@ $('logoMark').append(icon('logo'));
 $('searchBox').append(icon('search'), el('span', {}, 'Search requests'), el('span', { class: 'ml-auto mono', style: 'font-size:11px' }, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'));
 $('settingsBtn').append(icon('gear'));
 $('drawerToggle').append(icon('menu'));
-const RAIL = { collections: ['folder', 'Collections'], environments: ['layers', 'Environments'], mocks: ['mock', 'Mocks'], flows: ['flow', 'Flows'] };
+const RAIL = { collections: ['folder', 'Collections'], environments: ['layers', 'Environments'], mocks: ['mock', 'Mocks'], flows: ['flow', 'Flows'], compare: ['compare', 'Compare'] };
 document.querySelectorAll('.rail [data-section]').forEach(btn => {
   btn.append(icon(RAIL[btn.dataset.section][0]));
   btn.addEventListener('click', () => {
@@ -150,8 +160,8 @@ function persistTabs() { store.set('tabs', state.openTabs); }
 
 function select(id) {
   const kind = tabKind(state.ws, id);
-  // A request or environment picked while Flows covers the main area leaves Flows.
-  if (kind && state.section === 'flows') {
+  // A request or environment picked while Flows or Compare covers the main area leaves it.
+  if (kind && (state.section === 'flows' || state.section === 'compare')) {
     state.section = kind === 'env' ? 'environments' : 'collections';
     store.set('section', state.section);
   }
@@ -206,6 +216,21 @@ async function createEnv() {
   if (id) openEnvTab(id, { focusName: true });
 }
 
+async function exportEnv(id) {
+  if (state.envView?.envId === id) await state.envView.flush();
+  await refreshWorkspace();
+  const env = state.ws.environments[id];
+  if (env && !env.deleted) downloadJson(exportFileName(env.name, 'environment'), exportEnvironment(env));
+}
+
+async function exportItem(id) {
+  await refreshWorkspace();
+  const item = state.ws.items[id];
+  if (!item || item.deleted) return;
+  const data = item.type === 'request' ? exportRequest(state.ws, id) : exportCollection(state.ws, id);
+  downloadJson(exportFileName(item.name, 'collection'), data);
+}
+
 async function duplicateEnv(id) {
   if (state.envView?.envId === id) await state.envView.flush();
   await refreshWorkspace();
@@ -237,6 +262,7 @@ function renderEnvMain(id) {
     getWs: () => state.ws,
     mutate, send,
     onDuplicate: duplicateEnv,
+  onExport: exportEnv,
     onPendingChange: () => { if (tabKind(state.ws, state.activeId) === 'env' && state.section !== 'flows') drawTabs(); },
   });
 }
@@ -296,6 +322,7 @@ const treeHandlers = {
   onSelect: select,
   onRename: (id, name) => mutate({ type: 'renameItem', id, name }),
   onMove: (id, parentId, order) => mutate({ type: 'moveItem', id, parentId, order }),
+  onExport: exportItem,
   onNew: (type, parentId) => createItem(type, parentId, type === 'folder' ? 'New folder' : 'New request'),
   onDelete: async id => {
     await mutate({ type: 'deleteItem', id });
@@ -370,9 +397,34 @@ function renderFlowMain() {
         isWindow: isEditorWindow,
         getTabId: () => inspectedTabId,
         onOpenRequest: id => { expandPath(id); select(id); },
+        onSignIn: () => syncCall({ type: 'syncSignIn', forceConsent: false }),
       }),
     };
   }
+  return true;
+}
+
+function unmountCompare() {
+  state.compareView?.destroy();
+  state.compareView = null;
+  $('compareMain').hidden = true;
+}
+
+// Shows the Compare view in place of the request area; false when another section is showing.
+function renderCompareMain() {
+  if (state.section !== 'compare') { unmountCompare(); return false; }
+  unmountFlow();
+  unmountEnv();
+  $('openTabs').hidden = true;
+  $('emptyMain').hidden = true;
+  $('work').hidden = true;
+  $('compareMain').hidden = false;
+  state.compareView ??= mountCompareView($('compareMain'), {
+    storage: chrome.storage.local, // never sync: pasted responses can hold secrets
+    isTab: isEditorWindow,
+    send,
+    getTabId: () => inspectedTabId,
+  });
   return true;
 }
 
@@ -384,93 +436,62 @@ const tabHandlers = {
     || (id === state.envView?.envId && state.envView.isPending()),
 };
 
-// ---------- cURL: paste & import ----------
+// ---------- Import ----------
 
-// The tree already shows the method, so the default name is just the path.
-function requestName(url) {
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return url.slice(0, 60);
-  }
+// The chosen container if it still exists, else the root collection named "Imported" (made on first use).
+async function importTarget(targetId) {
+  await refreshWorkspace();
+  const live = state.ws.items[targetId];
+  if (live && !live.deleted && live.type !== 'request') return { id: targetId };
+  const existing = children(state.ws, null).find(c => c.name === 'Imported');
+  if (existing) return { id: existing.id };
+  const id = await addItem('collection', null, 'Imported');
+  await refreshWorkspace();
+  return { id, created: true };
 }
 
-const fieldsFrom = parsed => {
-  const headers = [...parsed.headers];
-  if (parsed.cookie) headers.push({ key: 'Cookie', value: parsed.cookie, enabled: true });
-  return { method: parsed.method, url: parsed.url, headers, body: parsed.body };
-};
-
-async function createFromCurl(text) {
-  const parsed = parseCurl(text);
-  if (parsed.error) return parsed;
-  const id = await createItem('request', containerFor(state.selectedId), requestName(parsed.url), fieldsFrom(parsed));
-  if (id && parsed.warnings.length) toast(parsed.warnings.join('; '), 5000);
-  return { ok: Boolean(id) };
-}
-
-function pasteDialog(initial = '', error = '') {
-  openDialog((box, close) => {
-    const area = el('textarea', { spellcheck: 'false', placeholder: "curl 'https://api.example.com/…' -H '…'", 'aria-label': 'cURL command' });
-    area.value = initial;
-    const msg = el('div', { class: 'err', role: 'alert' }, error);
-    const create = async () => {
-      const res = await createFromCurl(area.value);
-      if (res.error) msg.textContent = res.error;
-      else if (res.ok) close();
-    };
-    area.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) create(); });
-    box.append(
-      el('h2', {}, 'Paste cURL'),
-      el('div', { class: 'hint' }, 'Network tab → right-click a request → Copy as cURL'),
-      area, msg,
-      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), el('button', { type: 'button', class: 'btn-primary', onclick: create }, 'Create')),
-    );
-  });
-}
-
-async function pasteCurl() {
-  let text = '';
-  try {
-    text = await navigator.clipboard.readText();
-  } catch {
-    // DevTools may block clipboard reads; fall back to the dialog.
-  }
-  if (/^\s*curl(\.exe)?\s/i.test(text)) {
-    const res = await createFromCurl(text);
-    if (res.error) pasteDialog(text, res.error);
-  } else {
-    pasteDialog();
-  }
-}
-
-async function importCurlText(text) {
-  const commands = splitCurlCommands(text);
-  const parsed = commands.map(parseCurl).filter(p => !p.error);
-  const skipped = commands.length - parsed.length;
-  if (!parsed.length) {
-    toast(commands.length ? `No valid cURL commands (skipped ${skipped})` : 'No cURL commands found');
-    return;
-  }
-  const parentId = await ensureContainer(containerFor(state.selectedId));
-  if (!parentId) return;
+async function runImport(inputs, targetId) {
+  const outcomes = [];
   let first = null;
-  let added = 0;
-  for (const p of parsed) {
-    const id = await addItem('request', parentId, requestName(p.url), fieldsFrom(p));
-    if (id) { added++; first ??= id; }
+  for (const { result } of inputs) {
+    if (result.kind === 'environment') {
+      const id = await addEnv(result.name, result.vars);
+      outcomes.push(id ? { ok: true } : { ok: false, message: 'Could not add the environment' });
+      continue;
+    }
+    const { id: parentId = null, created = false } = result.kind === 'requests' ? await importTarget(targetId) : {};
+    if (result.kind === 'requests' && !parentId) { outcomes.push({ ok: false, message: 'Could not create a collection' }); continue; }
+    const items = result.kind === 'requests' ? attachTo(result.items, parentId) : result.items;
+    const res = await mutate({ type: 'importItems', items });
+    if (!res.ok) {
+      if (created) await mutate({ type: 'deleteItem', id: parentId }); // don't leave the empty "Imported" behind
+      outcomes.push({ ok: false, message: 'Import failed' });
+      continue;
+    }
+    first ??= items.find(i => i.type === 'request')?.id ?? items[0].id;
+    let note;
+    if (result.variables?.length) {
+      const envId = await addEnv(`${result.name} variables`, result.variables);
+      note = envId ? `environment "${result.name} variables" added` : 'variables environment not created';
+    }
+    outcomes.push({ ok: true, note });
   }
-  state.ws = (await send({ type: 'getWorkspace' })).workspace ?? state.ws;
-  expandPath(parentId);
-  if (first) select(first);
-  toast(skipped ? `Imported ${added}, skipped ${skipped}` : `Imported ${added}`, 4000);
+  await refreshWorkspace();
+  if (first) { expandPath(first); select(first); }
+  render();
+  return outcomes;
 }
 
-$('importFile').addEventListener('change', async e => {
-  const file = e.target.files?.[0];
-  e.target.value = '';
-  if (file) importCurlText(await file.text());
-});
+async function openImport() {
+  let initialText = '';
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text.length <= MAX_IMPORT_BYTES && !parseImport(text).error) initialText = text;
+  } catch {
+    // DevTools may block clipboard reads; the dialog still works by paste.
+  }
+  openImportDialog({ ws: state.ws, targetId: store.get('importTarget', ''), onTarget: id => store.set('importTarget', id), run: runImport, initialText });
+}
 
 // ---------- send / cancel ----------
 
@@ -709,6 +730,8 @@ function renderSide() {
   const content = $('sideContent');
   // Not :focus, which stops matching while the window is in the background.
   const typingIn = content.contains(document.activeElement) && document.activeElement.matches('.env-filter') ? document.activeElement : null;
+  // Compare has nothing to list, so the sidebar steps aside and the view takes its width.
+  $('app').classList.toggle('no-side', state.section === 'compare');
   title.textContent = RAIL[state.section][1];
   actions.textContent = '';
   content.textContent = '';
@@ -720,21 +743,20 @@ function renderSide() {
 
   if (state.section === 'collections') {
     actions.append(
-      iconButton('clipboard', 'Paste cURL', pasteCurl),
-      iconButton('import', 'Import cURL from file', () => $('importFile').click()),
+      iconButton('import', 'Import…', openImport),
       iconButton('plus', 'New', e => { const r = e.currentTarget.getBoundingClientRect(); newMenu(r.left, r.bottom + 2); }, { 'aria-haspopup': 'menu' }));
     const tree = el('div');
     content.append(tree);
     renderTree(tree, state.ws, state.selectedId, treeHandlers);
   } else if (state.section === 'environments') {
-    actions.append(iconButton('plus', 'New environment', createEnv));
+    actions.append(iconButton('import', 'Import…', openImport), iconButton('plus', 'New environment', createEnv));
     renderEnvList(content, state.ws, tabKind(state.ws, state.activeId) === 'env' ? state.activeId : null, envListHandlers);
   } else if (state.section === 'flows') {
     actions.append(iconButton('plus', 'New flow', newFlow));
     const list = el('div');
     content.append(list);
     renderFlowList(list, state.ws, state.flowId, flowListHandlers);
-  } else {
+  } else if (state.section === 'mocks') {
     const on = mocksOn();
     actions.append(iconButton('pause', 'Pause all', pauseAll, { disabled: !on.length }));
     const mocks = liveRequests(state.ws).filter(isListedMock);
@@ -767,10 +789,10 @@ function renderSide() {
 function renderEmpty() {
   const box = $('emptyMain');
   box.textContent = '';
-  box.append(icon('clipboard', 'big'), el('p', {}, 'Copy as cURL from the Network tab, then paste.'),
+  box.append(icon('import', 'big'), el('p', {}, 'No request open'),
     el('div', { class: 'actions' },
-      el('button', { type: 'button', class: 'btn-primary', onclick: pasteCurl }, 'Paste cURL'),
-      iconButton('plus', 'New request', newRequest, { class: 'btn' })));
+      el('button', { type: 'button', class: 'btn-primary', onclick: openImport }, icon('import'), 'Import…'),
+      el('button', { type: 'button', class: 'btn', onclick: newRequest }, icon('plus'), 'New request')));
 }
 
 function render() {
@@ -794,6 +816,7 @@ function render() {
 
   envPicker.render();
   renderSide();
+  if (renderCompareMain()) return;
   if (renderFlowMain()) return;
   drawTabs();
 
@@ -819,7 +842,8 @@ function render() {
     if (!stale) state.editor?.flush();
     state.editorFor = item.id;
     state.editor = createRequestEditor($('editor'), item, {
-      missingFor: url => resolveVars(url, envVars(state.ws)).missing,
+      missingFor: draft => resolveRequest(draft, envVars(state.ws)).missing,
+      vars: () => envVars(state.ws),
       onChange: patch => mutate({ type: 'updateRequest', id: item.id, patch }),
       onPendingChange: drawTabs,
       onSend: sendActive,
@@ -841,13 +865,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.workspace || changes.mockSites) render();
 });
 
-// ---------- editor window ----------
+// ---------- editor tab ----------
 
 async function refreshOrigin() {
   state.inspectedOrigin = await inspectedOrigin();
 }
 
-// Shows a flow, as asked by a flow's "Open in window" button.
+// Shows a flow, as asked by a flow's "Open in tab" button.
 async function revealFlow(flowId) {
   // The other page may know of a flow this window hasn't been told about yet.
   if (!isLiveFlow(flowId)) state.ws = (await send({ type: 'getWorkspace' })).workspace ?? state.ws;
@@ -863,9 +887,16 @@ async function revealFlow(flowId) {
 async function showPendingReveal() {
   if (!state.ws || !pendingReveal) return;
   // A flow-only reveal has no requestId (chrome.storage drops undefined values).
-  const { requestId, flowId, tabId } = pendingReveal;
+  const { requestId, flowId, tabId, section } = pendingReveal;
   pendingReveal = null;
   if (tabId) inspectedTabId = tabId;
+  if (section === 'compare' && !requestId && !flowId) {
+    dismissDialog();
+    state.section = 'compare';
+    store.set('section', 'compare');
+    render();
+    return refreshOrigin();
+  }
   if (flowId) return revealFlow(flowId);
   if (!requestId) return;
   // The popup may know of a request this window hasn't been told about yet.
@@ -887,6 +918,8 @@ if (isEditorWindow) {
   });
   // The web tab may have moved on while this window was in the background.
   window.addEventListener('focus', () => { if (state.ws) refreshOrigin(); });
+  // Switching browser tabs in the same window does not focus this page.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.ws) refreshOrigin(); });
 }
 
 // Known up front so a click can ask for permission without awaiting first

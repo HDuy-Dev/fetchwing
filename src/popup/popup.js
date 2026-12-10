@@ -2,12 +2,12 @@
 
 import { popupView, siteStep, filterRows, matchRanges, displayUrl } from '../lib/popup-model.js';
 import { grantPath } from '../lib/grant-follow-up.js';
-import { openEditorWindow } from '../lib/editor-window.js';
+import { openEditorTab } from '../lib/editor-window.js';
 import { el, icon } from '../panel/ui.js';
 
 const UNREACHABLE = 'Could not reach Fetchwing.';
 const ALLOW = 'Allow access in the window that opened.';
-const NO_EDITOR = 'Could not open the editor window.';
+const NO_EDITOR = 'Could not open the editor tab.';
 
 const $ = id => document.getElementById(id);
 const rows = new Map(); // mock id -> row, kept so updates don't drop focus or scroll
@@ -196,14 +196,14 @@ async function toggle(id, enable) {
   await refresh();
 }
 
-// Opens the request's mock in the editor window.
+// Opens the request's mock in the editor tab.
 async function openEditor(id) {
   clearErrors();
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
     // Only a web tab tells the editor which site it works on.
     const onWeb = /^https?:/.test(context.tabOrigin ?? '');
-    await openEditorWindow(chrome, { requestId: id, tabId: onWeb ? tab?.id ?? null : null });
+    await openEditorTab(chrome, { requestId: id, tabId: onWeb ? tab?.id ?? null : null });
     window.close();
   } catch {
     showError(rows.get(id)?.error ?? $('topError'), NO_EDITOR);

@@ -8,12 +8,17 @@ const ICONS = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  folderOpen: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+  collection: '<rect x="2" y="4" width="20" height="4" rx="1"/><path d="M3 8h18v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M10 12h4"/>',
+  collectionOpen: '<path d="M3.5 7.5 19 3.3l.8 2.9-15.5 4.2z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M10 15h4"/>',
   clipboard: '<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>',
   import: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>',
+  export: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 21h14"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   pretty: '<path d="M8 4c-2 0-3 1-3 3v2c0 1.5-1 2.5-2 3 1 .5 2 1.5 2 3v2c0 2 1 3 3 3"/><path d="M16 4c2 0 3 1 3 3v2c0 1.5 1 2.5 2 3-1 .5-2 1.5-2 3v2c0 2-1 3-3 3"/>',
   raw: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   collapse: '<path d="m7 15 5-5 5 5"/><path d="M7 20h10M7 4h10"/>',
   expand: '<path d="m7 9 5 5 5-5"/><path d="M7 20h10M7 4h10"/>',
@@ -29,6 +34,8 @@ const ICONS = {
   dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
   checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   cloud: '<path d="M17.5 19H7a5 5 0 1 1 1.2-9.86A6 6 0 0 1 19.5 11 4 4 0 0 1 17.5 19z"/>',
   cloudOff: '<path d="M3 3l18 18"/><path d="M8.2 9.14A5 5 0 0 0 7 19h10.5M20.9 16.5A4 4 0 0 0 19.5 11a6 6 0 0 0-8.9-5.2"/>',
@@ -41,6 +48,10 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   returnArrow: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  compare: '<rect x="3" y="4" width="7.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="7.5" height="16" rx="1.5"/><path d="M5.5 9h3M16 9h3M16 13h3"/>',
+  swap: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+  filter: '<path d="M4 5h16l-6 7v6l-4 2v-8z"/>',
+  eyeoff: '<path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15.5 15.5 0 0 1-3 3.4M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6a9 9 0 0 0 4.3-1.1"/>',
 };
 
 export function icon(name, extraClass = '') {
@@ -68,14 +79,39 @@ export function el(tag, props = {}, ...kids) {
 }
 
 // Icon-only button: always labelled for screen readers and tooltips.
+// True while files (not text or a link) are dragged over the page.
+export const hasFiles = e => Boolean(e.dataTransfer?.types.includes('Files'));
+
 export function iconButton(name, label, onClick, props = {}) {
   return el('button', { type: 'button', class: 'ibtn', 'aria-label': label, title: label, onclick: onClick, ...props }, icon(name));
 }
 
 let toastTimer;
-export function toast(message, ms = 2600) {
+let actionUntil = 0; // when the toast with an action button (Undo) closes
+// `action` ({ label, run }) adds a button, such as Undo, that runs once and closes the toast.
+// A plain message while such a toast shows takes its text but keeps the button and its time.
+export function toast(message, ms = 2600, action) {
   const t = document.getElementById('toast');
+  const now = Date.now();
+  if (!action && !t.hidden && t.classList.contains('act') && now < actionUntil) {
+    if (t.firstChild?.nodeType === 3) t.firstChild.nodeValue = message;
+    else t.prepend(message);
+    if (now + ms > actionUntil) {
+      actionUntil = now + ms;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+    }
+    return;
+  }
+  actionUntil = action ? now + ms : 0;
   t.textContent = message;
+  t.classList.toggle('act', Boolean(action));
+  if (action) {
+    t.append(el('button', {
+      type: 'button',
+      onclick: () => { clearTimeout(toastTimer); t.hidden = true; action.run(); },
+    }, action.label));
+  }
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
@@ -91,11 +127,19 @@ export function showMenu(x, y, items) {
     document.removeEventListener('keydown', onKey, true);
   };
   const outside = e => { if (!menu.contains(e.target)) close(); };
-  const onKey = e => { if (e.key === 'Escape') close(); };
+  const onKey = e => {
+    if (e.key === 'Escape') close();
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const buttons = [...menu.querySelectorAll('button:not(:disabled)')];
+    const at = buttons.indexOf(document.activeElement);
+    buttons[at < 0 ? 0 : (at + step + buttons.length) % buttons.length]?.focus();
+  };
   for (const item of items) {
     if (item === 'sep') { menu.append(el('div', { class: 'sep' })); continue; }
     menu.append(el('button', {
-      type: 'button', role: 'menuitem', class: [item.danger ? 'danger' : '', item.className ?? ''].join(' ').trim(), disabled: Boolean(item.disabled),
+      type: 'button', role: 'menuitem', class: [item.danger ? 'danger' : '', item.className ?? ''].join(' ').trim(), disabled: Boolean(item.disabled), title: item.title,
       onclick: () => {
         if (item.confirm) {
           menu.textContent = '';

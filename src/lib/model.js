@@ -2,8 +2,11 @@
 // Item: { id, type: 'collection'|'folder'|'request', parentId, order, name, updatedAt, deleted, ...request fields }
 // Environment: { id, name, order, vars: [{key, value, secret}], updatedAt, deleted }
 // Flow: { id, name, order, updatedAt, deleted, blocks: [{ id, kind: 'request', requestId, x, y, outputs: [{name, path}] }], edges: [{ from, to }],
-//   notes?: [{ id, x, y, w, h, color, doc }] }
+//   notes?: [{ id, x, y, w, h, color, doc }], images?: [{ id, x, y, w, h }], arrows?: [{ from, to }] }
+// An arrow joins an image to another image or a block (see flow-image.js).
 // A request may have docs: the Docs tab's rich text, as an editor JSON document (see flow-note.js).
+
+import { arrowsOf, validArrow } from './flow-image.js';
 
 export const newId = () => crypto.randomUUID();
 
@@ -57,6 +60,20 @@ export function liveFlows(ws) {
   return Object.values(ws.flows ?? {}).filter(f => !f.deleted).sort((a, b) => a.order - b.order);
 }
 
+// Live collections and folders, depth-first: the choices for "add requests to".
+export function containerOptions(ws) {
+  const out = [];
+  const walk = (parentId, depth) => {
+    for (const item of children(ws, parentId)) {
+      if (item.type === 'request') continue;
+      out.push({ id: item.id, label: item.name, depth });
+      walk(item.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
+
 export function pathOf(ws, id) {
   const names = [];
   for (let item = ws.items[id]; item; item = ws.items[item.parentId]) names.unshift(item.name);
@@ -93,6 +110,8 @@ const isContainer = item => item && !item.deleted && (item.type === 'collection'
 const REQUEST_FIELDS = ['method', 'url', 'headers', 'body', 'script', 'docs', 'name'];
 const MOCK_FIELDS = ['status', 'headers', 'body', 'delayMs'];
 const NOTE_FIELDS = ['x', 'y', 'w', 'h', 'color', 'doc'];
+const IMAGE_FIELDS = ['x', 'y', 'w', 'h'];
+export const MAX_IMPORT_ITEMS = 5000;
 
 function isDescendant(ws, id, ancestorId) {
   for (let item = ws.items[id]; item; item = ws.items[item.parentId]) {
@@ -122,6 +141,26 @@ export function applyMutation(ws, m, now) {
       const name = String(m.name ?? '').trim() || 'Untitled';
       const base = { id: m.id, type: m.itemType, parentId: m.parentId, order, name, updatedAt: now, deleted: false };
       next.items[m.id] = m.itemType === 'request' ? { ...base, ...newRequest(m.fields) } : base;
+      return { workspace: next };
+    }
+    // A whole imported tree in one save. Every field is copied by name, so a file can't set ids' order,
+    // deleted flags or an enabled mock. Any bad item rejects the lot.
+    case 'importItems': {
+      const items = Array.isArray(m.items) ? m.items : [];
+      if (items.length > MAX_IMPORT_ITEMS) return { error: 'too_many_items' };
+      for (const it of items) {
+        if (!it || !['collection', 'folder', 'request'].includes(it.type)) return { error: 'invalid_item' };
+        if (typeof it.id !== 'string' || !it.id || next.items[it.id]) return { error: 'invalid_id' };
+        const parentId = it.parentId ?? null;
+        if (it.type === 'collection' ? parentId !== null : !isContainer(live(parentId))) return { error: 'invalid_parent' };
+        const base = { id: it.id, type: it.type, parentId, order: children(next, parentId).length, name: String(it.name ?? '').trim() || 'Untitled', updatedAt: now, deleted: false };
+        if (it.type !== 'request') { next.items[it.id] = base; continue; }
+        const fields = {};
+        for (const k of REQUEST_FIELDS) if (k !== 'name' && k in it) fields[k] = it[k];
+        const mock = { ...newRequest().mock };
+        for (const k of MOCK_FIELDS) if (it.mock && k in it.mock) mock[k] = it.mock[k];
+        next.items[it.id] = { ...base, ...newRequest(fields), mock };
+      }
       return { workspace: next };
     }
     case 'renameItem': {
@@ -232,7 +271,7 @@ export function applyMutation(ws, m, now) {
     }
     case 'addFlow': {
       const order = liveFlows(next).length;
-      next.flows[m.id] = { id: m.id, name: String(m.name ?? '').trim() || 'Untitled flow', order, updatedAt: now, deleted: false, blocks: [], edges: [], notes: [] };
+      next.flows[m.id] = { id: m.id, name: String(m.name ?? '').trim() || 'Untitled flow', order, updatedAt: now, deleted: false, blocks: [], edges: [], notes: [], images: [], arrows: [] };
       return { workspace: next };
     }
     case 'updateFlow': {
@@ -250,6 +289,7 @@ export function applyMutation(ws, m, now) {
       const edges = patch.edges ?? flow.edges;
       if (!validEdges(blocks, edges)) return { error: 'invalid_edge' };
       if (hasCycle(edges)) return { error: 'cycle' };
+      if (patch.blocks) patch.arrows = arrowsOf({ ...flow, blocks: patch.blocks });
       touchFlow(m.id, patch);
       return { workspace: next };
     }
@@ -282,6 +322,47 @@ export function applyMutation(ws, m, now) {
       const flow = liveFlow(m.id);
       if (!flow?.notes?.some(n => n?.id === m.noteId)) return { error: 'not_found' };
       touchFlow(m.id, { notes: flow.notes.filter(n => n?.id !== m.noteId) });
+      return { workspace: next };
+    }
+    // Images and arrows change one at a time too.
+    case 'addImage': {
+      const flow = liveFlow(m.id);
+      if (!flow) return { error: 'not_found' };
+      touchFlow(m.id, { images: [...(flow.images ?? []), m.image] });
+      return { workspace: next };
+    }
+    case 'updateImage': {
+      const flow = liveFlow(m.id);
+      if (!flow?.images?.some(i => i?.id === m.imageId)) return { error: 'not_found' };
+      const patch = {};
+      for (const k of IMAGE_FIELDS) if (k in (m.patch || {})) patch[k] = m.patch[k];
+      touchFlow(m.id, { images: flow.images.map(i => (i?.id === m.imageId ? { ...i, ...patch } : i)) });
+      return { workspace: next };
+    }
+    case 'removeImage': {
+      const flow = liveFlow(m.id);
+      if (!flow?.images?.some(i => i?.id === m.imageId)) return { error: 'not_found' };
+      touchFlow(m.id, {
+        images: flow.images.filter(i => i?.id !== m.imageId),
+        arrows: arrowsOf(flow).filter(a => a.from !== m.imageId && a.to !== m.imageId),
+      });
+      return { workspace: next };
+    }
+    case 'addArrow': {
+      const flow = liveFlow(m.id);
+      if (!flow) return { error: 'not_found' };
+      const arrows = arrowsOf(flow);
+      if (!validArrow(flow, m.arrow, arrows)) return { error: 'invalid_arrow' };
+      touchFlow(m.id, { arrows: [...arrows, { from: m.arrow.from, to: m.arrow.to }] });
+      return { workspace: next };
+    }
+    case 'removeArrow': {
+      const flow = liveFlow(m.id);
+      if (!flow) return { error: 'not_found' };
+      const arrows = arrowsOf(flow);
+      const rest = arrows.filter(a => !(a.from === m.arrow?.from && a.to === m.arrow?.to));
+      if (rest.length === arrows.length) return { error: 'not_found' };
+      touchFlow(m.id, { arrows: rest });
       return { workspace: next };
     }
     case 'deleteFlow': {

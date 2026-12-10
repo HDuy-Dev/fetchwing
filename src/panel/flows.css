@@ -47,6 +47,11 @@
 .canvas svg.edges path.flowing { stroke: var(--accent); stroke-dasharray: 6 4; animation: flow-dash .6s linear infinite; }
 .canvas svg.edges path.sel { stroke: var(--accent); stroke-width: 3; }
 .canvas svg.edges path.linking { stroke: var(--accent); stroke-dasharray: 4 3; }
+/* Arrows to and from images: dashed, neutral, with a head; run states never colour them. */
+.canvas svg.edges path.arrow { stroke: var(--faint); stroke-dasharray: 6 4; stroke-width: 1.5; fill: none; }
+.canvas svg.edges path.arrow.sel { stroke: var(--accent); stroke-width: 2.6; }
+.canvas svg.edges path.arrowhead { fill: var(--faint); stroke: none; }
+.canvas svg.edges path.arrowhead-sel { fill: var(--accent); stroke: none; }
 .canvas svg.edges path.hit { stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; transition: none; }
 @keyframes flow-dash { to { stroke-dashoffset: -10; } }
 .canvas .vlabel { position: absolute; font: 11px var(--mono); padding: 1px 7px; border-radius: 10px; background: var(--surface); border: 1px solid var(--divider); color: var(--muted); white-space: nowrap; transform: translate(-50%, -50%); cursor: pointer; }
@@ -89,6 +94,12 @@
 .canvas .port.in { left: -6px; }
 .canvas .port.out { right: -6px; cursor: crosshair; }
 .canvas .port.out:hover { border-color: var(--accent); background: var(--accent-soft); }
+/* Resize grip: bottom-right corner, shown on hover and on the selected block. */
+.canvas .node .grip { position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border-radius: 3px; background: var(--accent); border: 2px solid var(--surface); cursor: nwse-resize; display: none; }
+.canvas .node .grip::before { content: ''; position: absolute; inset: -7px; } /* 26px hit area */
+.canvas .node:hover .grip, .canvas .node.sel .grip, .canvas .node.resizing .grip { display: block; }
+.canvas.space .node .grip, .canvas.linking .node .grip { display: none; }
+.canvas .node.resizing { z-index: 1; }
 
 /* Zoomed out: name and a large status icon only. */
 .canvas .world.far .node .u, .canvas .world.far .node .st .txt, .canvas .world.far .vlabel,
@@ -362,6 +373,41 @@
 :is(.canvas .note-bar, .docs-bar) .ink[data-color=""] { background: linear-gradient(135deg, #262000 50%, #f3f4f6 50%); }
 :is(.canvas .note-bar, .docs-bar) .paper { border-radius: var(--r-sm); background: var(--paper); border: 2px solid var(--band); }
 :is(.canvas .note-bar, .docs-bar) :is(.ink.on, .paper.on) { box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 4px var(--accent); }
+
+/* ---------- images ---------- */
+/* Under blocks, above edges. */
+.canvas .images { position: absolute; left: 0; top: 0; }
+.canvas .image-node { position: absolute; padding: 4px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--divider); box-shadow: var(--shadow); cursor: grab; user-select: none; outline: none; }
+.canvas .image-node:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+.canvas .image-node.sel, .canvas .image-node.drop-target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
+.canvas .image-node.dragging { cursor: grabbing; opacity: .92; z-index: 1; }
+.canvas.space .image-node { cursor: grabbing; }
+.canvas .image-node .img { display: block; width: 100%; height: 100%; border-radius: var(--r-md); background: var(--surface-2); object-fit: contain; pointer-events: none; }
+.canvas .image-node.resizing .img, .canvas .image-node.resizing .image-placeholder { outline: 1.5px dashed var(--accent); outline-offset: 3px; }
+.canvas .image-node .port { top: 50%; opacity: 0; transition: opacity .12s; }
+.canvas .image-node:hover .port, .canvas .image-node.sel .port, .canvas.linking .image-node .port { opacity: 1; }
+.canvas .image-node.drop-target .port.in { opacity: 1; border-color: var(--accent); background: var(--accent-soft); }
+.canvas .image-node .grip { position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border-radius: 3px; background: var(--accent); border: 2px solid var(--surface); cursor: nwse-resize; display: none; }
+.canvas .image-node .grip::before { content: ''; position: absolute; inset: -7px; } /* 26px hit area */
+.canvas .image-node.sel .grip, .canvas .image-node.resizing .grip { display: block; }
+.canvas .dropzone { position: absolute; inset: 10px; z-index: 4; border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--accent-soft); display: grid; place-items: center; color: var(--accent); font-weight: 600; font-size: 14px; pointer-events: none; }
+.canvas .image-node .size { position: absolute; right: 6px; bottom: -22px; padding: 0 5px; font: 10.5px var(--mono); color: var(--faint); background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-sm); white-space: nowrap; display: none; }
+.canvas .image-node.resizing .size { display: block; }
+.canvas .image-placeholder { width: 100%; height: 100%; display: grid; place-items: center; padding: 6px; overflow: hidden; text-align: center; font-size: 12px; color: var(--faint); background: var(--surface-2); border: 1.5px dashed var(--control); border-radius: var(--r-md); }
+.canvas .image-placeholder .pi { display: block; margin-bottom: 4px; font-size: 18px; opacity: .8; }
+.canvas .image-placeholder .spin { width: 16px; height: 16px; margin: 0 auto 6px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.canvas .image-placeholder small { display: block; margin-top: 4px; font-size: 11px; }
+.canvas .image-placeholder a { color: var(--accent); text-decoration: none; }
+.canvas .image-placeholder a:hover { text-decoration: underline; }
+.canvas .minimap rect.mm-image { fill: var(--control); opacity: .7; }
+
+/* Full size: the picture at its natural size, shrunk to fit the panel. */
+.image-overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 36px; background: rgba(5,8,14,.78); cursor: zoom-out; }
+.image-overlay img { display: block; max-width: calc(100vw - 72px); max-height: calc(100vh - 72px); border-radius: var(--r-lg); background: var(--surface); box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.image-overlay .cap { position: absolute; top: 18px; right: 54px; font-size: 12px; color: #cbd5e1; }
+.image-overlay .close { position: absolute; top: 10px; right: 12px; width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(15,21,32,.7); color: #e6ebf2; font-size: 18px; line-height: 1; cursor: pointer; }
+.image-overlay .close:hover { background: rgba(45,212,191,.25); }
+.image-overlay .close:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
 
 /* ---------- request Docs tab and code editors ---------- */
 .docs-editor { display: flex; flex-direction: column; border: 1px solid var(--control); border-radius: var(--r-lg); background: var(--bg); overflow: hidden; margin-top: 8px; }

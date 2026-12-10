@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="vi" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<title>Fetchwing – Compare (mockup v2)</title>
+<style>
+[data-mode="dark"] {
+  --bg: #0f1520; --surface: #151d2b; --surface-2: #1b2536; --hover: #222e42; --select: #26344b;
+  --divider: #2a3648; --control: #5b6b82;
+  --text: #e6ebf2; --muted: #a3afc2; --faint: #8b98ad;
+  --accent: #2dd4bf; --accent-fill: #2dd4bf; --accent-ink: #042f2e; --accent-line: #2dd4bf; --accent-soft: rgba(45,212,191,.14);
+  --ok: #4ade80; --warn: #fbbf24; --err: #f87171; --err-soft: rgba(248,113,113,.10);
+  --j-key: #93c5fd; --j-str: #86efac; --j-num: #fcd34d; --j-lit: #f9a8d4;
+  --add-mark: #4ade80; --del-mark: #f87171; --chg-mark: #fbbf24; --ign-mark: #8b98ad;
+  --tint: 13%; --tint-strong: 30%;
+  --hatch: rgba(139,152,173,.18);
+  --shadow: 0 10px 30px rgba(0,0,0,.45);
+}
+[data-mode="light"] {
+  --bg: #f5f7fb; --surface: #ffffff; --surface-2: #f0f3f8; --hover: #e9eef6; --select: #dfe8f3;
+  --divider: #d8dfea; --control: #8592a6;
+  --text: #172033; --muted: #4b586c; --faint: #5f6e83;
+  --accent: #0f766e; --accent-fill: #0f766e; --accent-ink: #ffffff; --accent-line: #0d9488; --accent-soft: rgba(13,148,136,.12);
+  --ok: #15803d; --warn: #a16207; --err: #b91c1c; --err-soft: rgba(185,28,28,.07);
+  --j-key: #1d4ed8; --j-str: #15803d; --j-num: #a16207; --j-lit: #be185d;
+  --add-mark: #15803d; --del-mark: #b91c1c; --chg-mark: #a16207; --ign-mark: #5f6e83;
+  --tint: 9%; --tint-strong: 20%;
+  --hatch: rgba(95,110,131,.18);
+  --shadow: 0 10px 30px rgba(15,23,42,.14);
+}
+/* Darker syntax colours on tinted rows in light mode (AA on the tints, not only on --bg). */
+[data-mode="light"] .cmp { --j-str: #166534; --j-num: #854d0e; --faint: #566579; }
+:root { --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; font: 13px/1.45 Inter, -apple-system, system-ui, sans-serif; background: #070a10; color: var(--text); }
+[data-mode="light"] body { background: #cfd6e2; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:where(button, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; border-radius: var(--r-sm); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+svg.i { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- review chrome (not part of the product) ---------- */
+.review { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #0b0f17; color: #cbd5e1; border-bottom: 1px solid #222; font-size: 12.5px; flex-wrap: wrap; }
+[data-mode="light"] .review { background: #e9edf4; color: #334155; border-color: #d0d7e2; }
+.review .seg { display: inline-flex; border: 1px solid #475569; border-radius: 6px; overflow: hidden; }
+.review .seg button { background: none; border: 0; padding: 4px 10px; color: inherit; }
+.review .seg button.on { background: var(--accent); color: var(--accent-ink); }
+.review label { opacity: .7; }
+.stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 18px; overflow: auto; }
+
+/* ---------- host frames ---------- */
+.host { display: flex; flex-direction: column; background: var(--bg); border-radius: 10px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.host.devtools { width: min(900px, 100%); height: min(580px, 100%); }
+.host.tab { width: 100%; height: 100%; }
+.host-bar { display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 8px; background: var(--surface-2); border-bottom: 1px solid var(--divider); font-size: 12px; color: var(--muted); flex-shrink: 0; }
+.host-bar .t { padding: 0 10px; height: 100%; display: flex; align-items: center; }
+.host-bar .t.on { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
+.host-bar .url { margin-left: 8px; flex: 1; height: 20px; border-radius: 10px; background: var(--bg); display: flex; align-items: center; padding: 0 10px; font: 11px var(--mono); color: var(--faint); }
+.host-bar .btab { display: flex; align-items: center; gap: 6px; height: 24px; margin-top: 6px; padding: 0 12px; border-radius: 8px 8px 0 0; background: var(--bg); color: var(--text); }
+.host-bar .btab.off { background: transparent; color: var(--faint); }
+
+/* ---------- app shell (sizes as in panel.css) ---------- */
+.app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.top { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--divider); flex-shrink: 0; }
+.host.devtools .top { height: 36px; }
+.logo { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.logo .mark { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, var(--accent), #0ea5e9); }
+.search { flex: 1; max-width: 340px; height: 28px; border: 1px solid var(--divider); border-radius: var(--r-md); background: var(--bg); color: var(--faint); display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 12px; }
+.body { flex: 1; min-height: 0; display: flex; }
+.rail { width: 44px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 6px; background: var(--surface); border-right: 1px solid var(--divider); }
+.rail button { position: relative; width: 32px; height: 32px; border: 0; border-radius: var(--r-md); background: none; color: var(--faint); display: flex; align-items: center; justify-content: center; }
+.rail button:hover { background: var(--hover); color: var(--text); }
+.rail button.on { background: var(--accent-soft); color: var(--accent); }
+.rail .newtag { position: absolute; right: -4px; top: -2px; font: 700 7.5px var(--mono); background: var(--accent); color: var(--accent-ink); border-radius: 3px; padding: 0 2px; }
+.side { width: 210px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--divider); display: flex; flex-direction: column; }
+.host.devtools .side { display: none; }
+.side-head { height: 36px; display: flex; align-items: center; padding: 0 12px; font-weight: 600; border-bottom: 1px solid var(--divider); }
+.side-body { padding: 12px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.side-body ul { margin: 6px 0 0; padding-left: 16px; }
+
+/* ---------- compare ---------- */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; container: cmp / inline-size; }
+.ctool { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 8px; border-bottom: 1px solid var(--divider); background: var(--surface); flex-shrink: 0; flex-wrap: wrap; }
+.ibtn { height: 28px; min-width: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.ibtn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.ibtn:disabled { opacity: .4; cursor: default; }
+.ibtn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.btn-primary { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: var(--accent-fill); color: var(--accent-ink); font-weight: 600; font-size: 12px; white-space: nowrap; }
+.sep { width: 1px; height: 18px; background: var(--divider); margin: 0 4px; }
+.grow { flex: 1; }
+.count { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--divider); font: 13px var(--mono); color: var(--text); white-space: nowrap; }
+.count b { color: var(--chg-mark); }
+.count.same b { color: var(--ok); }
+.count small { color: var(--muted); font-size: 12px; }
+.tmsg { display: inline-flex; align-items: center; gap: 6px; color: var(--err); font-size: 12px; padding: 0 6px; }
+
+.chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--divider); background: var(--surface); font-size: 12px; color: var(--muted); flex-shrink: 0; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 4px 0 8px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--divider); font: 11.5px var(--mono); color: var(--text); }
+.chip button { width: 18px; height: 18px; border: 0; border-radius: 9px; background: none; color: var(--muted); display: grid; place-items: center; padding: 0; }
+.chip button:hover { background: var(--hover); color: var(--text); }
+.chip button svg.i { width: 12px; height: 12px; }
+
+.cols-head { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--divider); background: var(--surface-2); flex-shrink: 0; }
+.cols-head.single { grid-template-columns: 1fr 300px; }
+.host.devtools .cols-head.single { grid-template-columns: 1fr 230px; }
+.chead { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; font-size: 12px; color: var(--muted); min-width: 0; }
+.chead + .chead { border-left: 1px solid var(--divider); }
+.slot { font: 700 11px var(--mono); width: 20px; height: 20px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--accent-line); color: var(--accent); }
+.chead .meta { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.cbody { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+.cbody.single { grid-template-columns: 1fr 300px; }
+.host.devtools .cbody.single { grid-template-columns: 1fr 230px; }
+.cbody.diff { display: block; overflow: auto; }
+.pastebox { display: flex; flex-direction: column; min-height: 0; padding: 10px; gap: 8px; }
+.pastebox + .pastebox, .viewer + .pastebox, .pastebox + .viewer { border-left: 1px solid var(--divider); }
+.pastebox textarea { flex: 1; min-height: 0; resize: none; border: 1px dashed var(--control); border-radius: var(--r-lg); background: var(--bg); color: var(--text); font: 12px/1.5 var(--mono); padding: 12px; outline: none; white-space: pre; overflow: auto; }
+.pastebox textarea:focus { border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.pastebox textarea::placeholder { color: var(--faint); }
+.pastebox.bad textarea { border: 1px solid var(--err); }
+.perr { display: flex; gap: 6px; align-items: flex-start; color: var(--err); font-size: 12px; background: var(--err-soft); border-radius: var(--r-md); padding: 6px 8px; }
+.phint { font-size: 11.5px; color: var(--muted); }
+.viewer { overflow: auto; min-height: 0; }
+
+/* rows */
+.json { font: 12.5px/1.6 var(--mono); padding: 4px 0 24px; --ind: 2ch; }
+.drow { position: relative; display: grid; grid-template-columns: 1fr 1fr; scroll-margin: 40px 0; }
+.viewer .drow { grid-template-columns: 1fr; }
+.drow:hover .half:not(.fill) { background-color: color-mix(in srgb, var(--hover) 55%, transparent); }
+.half { display: flex; align-items: flex-start; min-width: 0; padding-right: 30px; }
+.half + .half { box-shadow: -1px 0 0 var(--divider); }
+.half .ln { width: 38px; flex-shrink: 0; text-align: right; padding-right: 4px; color: var(--faint); user-select: none; }
+.half .g { width: 14px; flex-shrink: 0; text-align: center; font-weight: 700; user-select: none; }
+.half .fold { width: 16px; flex-shrink: 0; border: 0; background: transparent; color: var(--faint); padding: 0; font: inherit; line-height: inherit; }
+.half .fold:hover { color: var(--accent); }
+.half .jc { white-space: pre-wrap; word-break: break-word; min-width: 0; padding-left: calc(var(--d) * var(--ind)); }
+.more { color: var(--muted); background: var(--surface-2); border: 0; border-radius: var(--r-sm); padding: 0 4px; margin: 0 2px; font: inherit; }
+.more .dn { color: var(--chg-mark); font-weight: 600; }
+.k { color: var(--j-key); } .s { color: var(--j-str); } .n { color: var(--j-num); } .l { color: var(--j-lit); }
+.jtag { margin-left: 8px; padding: 0 5px; border: 1px solid var(--divider); border-radius: var(--r-sm); color: var(--muted); font-size: 11px; }
+.ttag { margin-left: 8px; padding: 0 5px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--chg-mark) 22%, transparent); color: var(--text); font-size: 11px; font-weight: 600; }
+
+.half.fill { background-image: repeating-linear-gradient(-45deg, transparent 0 5px, var(--hatch) 5px 7px); }
+.half.add { background: color-mix(in srgb, var(--add-mark) var(--tint), transparent); }
+.half.del { background: color-mix(in srgb, var(--del-mark) var(--tint), transparent); }
+.half.chg { background: color-mix(in srgb, var(--chg-mark) var(--tint), transparent); }
+.half.add .g { color: var(--add-mark); } .half.del .g { color: var(--del-mark); } .half.chg .g { color: var(--chg-mark); } .half.ign .g { color: var(--ign-mark); }
+.half.del .jc { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--del-mark) 60%, transparent); }
+.half.chg .v { color: var(--text); font-weight: 600; border-radius: 3px; padding: 0 2px; }
+.half.chg.L .v { background: color-mix(in srgb, var(--del-mark) var(--tint-strong), transparent); }
+.half.chg.R .v { background: color-mix(in srgb, var(--add-mark) var(--tint-strong), transparent); }
+.half.ign { opacity: .55; }
+.half.in .ln, .half.in .fold { color: var(--chg-mark); }
+.drow.cur .half:not(.fill) { box-shadow: inset 0 2px 0 var(--accent-line), inset 0 -2px 0 var(--accent-line); }
+.drow.cur .half:first-child:not(.fill) { box-shadow: inset 2px 0 0 var(--accent-line), inset 0 2px 0 var(--accent-line), inset 0 -2px 0 var(--accent-line); }
+
+.cp { position: absolute; right: 4px; top: 1px; height: 18px; display: none; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--divider); border-radius: var(--r-sm); background: var(--surface); color: var(--muted); font: 11px Inter, system-ui, sans-serif; }
+.cp svg.i { width: 12px; height: 12px; }
+.drow:hover .cp, .drow:focus-within .cp { display: inline-flex; }
+.cp:hover { color: var(--text); border-color: var(--control); }
+
+.banner { display: flex; align-items: center; gap: 8px; margin: 10px 12px 0; padding: 8px 12px; border-radius: var(--r-md); font-size: 12.5px; }
+.banner.ok { background: color-mix(in srgb, var(--ok) 10%, transparent); color: var(--text); }
+.banner.ok svg { color: var(--ok); }
+
+/* narrow widths */
+@container cmp (max-width: 1000px) { .json { --ind: 1.2ch; } }
+@container cmp (max-width: 700px) { .half .ln { display: none; } .tlabel { display: none; } }
+
+/* context menu + toast */
+.menu { position: fixed; z-index: 30; min-width: 220px; padding: 4px; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-lg); box-shadow: var(--shadow); font-size: 12.5px; }
+.menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; background: none; border: 0; border-radius: var(--r-sm); text-align: left; white-space: nowrap; color: var(--text); }
+.menu button:hover { background: var(--hover); }
+.menu button code { margin-left: auto; padding-left: 16px; font: 11px var(--mono); color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.menu hr { border: 0; border-top: 1px solid var(--divider); margin: 4px 2px; }
+.toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--divider); box-shadow: var(--shadow); border-radius: var(--r-md); padding: 8px 8px 8px 14px; font-size: 12.5px; color: var(--text); z-index: 40; }
+.toast button { border: 0; background: var(--accent-soft); color: var(--accent); border-radius: var(--r-sm); padding: 3px 10px; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div class="review">
+  <b>Mockup v2: Compare</b>
+  <label>Trạng thái</label>
+  <div class="seg" id="segState">
+    <button data-v="empty">Trống</button>
+    <button data-v="single">Chỉ A</button>
+    <button data-v="diff" class="on">So sánh</button>
+    <button data-v="ignore">Bỏ qua nhiễu</button>
+    <button data-v="same">Giống nhau</button>
+    <button data-v="error">JSON lỗi</button>
+  </div>
+  <label>Xem trong</label>
+  <div class="seg" id="segHost">
+    <button data-v="devtools">DevTools</button>
+    <button data-v="tab" class="on">Tab</button>
+  </div>
+  <div class="seg" id="segMode">
+    <button data-v="dark" class="on">Tối</button>
+    <button data-v="light">Sáng</button>
+  </div>
+  <span style="opacity:.75">Chuột phải vào một dòng: copy đường dẫn / bỏ qua key. Alt+↑/↓ để nhảy.</span>
+</div>
+
+<div class="stage"><div class="host tab" id="host"></div></div>
+
+<script>
+// ---------------- icons ----------------
+const P = {
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+  mock: '<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>',
+  flow: '<rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M10 7h4a3 3 0 0 1 3 3v4"/>',
+  compare: '<rect x="3" y="4" width="7.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="7.5" height="16" rx="1.5"/><path d="M5.5 9h3M16 9h3M16 13h3"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4-4"/>',
+  up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  swap: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+  clear: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  unfold: '<path d="M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h16"/>',
+  fold: '<path d="M12 3v6M9 6l3-3 3 3M12 21v-6M9 18l3 3 3-3M4 12h16"/>',
+  filter: '<path d="M4 5h16l-6 7v6l-4 2v-8z"/>',
+  open: '<path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  eyeoff: '<path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15.5 15.5 0 0 1-3 3.4M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6a9 9 0 0 0 4.3-1.1"/>',
+};
+const I = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// ---------------- sample data ----------------
+const SAMPLE_A = {
+  status: 'ok',
+  requestId: 'req_8f21',
+  data: {
+    orderId: 'ORD-1042',
+    customer: { name: 'Lan Nguyen', tier: 'gold', email: 'lan@example.com' },
+    items: [
+      { id: 1, sku: 'TEA-01', qty: 2, price: 45000 },
+      { id: 2, sku: 'CUP-07', qty: 1, price: 120000 },
+      { id: 3, sku: 'BAG-02', qty: 1, price: 30000 },
+    ],
+    discount: null,
+    total: 240000,
+    meta: '{"source":"web","ab":"v1","flags":["fast"]}',
+    updatedAt: '2026-12-04T09:11:58Z',
+  },
+  serverTime: '2026-12-04T09:12:00Z',
+};
+const SAMPLE_B = {
+  requestId: 'req_9c04',
+  status: 'ok',
+  data: {
+    orderId: 'ORD-1042',
+    customer: { tier: 'gold', name: 'Lan Nguyen', email: 'lan@example.com' },
+    items: [
+      { id: 2, sku: 'CUP-07', qty: 3, price: 120000 },
+      { id: 3, sku: 'BAG-02', qty: 1, price: 30000 },
+      { id: 4, sku: 'TEA-09', qty: 1, price: 52000 },
+    ],
+    discount: { code: 'WINTER', amount: 20000 },
+    total: '442000',
+    meta: '{"source":"web","ab":"v2","flags":["fast"]}',
+    updatedAt: '2026-12-04T09:12:02Z',
+  },
+  serverTime: '2026-12-04T09:12:03Z',
+};
+const fmt = v => JSON.stringify(v, null, 2);
+
+const st = {
+  host: 'tab',
+  a: fmt(SAMPLE_A), b: fmt(SAMPLE_B),
+  editA: false, editB: false,
+  ignore: new Set(),
+  onlyDiff: false,
+  collapsed: new Set(), cur: -1, built: null, undo: null,
+};
+
+// ---------------- diff (mockup of src/lib/json-diff.js) ----------------
+function held(v) {
+  if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) return null;
+  try { const x = JSON.parse(v); return x && typeof x === 'object' && Object.keys(x).length ? x : null; } catch { return null; }
+}
+function kindOf(v) {
+  const h = held(v);
+  if (h) return Array.isArray(h) ? 'JSON-string array' : 'JSON-string object';
+  return v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+}
+const isBox = k => k === 'object' || k === 'array' || k.startsWith('JSON-string');
+const unwrap = v => held(v) ?? v;
+
+function idKey(a, b) {
+  const all = [...a, ...b];
+  if (!all.length || !all.every(x => x && typeof x === 'object' && !Array.isArray(x))) return null;
+  for (const k of ['id', '_id', 'key']) {
+    if (!all.every(x => k in x)) continue;
+    const uniq = arr => new Set(arr.map(x => JSON.stringify(x[k]))).size === arr.length;
+    if (uniq(a) && uniq(b)) return k;
+  }
+  return null;
+}
+
+function mergeOrder(aKeys, bKeys) {
+  const out = [...bKeys];
+  const inB = new Set(bKeys);
+  let after = -1;
+  for (const k of aKeys) {
+    if (inB.has(k)) { after = out.indexOf(k); continue; }
+    out.splice(after + 1, 0, k);
+    after += 1;
+  }
+  return out;
+}
+
+const keySeg = k => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : `[${JSON.stringify(k)}]`);
+function join(parent, seg, crossing) {
+  if (seg.startsWith('[')) return parent + seg;
+  if (!parent) return seg;
+  return parent + (crossing ? '→' : '.') + seg;
+}
+
+const NONE = Symbol('none');
+const deepEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// node: { key, path, st: same|in|chg|add|del|ign, a, b, kids?, embedded? }
+function diff(a, b, key, path) {
+  const ignored = typeof key === 'string' && st.ignore.has(key);
+  if (a === NONE) return { key, path, st: ignored ? 'ign' : 'add', a, b, side: 'r' };
+  if (b === NONE) return { key, path, st: ignored ? 'ign' : 'del', a, b, side: 'l' };
+  const ka = kindOf(a), kb = kindOf(b);
+  if (ka !== kb) return { key, path, st: ignored ? 'ign' : 'chg', a, b, type: `${ka} → ${kb}` };
+  const ua = unwrap(a), ub = unwrap(b);
+  if (!isBox(ka)) return { key, path, st: ua === ub ? 'same' : ignored ? 'ign' : 'chg', a, b };
+  if (ignored && !deepEq(ua, ub)) return { key, path, st: 'ign', a, b };
+  const emb = ka.startsWith('JSON-string');
+  let kids;
+  if (Array.isArray(ua)) {
+    const ik = idKey(ua, ub);
+    if (ik) {
+      const ma = new Map(ua.map(x => [JSON.stringify(x[ik]), x]));
+      const mb = new Map(ub.map(x => [JSON.stringify(x[ik]), x]));
+      kids = mergeOrder([...ma.keys()], [...mb.keys()]).map(id =>
+        diff(ma.has(id) ? ma.get(id) : NONE, mb.has(id) ? mb.get(id) : NONE, null, join(path, `[${ik}=${id}]`, emb)));
+    } else {
+      kids = Array.from({ length: Math.max(ua.length, ub.length) }, (_, i) =>
+        diff(i < ua.length ? ua[i] : NONE, i < ub.length ? ub[i] : NONE, null, join(path, `[${i}]`, emb)));
+    }
+  } else {
+    kids = mergeOrder(Object.keys(ua), Object.keys(ub)).map(k =>
+      diff(k in ua ? ua[k] : NONE, k in ub ? ub[k] : NONE, k, join(path, keySeg(k), emb)));
+  }
+  const real = kids.some(k => k.st !== 'same' && k.st !== 'ign');
+  return { key, path, st: real ? 'in' : 'same', a, b, kids, embedded: emb };
+}
+
+// ---------------- rows ----------------
+// line: { d, key, text, open?, close?, size, arr, embedded, vt, comma, v, path }
+function linesOf(v, depth, key, comma, path) {
+  const out = [];
+  (function walk(raw, d, k, c, p, top) {
+    const h = !top || d > 0 ? held(raw) : null;
+    const val = h ?? raw;
+    if (val && typeof val === 'object' && Object.keys(val).length) {
+      const arr = Array.isArray(val);
+      const ents = arr ? val.map((x, i) => [i, x]) : Object.entries(val);
+      out.push({ d, key: k, text: arr ? '[' : '{', open: true, size: ents.length, arr, embedded: Boolean(h), v: raw, path: p });
+      ents.forEach(([kk, x], i) => walk(x, d + 1, arr ? null : kk, i < ents.length - 1, join(p, arr ? `[${kk}]` : keySeg(kk), Boolean(h)), false));
+      out.push({ d, text: arr ? ']' : '}', close: true, comma: c });
+    } else {
+      out.push({ d, key: k, text: val && typeof val === 'object' ? (Array.isArray(val) ? '[]' : '{}') : JSON.stringify(val), vt: val === null ? 'null' : typeof val, comma: c, v: raw, path: p });
+    }
+  })(v, depth, key, comma, path, depth === 0);
+  return out;
+}
+
+function buildRows(root) {
+  const rows = [];
+  const stops = [];
+  let block = 0;
+  const collapsed = new Set();
+  function pushLines(pairs, stt) {
+    const stack = [];
+    pairs.forEach(([l, r]) => {
+      const row = { l: l ?? null, r: r ?? null, st: stt };
+      const open = (l && l.open) || (r && r.open);
+      if (open) { row.block = block++; stack.push(rows.length); if (stt === 'same' || stt === 'ign') collapsed.add(row.block); }
+      if ((l && l.close) || (r && r.close)) { const o = stack.pop(); if (o != null) rows[o].end = rows.length; }
+      rows.push(row);
+    });
+    // nested opens inside one-sided / zipped blocks: keep top open, fold the rest
+  }
+  function walk(node, d, cA, cB) {
+    if (node.kids) {
+      const ua = unwrap(node.a), ub = unwrap(node.b);
+      const arr = Array.isArray(ua);
+      const open = rows.length;
+      const mk = (u, raw) => ({ d, key: node.key, text: arr ? '[' : '{', open: true, size: Object.keys(u).length, arr, embedded: node.embedded, v: raw, path: node.path });
+      rows.push({ l: mk(ua, node.a), r: mk(ub, node.b), st: node.st, block: block++ });
+      if (node.st === 'same') collapsed.add(rows[open].block);
+      const lastA = node.kids.map(k => k.side !== 'r').lastIndexOf(true);
+      const lastB = node.kids.map(k => k.side !== 'l').lastIndexOf(true);
+      node.kids.forEach((k, i) => walk(k, d + 1, i < lastA, i < lastB));
+      rows[open].end = rows.length;
+      rows.push({ l: { d, text: arr ? ']' : '}', close: true, comma: cA }, r: { d, text: arr ? ']' : '}', close: true, comma: cB }, st: node.st });
+      return;
+    }
+    const la = node.a === NONE ? [] : linesOf(node.a, d, node.key, cA, node.path);
+    const lb = node.b === NONE ? [] : linesOf(node.b, d, node.key, cB, node.path);
+    if (node.st === 'same') return pushLines(la.map((l, i) => [l, lb[i]]), 'same');
+    if (node.st !== 'ign') stops.push(rows.length);
+    const first = rows.length;
+    if (node.st === 'add') pushLines(lb.map(l => [null, l]), 'add');
+    else if (node.st === 'del') pushLines(la.map(l => [l, null]), 'del');
+    else if (node.st === 'ign' && node.side) pushLines((node.side === 'l' ? la.map(l => [l, null]) : lb.map(l => [null, l])), 'ign');
+    else pushLines(Array.from({ length: Math.max(la.length, lb.length) }, (_, i) => [la[i], lb[i]]), node.st);
+    if (node.type) rows[first].type = node.type;
+  }
+  walk(root, 0, false, false);
+  let na = 0, nb = 0;
+  rows.forEach((r, i) => {
+    if (r.l) r.l.n = ++na;
+    if (r.r) r.r.n = ++nb;
+    if (r.block != null) r.inner = stops.filter(s => s > i && s < r.end).length;
+  });
+  return { rows, stops, collapsed };
+}
+
+// ---------------- render ----------------
+const LABEL = { add: 'thêm ở B', del: 'chỉ có ở A', chg: 'giá trị khác', ign: 'bỏ qua', same: 'giống', in: 'có khác bên trong' };
+const GLYPH = { add: '+', del: '−', chg: '~', ign: '·' };
+
+function valHtml(line) {
+  const t = esc(line.text);
+  if (line.vt === 'string') return `<span class="s">${t}</span>`;
+  if (line.vt === 'number') return `<span class="n">${t}</span>`;
+  if (line.vt === 'boolean' || line.vt === 'null') return `<span class="l">${t}</span>`;
+  return t;
+}
+const keyHtml = l => (l.key == null ? '' : `<span class="k">${esc(JSON.stringify(l.key))}</span>: `);
+
+function halfHtml(line, row, side, collapsed, closeLine) {
+  if (!line) return `<div class="half fill" role="cell" aria-hidden="true"></div>`;
+  const marked = ['add', 'del', 'chg', 'ign'].includes(row.st);
+  let cls = `half ${side === 'l' ? 'L' : 'R'}`;
+  if (marked) cls += ` ${row.st}`;
+  if (row.st === 'in' && line.open) cls += ' in';
+  const style = `--d:${line.d}`;
+  const g = `<span class="g" aria-hidden="true">${marked ? GLYPH[row.st] : ''}</span>`;
+  const ln = `<span class="ln">${line.n}</span>`;
+  const tag = line.embedded ? '<span class="jtag" title="JSON nằm trong string">JSON string</span>' : '';
+  const ttag = row.type && side === 'r' && (line.open || !line.close) ? `<span class="ttag">${esc(row.type)}</span>` : '';
+  let body;
+  if (line.open) {
+    const name = line.key != null ? line.key : line.arr ? 'mảng' : 'object';
+    const fold = row.block != null
+      ? `<button class="fold" data-block="${row.block}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Mở' : 'Thu'} ${esc(name)}">${collapsed ? '▸' : '▾'}</button>`
+      : '<span class="fold"></span>';
+    if (collapsed) {
+      const label = line.arr ? `${line.size} item${line.size === 1 ? '' : 's'}` : `${line.size} key${line.size === 1 ? '' : 's'}`;
+      const dn = row.inner ? ` · <span class="dn">${row.inner} khác</span>` : '';
+      body = `${fold}<span class="jc" style="${style}">${keyHtml(line)}${line.text}<button class="more" data-block="${row.block}" aria-label="Mở ${esc(name)}">… ${label}${dn}</button>${closeLine?.text ?? ''}${closeLine?.comma ? ',' : ''}${tag}${ttag}</span>`;
+    } else body = `${fold}<span class="jc" style="${style}">${keyHtml(line)}${line.text}${tag}${ttag}</span>`;
+  } else if (line.close) {
+    body = `<span class="fold"></span><span class="jc" style="${style}">${line.text}${line.comma ? ',' : ''}</span>`;
+  } else {
+    const v = row.st === 'chg' ? `<span class="v">${valHtml(line)}</span>` : valHtml(line);
+    body = `<span class="fold"></span><span class="jc" style="${style}">${keyHtml(line)}${v}${line.comma ? ',' : ''}${ttag}</span>`;
+  }
+  return `<div class="${cls}" role="cell">${ln}${g}${body}</div>`;
+}
+
+const HIDE_ONLY = new Set(['same', 'ign']);
+function rowsHtml(rows, sides, { stops = [], cur = -1, onlyDiff = false } = {}) {
+  const html = [];
+  const curRow = stops[cur];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (onlyDiff && HIDE_ONLY.has(row.st)) { if (row.block != null) i = row.end; continue; }
+    const col = row.block != null && st.collapsed.has(row.block);
+    const end = col ? rows[row.end] : null;
+    const halves = sides.map(s => halfHtml(row[s], row, s, col, end?.[s])).join('');
+    const line = row.r ?? row.l;
+    const label = `${LABEL[row.st] ?? ''}, dòng ${line?.n ?? ''}`;
+    const cp = (row.l?.path || row.r?.path) ? `<button class="cp" data-cp="${i}" tabindex="-1" aria-label="Copy đường dẫn">${I('copy')} Copy path</button>` : '';
+    html.push(`<div class="drow${curRow === i ? ' cur' : ''}" role="row" aria-label="${label}" data-row="${i}" tabindex="${curRow === i ? 0 : -1}">${halves}${cp}</div>`);
+    if (col) i = row.end;
+  }
+  return html.join('');
+}
+
+function parse(text) {
+  try {
+    const v = JSON.parse(text);
+    if (v === null || typeof v !== 'object') return { err: 'cần một object hoặc array JSON.' };
+    return { v };
+  } catch (e) { return { err: e.message }; }
+}
+const sizeOf = t => (t.length < 1024 ? `${t.length} B` : `${(t.length / 1024).toFixed(1)} KB`);
+
+const host = document.getElementById('host');
+
+function shell(inner) {
+  const bar = st.host === 'devtools'
+    ? `<div class="host-bar"><span class="t">Elements</span><span class="t">Console</span><span class="t">Network</span><span class="t">Sources</span><span class="t on">Fetchwing</span></div>`
+    : `<div class="host-bar" style="height:38px;align-items:flex-end"><span class="btab off">shop.example.com</span><span class="btab">${I('compare')} Fetchwing</span><span class="btab off" style="padding:0 8px">＋</span></div>
+       <div class="host-bar"><span class="url">chrome-extension://…/src/panel/panel.html?window=1&amp;section=compare</span></div>`;
+  return `${bar}
+  <div class="app">
+    <header class="top"><div class="logo"><span class="mark"></span>Fetchwing</div><div class="search">${I('search')} Search requests</div></header>
+    <div class="body">
+      <nav class="rail" aria-label="Sections">
+        <button aria-label="Collections">${I('folder')}</button>
+        <button aria-label="Environments">${I('layers')}</button>
+        <button aria-label="Mocks">${I('mock')}</button>
+        <button aria-label="Flows">${I('flow')}</button>
+        <button class="on" aria-current="page" aria-label="Compare">${I('compare')}<span class="newtag">MỚI</span></button>
+      </nav>
+      <aside class="side" aria-label="Compare">
+        <div class="side-head">Compare</div>
+        <div class="side-body">
+          Dán một response vào <b>A</b> để xem dạng cây. Dán thêm vào <b>B</b> để so sánh.
+          <ul><li>Thứ tự key không tính là khác</li><li>Mảng ghép theo <code>id</code> nếu có</li><li>Chuột phải một dòng để bỏ qua key nhiễu hoặc copy đường dẫn</li><li>Nháp chỉ lưu trên máy này</li></ul>
+        </div>
+      </aside>
+      <main class="main cmp">${inner}</main>
+    </div>
+  </div>`;
+}
+
+function toolbar({ compare, count = 0, foldable, error }) {
+  const same = compare && count === 0;
+  const nav = compare ? `
+    <span class="count ${same ? 'same' : ''}" aria-live="polite">${same ? '<b>Giống nhau</b>' : `<b>${count}</b> khác biệt <small>${st.cur + 1}/${count}</small>`}</span>
+    <button class="ibtn" data-act="prev" aria-label="Khác biệt trước (Alt+↑)" title="Khác biệt trước (Alt+↑)" ${same ? 'disabled' : ''}>${I('up')}</button>
+    <button class="ibtn" data-act="next" aria-label="Khác biệt sau (Alt+↓)" title="Khác biệt sau (Alt+↓)" ${same ? 'disabled' : ''}>${I('down')}</button>
+    <span class="sep"></span>
+    <button class="ibtn" data-act="only" aria-pressed="${st.onlyDiff && !same}" title="Chỉ hiện chỗ khác" ${same ? 'disabled' : ''}>${I('filter')}<span class="tlabel">Chỉ chỗ khác</span></button>` : '';
+  const anyCollapsed = st.collapsed.size > 0;
+  const fold = foldable ? `<button class="ibtn" data-act="fold" title="${anyCollapsed ? 'Mở hết' : 'Thu hết'}">${I(anyCollapsed ? 'unfold' : 'fold')}<span class="tlabel">${anyCollapsed ? 'Mở hết' : 'Thu hết'}</span></button>` : '';
+  const err = error ? `<span class="tmsg" role="status">${I('alert')} Chưa so sánh được: ${error} không phải JSON hợp lệ</span>` : '';
+  const openTab = st.host === 'devtools' ? `<button class="btn-primary" data-act="tab">${I('open')} Mở trong tab</button>` : '';
+  return `<div class="ctool" role="toolbar" aria-label="Compare">${nav}${fold}${err}
+    <span class="grow"></span>
+    <button class="ibtn" data-act="swap" title="Đổi A ⇄ B">${I('swap')}<span class="tlabel">Đổi A⇄B</span></button>
+    <span class="sep"></span>
+    <button class="ibtn" data-act="clear" title="Xoá cả A và B (có Hoàn tác)">${I('clear')}<span class="tlabel">Xoá</span></button>
+    ${openTab ? `<span class="sep"></span>${openTab}` : ''}</div>`;
+}
+
+function chipsBar() {
+  if (!st.ignore.size) return '';
+  const chips = [...st.ignore].map(k => `<span class="chip">${esc(k)}<button data-unignore="${esc(k)}" aria-label="Thôi bỏ qua ${esc(k)}">${I('x')}</button></span>`).join('');
+  return `<div class="chips">${I('eyeoff')} Bỏ qua key: ${chips}</div>`;
+}
+
+function colHead(slot, text, parsed, editing) {
+  const meta = parsed?.v ? sizeOf(text) : parsed?.err ? 'JSON lỗi' : 'trống';
+  const edit = parsed?.v && !editing ? `<button class="ibtn" data-act="edit${slot}" title="Sửa text ${slot}">${I('edit')}<span class="tlabel">Sửa</span></button>` : '';
+  const clr = text.trim() ? `<button class="ibtn" data-act="clr${slot}" aria-label="Xoá ${slot}" title="Xoá ${slot}">${I('x')}</button>` : '';
+  return `<div class="chead"><span class="slot">${slot}</span><span class="meta">${meta}</span><span class="grow"></span>${edit}${clr}</div>`;
+}
+
+function pasteBox(slot, text, parsed) {
+  const bad = parsed?.err && text.trim();
+  return `<div class="pastebox ${bad ? 'bad' : ''}">
+    <textarea data-slot="${slot}" spellcheck="false" aria-label="JSON ${slot}" placeholder="Dán JSON vào đây (⌘V)…&#10;&#10;Ví dụ: copy response từ tab Network → Response.">${esc(text)}</textarea>
+    ${bad ? `<div class="perr" role="alert">${I('alert')}<span>JSON không hợp lệ: ${esc(parsed.err)}</span></div>` : `<div class="phint">${slot === 'A' ? 'Chỉ dán A = xem dạng cây.' : 'Dán thêm B để so sánh với A.'}</div>`}
+  </div>`;
+}
+
+function singleViewer(v) {
+  const rows = [];
+  const stack = [];
+  let block = 0;
+  linesOf(v, 0, null, false, '').forEach((line, i) => {
+    const row = { l: line, st: 'same' };
+    line.n = i + 1;
+    if (line.open) { row.block = 'v' + block++; stack.push(rows.length); if (line.d >= 2 && !st.viewerInit) st.collapsed.add(row.block); }
+    if (line.close) rows[stack.pop()].end = rows.length;
+    rows.push(row);
+  });
+  st.viewerInit = true;
+  st.viewRows = rows;
+  return `<div class="viewer json" role="table" aria-label="JSON">${rowsHtml(rows, ['l'])}</div>`;
+}
+
+function render() {
+  const pa = st.a.trim() ? parse(st.a) : null;
+  const pb = st.b.trim() ? parse(st.b) : null;
+  const okA = pa?.v && !st.editA, okB = pb?.v && !st.editB;
+  let inner;
+  if (okA && okB) {
+    const key = `${st.a}\u0000${st.b}\u0000${[...st.ignore]}`;
+    if (st.built?.key !== key) {
+      const b = buildRows(diff(pa.v, pb.v, null, ''));
+      st.built = { key, ...b };
+      st.collapsed = b.collapsed;
+      st.cur = b.stops.length ? 0 : -1; // first difference selected straight away
+    }
+    const { rows, stops } = st.built;
+    inner = toolbar({ compare: true, count: stops.length, foldable: true }) + chipsBar() +
+      `<div class="cols-head">${colHead('A', st.a, pa)}${colHead('B', st.b, pb)}</div>` +
+      (stops.length ? '' : `<div class="banner ok">${I('check')} A và B giống nhau${st.ignore.size ? ` (đã bỏ qua: ${esc([...st.ignore].join(', '))})` : ''}. Thứ tự key không tính.</div>`) +
+      `<div class="cbody diff json" id="scroller" role="table" aria-label="So sánh A và B">${rowsHtml(rows, ['l', 'r'], { stops, cur: st.cur, onlyDiff: st.onlyDiff && stops.length > 0 })}</div>`;
+  } else {
+    const error = pa?.err && pb?.v ? 'A' : pb?.err && pa?.v ? 'B' : null;
+    const left = okA ? singleViewer(pa.v) : pasteBox('A', st.a, pa);
+    const right = okB ? singleViewer(pb.v) : pasteBox('B', st.b, pb);
+    const single = okA && !okB && !pb?.err;
+    inner = toolbar({ compare: false, foldable: okA || okB, error }) + chipsBar() +
+      `<div class="cols-head ${single ? 'single' : ''}">${colHead('A', st.a, pa, st.editA)}${colHead('B', st.b, pb, st.editB)}</div>` +
+      `<div class="cbody ${single ? 'single' : ''}">${left}${right}</div>`;
+  }
+  host.className = `host ${st.host}`;
+  const scroll = document.getElementById('scroller')?.scrollTop;
+  host.innerHTML = shell(inner);
+  if (scroll != null && document.getElementById('scroller')) document.getElementById('scroller').scrollTop = scroll;
+}
+
+// ---------------- interactions ----------------
+function toast(msg, action) {
+  document.querySelector('.toast')?.remove();
+  const t = document.createElement('div');
+  t.className = 'toast'; t.setAttribute('role', 'status');
+  t.innerHTML = `<span>${esc(msg)}</span>`;
+  if (action) { const b = document.createElement('button'); b.textContent = action.label; b.onclick = () => { t.remove(); action.run(); }; t.append(b); }
+  document.body.append(t);
+  setTimeout(() => t.remove(), action ? 8000 : 2200);
+}
+
+function jump(dir) {
+  const stops = st.built?.stops;
+  if (!stops?.length) return;
+  st.cur = (st.cur + dir + stops.length) % stops.length;
+  const target = stops[st.cur];
+  st.built.rows.forEach((r, i) => { if (r.block != null && i < target && r.end > target) st.collapsed.delete(r.block); });
+  render();
+  const row = document.querySelector(`[data-row="${target}"]`);
+  row?.scrollIntoView({ block: 'center' });
+  row?.focus({ preventScroll: true });
+}
+
+function clearSlots(which) {
+  st.undo = { a: st.a, b: st.b };
+  if (which !== 'B') st.a = '';
+  if (which !== 'A') st.b = '';
+  st.built = null; st.editA = st.editB = false; render();
+  toast(which ? `Đã xoá ${which}` : 'Đã xoá A và B', { label: 'Hoàn tác', run: () => { st.a = st.undo.a; st.b = st.undo.b; st.built = null; render(); } });
+}
+
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); } catch {}
+  toast(`Đã copy ${what}`);
+}
+
+function rowInfo(i) {
+  const row = st.built?.rows[i] ?? st.viewRows?.[i];
+  if (!row) return null;
+  const line = row.l ?? row.r;
+  return { row, path: (row.l?.path || row.r?.path) ?? '', key: line?.key ?? null };
+}
+
+function menu(x, y, items) {
+  document.querySelector('.menu')?.remove();
+  const m = document.createElement('div');
+  m.className = 'menu'; m.setAttribute('role', 'menu');
+  items.forEach(it => {
+    if (it === '-') { m.append(document.createElement('hr')); return; }
+    const b = document.createElement('button');
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = `${I(it.icon)}<span>${esc(it.label)}</span>${it.hint ? `<code>${esc(it.hint)}</code>` : ''}`;
+    b.onclick = () => { m.remove(); it.run(); };
+    m.append(b);
+  });
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.min(x, innerWidth - r.width - 8)}px`;
+  m.style.top = `${Math.min(y, innerHeight - r.height - 8)}px`;
+  m.querySelector('button')?.focus();
+}
+document.addEventListener('click', e => { if (!e.target.closest('.menu')) document.querySelector('.menu')?.remove(); });
+
+const showVal = v => (v === NONE || v === undefined ? null : typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+
+host.addEventListener('contextmenu', e => {
+  const r = e.target.closest('[data-row]');
+  if (!r) return;
+  const info = rowInfo(Number(r.dataset.row));
+  if (!info?.path && !info?.key) return;
+  e.preventDefault();
+  const items = [];
+  if (info.path) items.push({ icon: 'copy', label: 'Copy đường dẫn', hint: info.path, run: () => copy(info.path, 'đường dẫn') });
+  const va = showVal(info.row.l?.v), vb = showVal(info.row.r?.v);
+  if (va != null) items.push({ icon: 'copy', label: 'Copy giá trị A', run: () => copy(va, 'giá trị A') });
+  if (vb != null) items.push({ icon: 'copy', label: 'Copy giá trị B', run: () => copy(vb, 'giá trị B') });
+  if (typeof info.key === 'string' && st.built) {
+    items.push('-');
+    if (st.ignore.has(info.key)) items.push({ icon: 'eyeoff', label: `Thôi bỏ qua key "${info.key}"`, run: () => { st.ignore.delete(info.key); render(); } });
+    else items.push({ icon: 'eyeoff', label: `Bỏ qua key "${info.key}" ở mọi nơi`, run: () => { st.ignore.add(info.key); render(); toast(`Đang bỏ qua "${info.key}"`, { label: 'Hoàn tác', run: () => { st.ignore.delete(info.key); render(); } }); } });
+  }
+  menu(e.clientX, e.clientY, items);
+});
+
+host.addEventListener('click', e => {
+  const cp = e.target.closest('[data-cp]');
+  if (cp) { const info = rowInfo(Number(cp.dataset.cp)); return copy(info.path || '(gốc)', `đường dẫn ${info.path}`); }
+  const un = e.target.closest('[data-unignore]');
+  if (un) { st.ignore.delete(un.dataset.unignore); return render(); }
+  const b = e.target.closest('[data-block]');
+  if (b) { const k = isNaN(b.dataset.block) ? b.dataset.block : Number(b.dataset.block); st.collapsed.has(k) ? st.collapsed.delete(k) : st.collapsed.add(k); return render(); }
+  const a = e.target.closest('[data-act]');
+  if (!a) return;
+  const act = a.dataset.act;
+  if (act === 'next') jump(1);
+  if (act === 'prev') jump(-1);
+  if (act === 'only') { st.onlyDiff = !st.onlyDiff; render(); }
+  if (act === 'swap') { [st.a, st.b] = [st.b, st.a]; st.built = null; render(); }
+  if (act === 'clear') clearSlots(null);
+  if (act === 'clrA') clearSlots('A');
+  if (act === 'clrB') clearSlots('B');
+  if (act === 'editA') { st.editA = true; render(); }
+  if (act === 'editB') { st.editB = true; render(); }
+  if (act === 'fold') {
+    if (st.collapsed.size) st.collapsed.clear();
+    else (st.built?.rows ?? st.viewRows ?? []).forEach((r, i) => { if (r.block != null && i > 0) st.collapsed.add(r.block); });
+    render();
+  }
+  if (act === 'tab') { toast('Mở tab mới: Fetchwing › Compare (cùng bản nháp)'); setTimeout(() => setHost('tab'), 700); }
+});
+host.addEventListener('paste', e => {
+  const ta = e.target.closest('textarea[data-slot]');
+  if (!ta) return;
+  e.preventDefault();
+  const text = e.clipboardData.getData('text');
+  if (ta.dataset.slot === 'A') { st.a = text; st.editA = false; } else { st.b = text; st.editB = false; }
+  st.built = null; render();
+  // after pasting A, put the cursor in B
+  if (ta.dataset.slot === 'A') document.querySelector('textarea[data-slot="B"]')?.focus();
+});
+host.addEventListener('focusout', e => {
+  const ta = e.target.closest('textarea[data-slot]');
+  if (!ta) return;
+  if (ta.dataset.slot === 'A') { if (st.a === ta.value && !st.editA) return; st.a = ta.value; st.editA = false; }
+  else { if (st.b === ta.value && !st.editB) return; st.b = ta.value; st.editB = false; }
+  st.built = null; setTimeout(render);
+});
+document.addEventListener('keydown', e => {
+  if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); jump(e.key === 'ArrowDown' ? 1 : -1); }
+  if (e.key === 'Escape') document.querySelector('.menu')?.remove();
+});
+
+// ---------------- review controls ----------------
+function seg(id, fn) {
+  document.getElementById(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle('on', x === b));
+    fn(b.dataset.v);
+  });
+}
+function setHost(v) {
+  st.host = v;
+  document.querySelectorAll('#segHost button').forEach(x => x.classList.toggle('on', x.dataset.v === v));
+  render();
+}
+seg('segHost', setHost);
+seg('segMode', v => { document.documentElement.dataset.mode = v; });
+seg('segState', v => {
+  st.editA = st.editB = false; st.built = null; st.viewerInit = false; st.onlyDiff = false; st.ignore = new Set();
+  const A = fmt(SAMPLE_A), B = fmt(SAMPLE_B);
+  if (v === 'empty') { st.a = ''; st.b = ''; }
+  if (v === 'single') { st.a = A; st.b = ''; st.collapsed = new Set(); }
+  if (v === 'diff') { st.a = A; st.b = B; }
+  if (v === 'ignore') { st.a = A; st.b = B; st.ignore = new Set(['requestId', 'serverTime', 'updatedAt']); }
+  if (v === 'same') { st.a = A; st.b = fmt({ requestId: SAMPLE_A.requestId, ...SAMPLE_A }); }
+  if (v === 'error') { st.a = A; st.b = B.replace('"status": "ok",', '"status": "ok",,'); }
+  render();
+});
+
+render();
+</script>
+</body>
+</html>

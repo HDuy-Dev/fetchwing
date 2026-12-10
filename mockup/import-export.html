@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="vi" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<title>Fetchwing – Import / Export (mockup)</title>
+<style>
+[data-mode="dark"] {
+  --bg: #0f1520; --surface: #151d2b; --surface-2: #1b2536; --hover: #222e42; --select: #26344b;
+  --divider: #2a3648; --control: #5b6b82;
+  --text: #e6ebf2; --muted: #a3afc2; --faint: #8b98ad;
+  --accent: #2dd4bf; --accent-fill: #2dd4bf; --accent-ink: #042f2e; --accent-line: #2dd4bf; --accent-soft: rgba(45,212,191,.14);
+  --get: #4ade80; --post: #fbbf24; --mock: #fb7185; --warn: #fbbf24; --err: #f87171; --err-soft: rgba(248,113,113,.10);
+  --shadow: 0 10px 30px rgba(0,0,0,.45);
+}
+[data-mode="light"] {
+  --bg: #f5f7fb; --surface: #ffffff; --surface-2: #f0f3f8; --hover: #e9eef6; --select: #dfe8f3;
+  --divider: #d8dfea; --control: #8592a6;
+  --text: #172033; --muted: #4b586c; --faint: #5f6e83;
+  --accent: #0f766e; --accent-fill: #0f766e; --accent-ink: #ffffff; --accent-line: #0d9488; --accent-soft: rgba(13,148,136,.12);
+  --get: #15803d; --post: #a16207; --mock: #be123c; --warn: #a16207; --err: #b91c1c; --err-soft: rgba(185,28,28,.07);
+  --shadow: 0 10px 30px rgba(15,23,42,.14);
+}
+:root { --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; font: 13px/1.45 Inter, -apple-system, system-ui, sans-serif; background: #070a10; color: var(--text); }
+[data-mode="light"] body { background: #cfd6e2; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:where(button, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+svg.i { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.top { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; color: #cbd5e1; }
+[data-mode="light"] .top { color: #172033; }
+.top h1 { margin: 0; font-size: 16px; }
+.grid { display: grid; grid-template-columns: 300px 1fr; gap: 24px; align-items: start; }
+.cap { font-size: 12px; color: #94a3b8; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .6px; }
+[data-mode="light"] .cap { color: #475569; }
+.frame { background: var(--bg); border: 1px solid var(--divider); border-radius: var(--r-lg); overflow: hidden; position: relative; }
+.stack { display: flex; flex-direction: column; gap: 24px; }
+
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--r-lg); border: 1px solid var(--control); background: var(--surface-2); color: var(--text); }
+.btn-primary { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 16px; border-radius: var(--r-lg); border: 0; background: var(--accent-fill); color: var(--accent-ink); font-weight: 700; }
+.btn-primary:disabled { opacity: .5; cursor: default; }
+.ibtn { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); }
+.ibtn:hover { background: var(--hover); color: var(--text); }
+
+/* sidebar */
+.side { background: var(--surface); height: 420px; }
+.side-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px 12px; }
+.side-head h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+.side-head .acts { display: flex; gap: 2px; }
+.ibtn.new { outline: 2px dashed var(--accent); outline-offset: -2px; color: var(--accent); }
+.row { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 calc(8px + var(--d, 0) * 14px); color: var(--text); }
+.row.sel { background: var(--select); }
+.m { font: 700 10px var(--mono); width: 34px; }
+.m.get { color: var(--get); } .m.post { color: var(--post); }
+.menu { position: absolute; z-index: 2; min-width: 200px; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 4px; }
+.menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; background: transparent; border-radius: var(--r-md); text-align: left; }
+.menu button:hover, .menu button.hl { background: var(--hover); }
+.menu .sep { height: 1px; background: var(--divider); margin: 4px 0; }
+.menu .danger { color: var(--mock); font-weight: 600; }
+.new-tag { margin-left: auto; font-size: 10px; color: var(--accent); }
+
+/* dialog */
+.backdrop { background: rgba(0,0,0,.4); padding: 32px 24px; display: flex; justify-content: center; min-height: 420px; }
+.dialog { background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 16px; width: min(640px, 100%); display: flex; flex-direction: column; gap: 10px; }
+.dhead { display: flex; align-items: center; justify-content: space-between; }
+.dialog h2 { margin: 0; font-size: 14px; }
+.dialog textarea { width: 100%; min-height: 140px; border: 1px solid var(--control); border-radius: var(--r-md); background: var(--bg); color: var(--text); padding: 8px; font: 12px/1.5 var(--mono); resize: vertical; }
+.dialog textarea::placeholder { color: var(--faint); }
+.dialog textarea.bad { border-color: var(--err); }
+.err { color: var(--err); font-size: 12px; }
+.drop { border: 1.5px dashed var(--control); border-radius: var(--r-lg); padding: 22px 16px; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); text-align: left; }
+.drop svg.i { width: 22px; height: 22px; color: var(--muted); }
+.drop b { display: block; color: var(--text); font-weight: 600; }
+.drop .link { color: var(--accent); background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
+.drop small { display: block; color: var(--faint); font-size: 11px; margin-top: 2px; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop.over svg.i, .drop.over b { color: var(--accent); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
+.actions .hint { margin-right: auto; color: var(--faint); font-size: 11px; }
+kbd { font: 11px var(--mono); border: 1px solid var(--divider); border-radius: 3px; padding: 0 4px; }
+
+.toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--surface-2); border: 1px solid var(--divider); box-shadow: var(--shadow); border-radius: var(--r-lg); padding: 8px 12px; font-size: 12px; white-space: nowrap; }
+.toast .w { color: var(--warn); }
+.notes { color: #94a3b8; font-size: 12px; margin: 8px 0 0; padding-left: 18px; }
+[data-mode="light"] .notes { color: #334155; }
+.dest { color: var(--faint); font-weight: 400; font-size: 12px; margin-left: 6px; }
+.hint2 { color: var(--faint); font-size: 11px; margin-top: -4px; }
+.results { border: 1px solid var(--divider); border-radius: var(--r-md); }
+.results div { display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 12px; border-top: 1px solid var(--divider); }
+.results div:first-child { border-top: 0; }
+.results .ok { color: var(--get); } .results .bad { color: var(--err); } .results .w { color: var(--warn); }
+.results .f { font-family: var(--mono); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { background: var(--bg); height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); }
+.empty > svg.i { width: 32px; height: 32px; color: var(--faint); }
+.empty .btn svg.i, .empty .btn-primary svg.i { width: 14px; height: 14px; }
+.empty .acts { display: flex; gap: 8px; }
+.target { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--divider); border-radius: var(--r-md); background: var(--surface-2); }
+.target label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.target select { flex: 1; min-width: 0; height: 28px; border: 1px solid var(--control); border-radius: var(--r-md); background: var(--bg); color: var(--text); padding: 0 8px; font: inherit; }
+.target .det { font-size: 11px; color: var(--faint); white-space: nowrap; }
+.staged { border: 1px solid var(--divider); border-radius: var(--r-md); }
+.staged div { display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 12px; border-top: 1px solid var(--divider); }
+.staged div:first-child { border-top: 0; }
+.staged .f { font-family: var(--mono); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.staged .k { color: var(--faint); }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Import / Export — mockup</h1>
+  <button class="btn" onclick="document.documentElement.dataset.mode = document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark'">Dark / Light</button>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="import" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></symbol>
+  <symbol id="export" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 21h14"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></symbol>
+  <symbol id="edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/></symbol>
+  <symbol id="dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+</svg>
+
+<div class="grid">
+  <div class="stack">
+    <div>
+      <p class="cap">1 · Collections — một nút Import, menu Export</p>
+      <div class="frame side">
+        <div class="side-head"><h2>Collections</h2>
+          <div class="acts">
+            <button class="ibtn" title="Import…" aria-label="Import…"><svg class="i"><use href="#import"/></svg></button>
+            <button class="ibtn" title="New" aria-label="New"><svg class="i"><use href="#plus"/></svg></button>
+          </div>
+        </div>
+        <div class="row sel"><svg class="i"><use href="#box"/></svg>MMA</div>
+        <div class="row" style="--d:1"><svg class="i"><use href="#folder"/></svg>CRP Plan Only</div>
+        <div class="row" style="--d:2"><span class="m post">POST</span>Upgrade PDP</div>
+        <div class="row" style="--d:2"><span class="m get">GET</span>/plans</div>
+        <div class="row"><svg class="i"><use href="#box"/></svg>Auth</div>
+        <div class="menu" style="left:70px; top:52px">
+          <button><svg class="i"><use href="#plus"/></svg>New request</button>
+          <button><svg class="i"><use href="#folder"/></svg>New folder</button>
+          <button><svg class="i"><use href="#edit"/></svg>Rename</button>
+          <button class="hl"><svg class="i"><use href="#export"/></svg>Export</button>
+          <div class="sep"></div>
+          <button class="danger"><svg class="i"><use href="#trash"/></svg>Delete</button>
+        </div>
+      </div>
+      <ul class="notes"><li>Bỏ nút Paste cURL và Import cURL cũ.</li><li>Request cũng có "Export" trong menu chuột phải.</li></ul>
+    </div>
+    <div>
+      <p class="cap">2 · Environments — Import + Export</p>
+      <div class="frame side" style="height:220px">
+        <div class="side-head"><h2>Environments</h2>
+          <div class="acts">
+            <button class="ibtn" title="Import…" aria-label="Import…"><svg class="i"><use href="#import"/></svg></button>
+            <button class="ibtn" title="New environment" aria-label="New environment"><svg class="i"><use href="#plus"/></svg></button>
+          </div>
+        </div>
+        <div class="row"><svg class="i"><use href="#layers"/></svg>Local</div>
+        <div class="row sel"><svg class="i"><use href="#layers"/></svg>Staging<span style="margin-left:auto" class="ibtn"><svg class="i"><use href="#dots"/></svg></span></div>
+        <div class="menu" style="left:110px; top:96px">
+          <button><svg class="i"><use href="#copy"/></svg>Duplicate</button>
+          <button class="hl"><svg class="i"><use href="#export"/></svg>Export</button>
+          <button class="danger"><svg class="i"><use href="#trash"/></svg>Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div>
+      <p class="cap">3 · Popup Import — mặc định</p>
+      <div class="frame backdrop">
+        <div class="dialog" role="dialog" aria-labelledby="t1">
+          <div class="dhead"><h2 id="t1">Import</h2><button class="ibtn" aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+          <textarea aria-label="cURL or Postman JSON" placeholder="Paste a cURL command, or a Postman collection / environment JSON"></textarea>
+          <div class="drop">
+            <svg class="i"><use href="#import"/></svg>
+            <div><b>Drop files here to import</b>Or <button type="button" class="link">select files</button><small>Postman collection / environment (.json), cURL (.txt, .sh, .curl)</small></div>
+          </div>
+          <div class="actions"><span class="hint"><kbd>⌘</kbd> <kbd>Enter</kbd> to import</span><button class="btn">Cancel</button><button class="btn-primary" disabled>Import</button></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="cap">4 · Đang kéo file vào</p>
+      <div class="frame backdrop" style="min-height:460px">
+        <div class="dialog">
+          <div class="dhead"><h2>Import</h2><button class="ibtn" aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+          <textarea aria-label="cURL or Postman JSON" placeholder="Paste a cURL command, or a Postman collection / environment JSON"></textarea>
+          <div class="drop over">
+            <svg class="i"><use href="#import"/></svg>
+            <div><b>Release to import</b></div>
+          </div>
+          <div class="actions"><span class="hint"><kbd>⌘</kbd> <kbd>Enter</kbd> to import</span><button class="btn">Cancel</button><button class="btn-primary">Import</button></div>
+        </div>
+              </div>
+      <ul class="notes"><li>Thả được ở bất kỳ đâu trong popup (không chỉ vùng gạch đứt). Lúc kéo không đọc được tên file nên chỉ hiện "Release to import".</li><li>Dán vào ô text → bấm Import (hoặc ⌘Enter).</li><li>Mở popup: nếu clipboard đang có cURL/JSON thì điền sẵn vào ô (giữ lại tiện ích của nút Paste cũ).</li></ul>
+    </div>
+    <div>
+      <p class="cap">5 · Có file lỗi → popup không đóng, liệt kê từng file</p>
+      <div class="frame backdrop" style="min-height:360px">
+        <div class="dialog">
+          <div class="dhead"><h2>Import</h2><button class="ibtn" aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+          <div class="results" role="status">
+            <div><span class="ok">✓</span><span class="f">MMA.postman_collection.json</span>Collection · 14 requests · <span class="w">2 pre-request scripts skipped</span></div>
+            <div><span class="ok">✓</span><span class="f">Staging.postman_environment.json</span>Environment · 6 variables</div>
+            <div><span class="bad">✕</span><span class="f">notes.json</span><span class="bad">Not a cURL command or a Postman collection / environment</span></div>
+          </div>
+          <div class="drop"><svg class="i"><use href="#import"/></svg><div><b>Drop files here to import</b>Or <button type="button" class="link">select files</button></div></div>
+          <div class="actions"><button class="btn-primary">Done</button></div>
+        </div>
+      </div>
+      <ul class="notes"><li>Tất cả file OK → đóng popup, toast "Imported …".</li><li>Dán sai → báo lỗi đỏ ngay dưới ô text, mất khi gõ tiếp.</li></ul>
+    </div>
+    <div>
+      <p class="cap">6 · Màn hình trống — Import + New request (icon 14px, có chữ)</p>
+      <div class="frame empty"><svg class="i"><use href="#import"/></svg><div>No request open</div>
+        <div class="acts"><button class="btn-primary"><svg class="i"><use href="#import"/></svg>Import…</button><button class="btn"><svg class="i"><use href="#plus"/></svg>New request</button></div></div>
+    </div>
+    <div>
+      <p class="cap">7 · Dán cURL → hiện chọn nơi thêm request</p>
+      <div class="frame backdrop" style="min-height:380px">
+        <div class="dialog">
+          <div class="dhead"><h2>Import</h2><button class="ibtn" aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+          <textarea aria-label="cURL or Postman JSON" style="min-height:110px">curl 'https://api.example.com/v1/plans/upgrade' \
+  -X POST -H 'Content-Type: application/json' \
+  --data-raw '{"planId":"pdp"}'</textarea>
+          <div class="target">
+            <label for="t7">Add to</label>
+            <select id="t7" aria-label="Add requests to">
+                <option>Imported (default collection)</option>
+                <option disabled>──────────</option>
+                <option>MMA</option>
+                <option>&nbsp;&nbsp;&nbsp;CRP Plan Only</option>
+                <option>Auth</option>
+              </select>
+            <span class="det">1 request</span>
+          </div>
+          <div class="drop"><svg class="i"><use href="#import"/></svg><div><b>Drop files here to import</b>Or <button type="button" class="link">select files</button></div></div>
+          <div class="actions"><span class="hint"><kbd>⌘</kbd> <kbd>Enter</kbd> to import</span><button class="btn">Cancel</button><button class="btn-primary">Import</button></div>
+        </div>
+      </div>
+      <ul class="notes"><li>Ô "Add to" chỉ hiện khi nội dung là request (cURL hoặc file request đơn lẻ). Collection / environment không cần chọn.</li><li>Mặc định: collection "Imported" (tự tạo nếu chưa có). Danh sách gồm mọi collection và folder (thụt lề).</li><li>Lần sau mở popup nhớ lựa chọn trước đó.</li></ul>
+    </div>
+    <div>
+      <p class="cap">8 · Chọn / thả file có request → chưa import ngay, chọn nơi rồi bấm Import</p>
+      <div class="frame backdrop" style="min-height:380px">
+        <div class="dialog">
+          <div class="dhead"><h2>Import</h2><button class="ibtn" aria-label="Close"><svg class="i"><use href="#x"/></svg></button></div>
+          <div class="staged">
+            <div><span class="f">requests.curl</span><span class="k">3 requests</span><button class="ibtn" aria-label="Remove requests.curl"><svg class="i"><use href="#x"/></svg></button></div>
+            <div><span class="f">Upgrade PDP.postman_collection.json</span><span class="k">1 request</span><button class="ibtn" aria-label="Remove file"><svg class="i"><use href="#x"/></svg></button></div>
+            <div><span class="f">Staging.postman_environment.json</span><span class="k">Environment · 6 variables</span><button class="ibtn" aria-label="Remove file"><svg class="i"><use href="#x"/></svg></button></div>
+          </div>
+          <div class="target">
+            <label for="t8">Add requests to</label>
+            <select id="t8" aria-label="Add requests to">
+                <option>Imported (default collection)</option>
+                <option disabled>──────────</option>
+                <option>MMA</option>
+                <option>&nbsp;&nbsp;&nbsp;CRP Plan Only</option>
+                <option>Auth</option>
+              </select>
+            <span class="det">4 requests</span>
+          </div>
+          <div class="drop"><svg class="i"><use href="#import"/></svg><div><b>Drop more files</b>Or <button type="button" class="link">select files</button></div></div>
+          <div class="actions"><button class="btn">Cancel</button><button class="btn-primary">Import 3 files</button></div>
+        </div>
+      </div>
+      <ul class="notes"><li>Nếu tất cả file đều là collection / environment thì import ngay khi thả, không cần bước này.</li></ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>
