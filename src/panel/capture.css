@@ -49,7 +49,9 @@
 .cap-body.has-detail .cap-cols > :not(:first-child), .cap-body.has-detail .cap-row > :not(:first-child) { display: none; }
 .cap .tag { flex-shrink: 0; padding: 0 5px; border-radius: var(--r-sm); background: var(--mock-soft); color: var(--mock); font: 700 10px/16px var(--mono); }
 
-.cap-detail { width: 52%; max-width: 720px; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--surface); border-left: 1px solid var(--divider); }
+/* As in the Network tab: the names keep a narrow column and the details get the rest. */
+.cap-body.has-detail .cap-list, .cap-body.has-detail .cap-empty { flex: 0 0 clamp(180px, 25%, 300px); }
+.cap-detail { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--surface); border-left: 1px solid var(--divider); }
 /* One bar, as in the Network tab: close, the three tabs, then what can be done with the request. */
 .cap-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 8px; border-bottom: 1px solid var(--divider); }
 .cap-top .subtabs { border-bottom: 0; }
@@ -76,9 +78,9 @@
 .dot-status.err::before { background: var(--err); }
 
 /* Narrow: the details take the list's place instead of squeezing under it. */
-@container cap (max-width: 720px) {
+@container cap (max-width: 520px) {
   .cap-body.has-detail .cap-list, .cap-body.has-detail .cap-empty { display: none; }
-  .cap-detail { width: auto; max-width: none; flex: 1; border-left: 0; }
+  .cap-detail { border-left: 0; }
 }
 
 .dialog select { height: 30px; border: 1px solid var(--control); border-radius: var(--r-md); background: var(--bg); padding: 0 8px; }
