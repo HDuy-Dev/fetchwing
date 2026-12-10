@@ -26,6 +26,7 @@ import { editorParams } from '../lib/editor-window.js';
 import { renderFlowList } from './flow-list.js';
 import { mountFlowView } from './flow-view.js';
 import { mountCompareView } from './compare-view.js';
+import { mountCaptureView } from './capture-view.js';
 import { ensureOrigin } from './permissions.js';
 import { el, icon, iconButton, toast, showMenu, openDialog, dismissDialog, afterDialog } from './ui.js';
 
@@ -63,6 +64,7 @@ const state = {
   selectedId: store.get('selected', null),
   flowId: store.get('flow', null), // the flow shown while the Flows section is active
   flowView: null, // { flowId, view } while a flow is mounted in the main area
+  captureView: null, // the Capture view while that section is showing
   compareView: null, // the Compare view while that section is showing
   openTabs: store.get('tabs', []),
   expanded: new Set(store.get('expanded', [])),
@@ -134,7 +136,9 @@ $('logoMark').append(icon('logo'));
 $('searchBox').append(icon('search'), el('span', {}, 'Search requests'), el('span', { class: 'ml-auto mono', style: 'font-size:11px' }, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'));
 $('settingsBtn').append(icon('gear'));
 $('drawerToggle').append(icon('menu'));
-const RAIL = { collections: ['folder', 'Collections'], environments: ['layers', 'Environments'], mocks: ['mock', 'Mocks'], flows: ['flow', 'Flows'], compare: ['compare', 'Compare'] };
+const RAIL = { collections: ['folder', 'Collections'], environments: ['layers', 'Environments'], mocks: ['mock', 'Mocks'], flows: ['flow', 'Flows'], compare: ['compare', 'Compare'], capture: ['capture', 'Capture'] };
+// Capture needs the DevTools network API, which the popup's editor window doesn't have.
+if (!chrome.devtools) document.querySelector('.rail [data-section="capture"]').hidden = true;
 document.querySelectorAll('.rail [data-section]').forEach(btn => {
   btn.append(icon(RAIL[btn.dataset.section][0]));
   btn.addEventListener('click', () => {
@@ -160,8 +164,8 @@ function persistTabs() { store.set('tabs', state.openTabs); }
 
 function select(id) {
   const kind = tabKind(state.ws, id);
-  // A request or environment picked while Flows or Compare covers the main area leaves it.
-  if (kind && (state.section === 'flows' || state.section === 'compare')) {
+  // A request or environment picked while Flows, Compare or Capture covers the main area leaves it.
+  if (kind && ['flows', 'compare', 'capture'].includes(state.section)) {
     state.section = kind === 'env' ? 'environments' : 'collections';
     store.set('section', state.section);
   }
@@ -409,6 +413,34 @@ function unmountCompare() {
   state.compareView = null;
   $('compareMain').hidden = true;
 }
+
+function unmountCapture() {
+  state.captureView?.destroy();
+  state.captureView = null;
+  $('captureMain').hidden = true;
+}
+
+// Shows the Capture view in place of the request area; false when another section is showing.
+function renderCaptureMain() {
+  const store = window.fwCaptureStore;
+  // The DevTools page hands the store over after this module may have run; outside DevTools there is none.
+  if (state.section !== 'capture' || !store) { unmountCapture(); return false; }
+  unmountFlow();
+  unmountEnv();
+  unmountCompare();
+  $('openTabs').hidden = true;
+  $('emptyMain').hidden = true;
+  $('work').hidden = true;
+  $('captureMain').hidden = false;
+  state.captureView ??= mountCaptureView($('captureMain'), {
+    store,
+    onReload: () => chrome.devtools.inspectedWindow.reload(),
+    onRowMenu: () => {},
+    onAction: () => {},
+  });
+  return true;
+}
+window.addEventListener('fw-capture', () => { if (state.section === 'capture') render(); });
 
 // Shows the Compare view in place of the request area; false when another section is showing.
 function renderCompareMain() {
@@ -731,7 +763,7 @@ function renderSide() {
   // Not :focus, which stops matching while the window is in the background.
   const typingIn = content.contains(document.activeElement) && document.activeElement.matches('.env-filter') ? document.activeElement : null;
   // Compare has nothing to list, so the sidebar steps aside and the view takes its width.
-  $('app').classList.toggle('no-side', state.section === 'compare');
+  $('app').classList.toggle('no-side', state.section === 'compare' || state.section === 'capture');
   title.textContent = RAIL[state.section][1];
   actions.textContent = '';
   content.textContent = '';
@@ -816,6 +848,8 @@ function render() {
 
   envPicker.render();
   renderSide();
+  if (renderCaptureMain()) return;
+  unmountCapture();
   if (renderCompareMain()) return;
   if (renderFlowMain()) return;
   drawTabs();

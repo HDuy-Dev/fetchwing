@@ -13,9 +13,6 @@
   --j-str: #166534; --j-num: #854d0e; --faint: #566579;
 }
 
-/* Compare has no sidebar. */
-.app.no-side .side, .app.no-side .side-splitter, .app.no-side .drawer-toggle { display: none !important; }
-
 /* ---------- help card, under the toolbar's info button ---------- */
 .compare-help { position: absolute; top: 44px; right: 8px; z-index: 6; width: min(300px, calc(100% - 16px)); max-height: calc(100% - 52px); overflow: auto; box-shadow: var(--shadow); padding: 8px 10px 10px 12px; border: 1px solid var(--divider); border-radius: var(--r-lg); background: var(--surface-2); color: var(--muted); font-size: 12px; line-height: 1.6; }
 .compare-help-head { display: flex; align-items: center; gap: 6px; margin: 0 -4px 4px 0; color: var(--text); font-weight: 600; }

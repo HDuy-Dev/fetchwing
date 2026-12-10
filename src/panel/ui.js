@@ -1,6 +1,8 @@
 // Small DOM helpers and the icon set shared by the panel views.
 
 const ICONS = {
+  capture: '<circle cx="12" cy="12" r="3"/><path d="M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>',
+  newTab: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   logo: '<path d="M4 15c4-1 7-4 9-9 1 4 0 8-3 11"/><path d="M10 17c3 0 6-1 10-4"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   mock: '<path d="M17 3l4 4-4 4"/><path d="M3 11V9a2 2 0 0 1 2-2h16"/><path d="M7 21l-4-4 4-4"/><path d="M21 13v2a2 2 0 0 1-2 2H3"/>',
@@ -127,8 +129,9 @@ export function showMenu(x, y, items) {
     document.removeEventListener('keydown', onKey, true);
   };
   const outside = e => { if (!menu.contains(e.target)) close(); };
+  const opener = document.activeElement;
   const onKey = e => {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') { close(); opener?.focus?.(); }
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
