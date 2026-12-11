@@ -3,6 +3,9 @@
 import { el, icon, iconButton, toast } from './ui.js';
 import { renderJsonView, parseJson } from './json-view.js';
 import { filterRecords, countText, TYPE_FILTERS, isWebUrl, shortUrl, displayName, fileKind } from '../lib/capture.js';
+import { matchKey } from '../lib/match.js';
+import { applyChanges, isJsonType } from '../lib/override.js';
+import { barState } from '../lib/override-store.js';
 
 const queryOf = url => (isWebUrl(url) ? [...new URL(url).searchParams] : []);
 const statusText = r => r.status || (r.pending ? '(pending)' : '(failed)');
@@ -13,10 +16,16 @@ const TABS = ['Headers', 'Payload', 'Preview', 'Response'];
 // Like the Network tab, Payload only appears for a request that sent something.
 const tabsFor = r => TABS.filter(n => n !== 'Payload' || r.requestBody || queryOf(r.url).length);
 const MAX_NUMBERED_LINES = 5000;
+const keyOf = r => matchKey(r.method, r.url);
+// The runtime only changes responses served as JSON.
+const isJsonResponse = r => !r.pending && !r.binary && !r.tooLarge && parseJson(r.bodyText) !== null
+  && isJsonType(r.responseHeaders.find(([k]) => k.toLowerCase() === 'content-type')?.[1]);
 
 // `memory` is the caller's object: what the user chose survives leaving the section and coming back.
-export function mountCaptureView(container, { store, onReload, onRowMenu, onAction, memory = {} }) {
-  let { query = '', openId = null, tab = 'Headers' } = memory;
+export function mountCaptureView(container, { store, onReload, onRowMenu, onAction, memory = {}, overrides = () => ({}), siteAllowed = () => true, siteOrigin = () => '', mockFor = () => null, onOverride }) {
+  // `openKey` finds the open request again once the page has loaded anew.
+  let { query = '', openId = null, openKey = null, tab = 'Headers' } = memory;
+  const folds = new Map(); // request key -> folding of its Preview
   let type = localStorage.getItem('fw.captureType') ?? 'all'; // remembered, as the Network tab does
   const closed = (memory.closed ??= new Set()); // folded Headers sections
   let visible = [];
@@ -27,7 +36,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
 
   // The same two buttons, in the same place, as the Network tab's.
   const recBtn = iconButton('record', 'Record requests', () => store.setRecording(!store.recording()), { class: 'ibtn rec' });
-  const clearBtn = iconButton('clear', 'Clear', () => { picked.clear(); openId = null; store.clear(); });
+  const clearBtn = iconButton('clear', 'Clear', () => { picked.clear(); openId = openKey = null; store.clear(); });
   const preserveLabel = el('label', { class: 'cap-check' });
   const preserve = el('input', { type: 'checkbox', class: 'cbx', onchange: () => {
     store.setPreserve(preserve.checked);
@@ -77,6 +86,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       el('span', { role: 'gridcell', class: 'cap-name' },
         el('span', { class: 'lead' }, icon(KIND_ICONS[kind], `file k-${kind}`), box),
         r.mockId !== null ? el('span', { class: 'tag', title: 'Answered by a mock' }, 'MOCK') : null,
+        r.overridden ? el('span', { class: 'tag ov', title: 'Changed by an override' }, 'OVERRIDE') : null,
         el('span', { class: 'p' }, name)),
       el('span', { role: 'gridcell' }, r.method),
       el('span', { role: 'gridcell' }, statusText(r)),
@@ -152,6 +162,51 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       ...(none && store.recording() ? [el('button', { type: 'button', class: 'btn-primary', onclick: onReload }, 'Reload page')] : []));
   }
 
+  // ---- overrides ----
+
+  const stateOf = r => {
+    const override = overrides()[keyOf(r)];
+    return { override, state: barState({ override, record: r, mockLive: mockFor(r) !== null, siteAllowed: siteAllowed() }) };
+  };
+
+  // What the page gets and what to do about it, above a JSON body.
+  function bar(r, { override, state }) {
+    const n = override?.changes.length ?? 0;
+    const button = (label, onclick, name) => el('button', { type: 'button', class: 'btn', dataset: { bar: label }, onclick }, name ? icon(name) : null, label);
+    const removeAll = override ? button('Remove all', () => onOverride.removeAll(r)) : null;
+    const reload = button('Reload page', onReload, 'retry');
+    if (state === 'hint') return el('p', { class: 'ov-hint' }, 'Click a value to change what the page gets, or add a field.');
+    const [kind, text, ...actions] = {
+      mock: ['mock', "A mock answers this request, so its values can't be changed here.", button('Turn mock off', () => onOverride.mockOff(mockFor(r)))],
+      unmocked: ['todo', 'Mock is off. Reload the page.', reload],
+      access: ['todo', `Fetchwing needs access to ${siteOrigin()} to apply your changes.`, button('Allow', () => onOverride.allow()), removeAll],
+      reload: ['todo', 'Reload the page to use your changes.', removeAll, reload],
+      revert: ['todo', "Reload the page to get the server's values.", reload],
+      changed: ['done', `The page gets ${n} changed value${n === 1 ? '' : 's'}.`, removeAll],
+    }[state];
+    return el('div', { class: `ov-bar ${kind}`, role: 'status' }, el('span', {}, text), el('span', { class: 'acts' }, actions));
+  }
+
+  // The server's body as the page gets it, with its values open to change.
+  function changeable(box, r) {
+    const shown = stateOf(r);
+    const locked = shown.state === 'mock' || r.mockId !== null;
+    const changes = locked ? [] : shown.override?.changes ?? [];
+    const holder = el('div');
+    box.append(bar(r, shown), holder);
+    const fold = folds.get(keyOf(r)) ?? folds.set(keyOf(r), { keys: null }).get(keyOf(r));
+    renderJsonView(holder, parseJson(applyChanges(r.bodyText, changes).text), {
+      fold,
+      edit: locked ? undefined : {
+        server: parseJson(r.bodyText),
+        changed: new Set(changes.map(c => JSON.stringify(c.path))),
+        onCommit: (path, raw, byKey) => onOverride.set(r, path, raw, byKey),
+        onUndo: path => onOverride.set(r, path, null),
+        onClose: () => draw(),
+      },
+    });
+  }
+
   // ---- details ----
 
   // A foldable block of name/value lines, as in the Network tab's Headers.
@@ -194,6 +249,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
         ['Request Method', r.method],
         ['Status Code', el('span', { class: `dot-status${r.status >= 400 || (!r.status && !r.pending) ? ' err' : r.status >= 300 ? ' redirect' : ''}` }, statusText(r))],
         ...(r.mockId !== null ? [['Answered By', el('span', { class: 'tag' }, 'MOCK')]] : []),
+        ...(r.overridden ? [['Changed By', el('span', { class: 'tag ov' }, 'OVERRIDE')]] : []),
       ];
       box.append(...[
         section('General', general),
@@ -212,6 +268,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     Preview(box, r) {
       const why = noBody(r);
       if (why) return box.append(note(why));
+      if (isJsonResponse(r)) return changeable(box, r);
       if (tree(box, r.bodyText)) return;
       if (!r.responseHeaders.some(([k, v]) => k.toLowerCase() === 'content-type' && v.includes('html'))) return box.append(source(r.bodyText));
       // The page's own markup: no scripts, and nothing fetched from anywhere.
@@ -229,7 +286,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
 
   function back() {
     const row = rows.get(openId);
-    openId = null;
+    openId = openKey = null;
     draw();
     row?.focus();
   }
@@ -241,16 +298,29 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   }
 
   function drawDetail() {
-    const r = store.records().find(x => x.id === openId);
+    let r = store.records().find(x => x.id === openId);
+    if (!r && openKey) {
+      r = store.records().findLast(x => keyOf(x) === openKey);
+      if (r) openId = r.id;
+    }
     if (!r) openId = null;
+    else openKey = keyOf(r);
     detail.hidden = !r;
     body.classList.toggle('has-detail', Boolean(r));
     if (!r) { drawnDetail = ''; detail.replaceChildren(); return; }
     const names = tabsFor(r);
     const shown = names.includes(tab) ? tab : 'Headers'; // `tab` stays, for the next request that has it
     // Only rebuild when what it shows changed, so folding and scrolling survive new requests.
-    const key = `${r.id}|${shown}|${r.pending}|${r.status}`;
+    const { override, state } = stateOf(r);
+    const view = `${r.id}|${shown}`;
+    const key = `${view}|${r.pending}|${r.status}|${r.overridden}|${state}|${override?.updatedAt}`;
     if (key === drawnDetail) return;
+    const again = drawnDetail.startsWith(`${view}|`);
+    // A value being typed is not thrown away by news about the same request.
+    if (again && detail.querySelector('.edit-line')) return;
+    const focused = again && detail.contains(document.activeElement) ? document.activeElement : null;
+    const selector = focused && ['val', 'undo', 'bar', 'tab'].filter(a => focused.dataset[a] !== undefined).map(a => `[data-${a}="${focused.dataset[a]}"]`)[0];
+    const top = again ? detail.querySelector('.cap-pane')?.scrollTop ?? 0 : 0;
     drawnDetail = key;
     const web = isWebUrl(r.url);
     const unmockable = r.pending ? 'Not finished yet' : r.binary ? "Binary responses can't be mocked" : r.tooLarge ? 'Too large to mock' : '';
@@ -277,6 +347,9 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
             : button('Mock', 'mock', 'mock', { disabled: !web || Boolean(unmockable), title: unmockable }))),
       pane);
     PANES[shown](pane, r);
+    pane.scrollTop = top;
+    // The control that was used may be gone (an undone value): stay in the details.
+    if (focused) (selector && detail.querySelector(selector) || detail.querySelector('[role="tab"][aria-selected="true"]')).focus();
   }
 
   // ---- redraw ----
@@ -314,8 +387,10 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   draw();
 
   return {
+    // Overrides, mocks or site access changed.
+    refresh: draw,
     destroy() {
-      Object.assign(memory, { query, openId, tab });
+      Object.assign(memory, { query, openId, openKey, tab });
       unsubscribe();
       cancelAnimationFrame(frame);
       container.replaceChildren();

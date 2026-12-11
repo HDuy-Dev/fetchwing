@@ -2,12 +2,18 @@
 // { [matchKey]: { method, url, updatedAt, changes: [{ path, value }] } }
 
 import { matchKey } from './match.js';
+import { applyChanges, valueText, pathProblem } from './override.js';
 
-// Sets one value; `value: null` removes the change at `path`.
+const samePath = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const inside = (path, parent) => path.length > parent.length && samePath(path.slice(0, parent.length), parent);
+
+// Sets one value; `value: null` removes the change at `path`. A value set on an
+// object or list replaces it, so the changes inside it go: a parent always
+// comes before the changes within it.
 export function setChange(overrides, { method, url, path, value }, now) {
   const key = matchKey(method, url);
-  const changes = [...overrides[key]?.changes ?? []];
-  const at = changes.findIndex(c => JSON.stringify(c.path) === JSON.stringify(path));
+  const changes = (overrides[key]?.changes ?? []).filter(c => value === null || !inside(c.path, path));
+  const at = changes.findIndex(c => samePath(c.path, path));
   if (value === null) {
     if (at < 0) return overrides;
     changes.splice(at, 1);
@@ -20,6 +26,17 @@ export function setChange(overrides, { method, url, path, value }, now) {
 export function removeOverride(overrides, key) {
   const { [key]: _gone, ...rest } = overrides;
   return rest;
+}
+
+// The change that typing `raw` at `path` makes to the server's body:
+// { value } (null: nothing to change) or { error }.
+export function changeFor(serverText, changes, path, raw) {
+  const typed = valueText(raw);
+  if (!typed.ok) return { error: typed.error };
+  const base = applyChanges(serverText, changes.filter(c => !samePath(c.path, path))).text;
+  const result = applyChanges(base, [{ path, value: typed.value }]);
+  if (!result.applied) return { error: pathProblem(base, path) };
+  return { value: result.text === base ? null : typed.value };
 }
 
 // What the bar above a captured response says; the first that fits.

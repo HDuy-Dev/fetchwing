@@ -5,6 +5,8 @@ import { send } from './runtime.js';
 import { ensureOrigin } from './permissions.js';
 import { setMockOn } from './mock-editor.js';
 import { newRequest, children } from '../lib/model.js';
+import { matchKey } from '../lib/match.js';
+import { changeFor } from '../lib/override-store.js';
 import { requestFields, mockFields, requestName, toCurl, eligible, isWebUrl, capturedCollection, findSame, CAPTURED_NAME } from '../lib/capture.js';
 
 // addItem(itemType, parentId, name, fields) -> id|null; openRequest(id, pane) shows a saved request.
@@ -127,5 +129,36 @@ export function createCaptureActions({ state, addItem, openRequest, refresh, ref
     ], onClose);
   }
 
-  return { onAction, onRowMenu };
+  // ---- overrides ----
+
+  const message = async msg => {
+    const res = await send(msg);
+    if (!res?.ok) toast(res?.error ?? 'Could not change the override.', 5000);
+  };
+  const needsAccess = () => toast('Fetchwing needs permission for this site to apply your changes.', 6000);
+
+  const onOverride = {
+    // `raw` is what was typed, null to undo. Returns why it was refused, or ''.
+    set(record, path, raw, byKey) {
+      const { method, url, bodyText } = record;
+      let value = null;
+      if (raw !== null) {
+        const change = changeFor(bodyText, state.overrides[matchKey(method, url)]?.changes ?? [], path, raw);
+        if (change.error) return change.error;
+        value = change.value;
+        // Only a key press is a user gesture the permission prompt accepts.
+        if (byKey && value !== null) allowSite().then(allowed => allowed || needsAccess());
+      }
+      message({ type: 'setChange', change: { method, url, path, value } });
+      return '';
+    },
+    removeAll: r => message({ type: 'removeOverride', key: matchKey(r.method, r.url) }),
+    allow: () => allowSite().then(allowed => allowed || needsAccess()),
+    async mockOff(id) {
+      const error = await setMockOn(id, false, state);
+      if (error) toast(error, 5000);
+    },
+  };
+
+  return { onAction, onRowMenu, onOverride };
 }

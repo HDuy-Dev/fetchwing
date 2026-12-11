@@ -1,7 +1,8 @@
 // Collapsible JSON viewer with line numbers, built from jsonLines().
 
 import { jsonLines, initialCollapsed } from '../lib/json-lines.js';
-import { icon } from './ui.js';
+import { pathLabel } from '../lib/json-text.js';
+import { el, icon, toast } from './ui.js';
 
 const escapeHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -39,6 +40,13 @@ export function parseJson(text) {
   }
 }
 
+const valueAt = (value, path) => path.reduce((v, k) => (v !== null && typeof v === 'object' && Object.hasOwn(v, k) ? v[k] : undefined), value);
+
+// Whether a mouse button is down: a redraw between press and release loses the click.
+let pointerDown = false;
+globalThis.document?.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+globalThis.document?.addEventListener('pointerup', () => { pointerDown = false; }, true);
+
 // The key of a line's path in `highlights`.
 export const pathKey = path => JSON.stringify(path);
 
@@ -56,10 +64,26 @@ function insideStrings(lines) {
 // `onEditString(path, lineIndex)` (optional) adds an edit button to each string holding JSON.
 // `highlights` (optional, Map of pathKey -> name) marks those lines with `→ name`.
 // `onAddOutput(path)` (optional) gives the other lines a "＋ Output" button.
-export function renderJsonView(container, value, { toggleButton, onEditString, highlights, onAddOutput } = {}) {
+// `edit` (optional) makes the values editable: { server, changed: Set of pathKey,
+// onCommit(path, raw, byKey) -> error or '', onUndo(path), onClose() }.
+// `fold` (optional, { keys: Set of pathKey | null }) keeps folding across renders.
+export function renderJsonView(container, value, { toggleButton, onEditString, highlights, onAddOutput, edit, fold } = {}) {
   const lines = jsonLines(value);
-  const collapsed = initialCollapsed(lines);
-  const unreachable = onAddOutput ? insideStrings(lines) : null;
+  const collapsed = fold?.keys
+    ? new Set(lines.filter(l => l.kind === 'open' && fold.keys.has(pathKey(l.path))).map(l => l.block))
+    : initialCollapsed(lines);
+  const unreachable = onAddOutput || edit ? insideStrings(lines) : null;
+  const changed = line => edit?.changed.has(pathKey(line.path)) && line.kind !== 'close';
+  // The server's value beside a changed one, and the way back to it.
+  const marks = (line, i) => {
+    if (!changed(line)) return '';
+    const was = valueAt(edit.server, line.path);
+    const before = was === undefined ? '<span class="newtag" title="Not in the server\'s response">NEW</span>'
+      : `<span class="was" title="Value from the server">${escapeHtml(was !== null && typeof was === 'object' ? (Array.isArray(was) ? '[…]' : '{…}') : JSON.stringify(was))}</span>`;
+    return `${before}<button type="button" class="ibtn undo" data-undo="${i}" aria-label="${attr(`Undo change to ${pathLabel(line.path)}`)}" title="Undo">${icon('x').outerHTML}</button>`;
+  };
+  const valueCell = (line, i) => (!edit || !line.path.length || unreachable.has(i) ? valueHtml(line)
+    : `<button type="button" class="val" data-val="${i}" title="Click to change" aria-label="${attr(`${pathLabel(line.path)} is ${line.text}. Change it`)}">${valueHtml(line)}</button>`);
   // The end of a row: its `→ name` tag, or the button that makes it an output.
   const tail = (line, i) => {
     const hit = highlights?.get(pathKey(line.path));
@@ -67,7 +91,7 @@ export function renderJsonView(container, value, { toggleButton, onEditString, h
     if (!onAddOutput || !line.path.length || unreachable.has(i)) return '';
     return `<button type="button" class="grab" data-add="${i}" aria-label="${attr(`Add output from line ${i + 1}`)}">＋ Output</button>`;
   };
-  const rowClass = line => (highlights?.has(pathKey(line.path)) ? 'jrow hit' : 'jrow');
+  const rowClass = line => (highlights?.has(pathKey(line.path)) ? 'jrow hit' : changed(line) ? 'jrow changed' : 'jrow');
   container.textContent = '';
   container.classList.add('json');
   container.setAttribute('role', 'tree');
@@ -85,15 +109,15 @@ export function renderJsonView(container, value, { toggleButton, onEditString, h
         if (isCollapsed) {
           const close = lines[line.end];
           const label = line.bracket === '[' ? `${line.size} item${line.size === 1 ? '' : 's'}` : `${line.size} key${line.size === 1 ? '' : 's'}`;
-          html.push(`<div class="${rowClass(line)}">${ln}${fold}<span class="jc" style="${pad}">${keyHtml(line)}${line.bracket}<button class="more" data-block="${line.block}">… ${label}</button>${close.text}${close.comma ? ',' : ''}${held}</span>${tail(line, i)}</div>`);
+          html.push(`<div class="${rowClass(line)}">${ln}${fold}<span class="jc" style="${pad}">${keyHtml(line)}${line.bracket}<button class="more" data-block="${line.block}">… ${label}</button>${close.text}${close.comma ? ',' : ''}${held}${marks(line, i)}</span>${tail(line, i)}</div>`);
           i = line.end;
           continue;
         }
-        html.push(`<div class="${rowClass(line)}">${ln}${fold}<span class="jc" style="${pad}">${keyHtml(line)}${line.bracket}${held}</span>${tail(line, i)}</div>`);
+        html.push(`<div class="${rowClass(line)}">${ln}${fold}<span class="jc" style="${pad}">${keyHtml(line)}${line.bracket}${held}${marks(line, i)}</span>${tail(line, i)}</div>`);
       } else if (line.kind === 'close') {
         html.push(`<div class="jrow">${ln}<span class="fold"></span><span class="jc" style="${pad}">${line.text}${line.comma ? ',' : ''}</span></div>`);
       } else {
-        html.push(`<div class="${rowClass(line)}">${ln}<span class="fold"></span><span class="jc" style="${pad}">${keyHtml(line)}${valueHtml(line)}${line.comma ? ',' : ''}</span>${tail(line, i)}</div>`);
+        html.push(`<div class="${rowClass(line)}">${ln}<span class="fold"></span><span class="jc" style="${pad}">${keyHtml(line)}${valueCell(line, i)}${line.comma ? ',' : ''}${marks(line, i)}</span>${tail(line, i)}</div>`);
       }
     }
     container.innerHTML = html.join('');
@@ -111,16 +135,60 @@ export function renderJsonView(container, value, { toggleButton, onEditString, h
     toggleButton.title = on ? 'Expand all' : 'Collapse all';
   }
 
+  // Replaces a value with an input. Enter or leaving it saves, Esc cancels.
+  function startEdit(i) {
+    const button = container.querySelector(`[data-val="${i}"]`);
+    if (!button) return;
+    const { path, text } = lines[i];
+    const input = el('input', { value: text, spellcheck: 'false', 'aria-label': `New value for ${pathLabel(path)}` });
+    const error = el('span', { class: 'field-err', role: 'alert' });
+    const box = el('span', { class: 'edit-line' }, input, el('span', { class: 'hint' }, 'Enter to save · Esc to cancel'), error);
+    let done = false;
+    const close = refocus => {
+      done = true;
+      draw();
+      if (refocus) container.querySelector(`[data-val="${i}"]`)?.focus();
+      edit.onClose?.();
+    };
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault(); // Esc would also open DevTools' console drawer
+      e.stopPropagation();
+      if (e.key === 'Escape' || input.value === text) return close(true);
+      error.textContent = edit.onCommit(path, input.value, true);
+      if (error.textContent) input.setAttribute('aria-invalid', 'true');
+      else close(true);
+    });
+    input.addEventListener('input', () => { error.textContent = ''; input.removeAttribute('aria-invalid'); });
+    input.addEventListener('blur', () => {
+      if (done || !input.isConnected) return;
+      done = true;
+      const raw = input.value;
+      const problem = raw === text || !raw.trim() ? '' : edit.onCommit(path, raw, false);
+      if (problem) toast(`Not saved. ${problem}`);
+      // Redrawing now would swallow the click that took the focus.
+      if (pointerDown) document.addEventListener('pointerup', () => setTimeout(() => close(false)), { once: true });
+      else setTimeout(() => close(false));
+    });
+    button.replaceWith(box);
+    input.focus();
+    input.select();
+  }
   container.onclick = e => {
+    const val = e.target.closest('[data-val]');
+    if (val) return startEdit(Number(val.dataset.val));
+    const undo = e.target.closest('[data-undo]');
+    if (undo) return edit.onUndo(lines[Number(undo.dataset.undo)].path);
     const add = e.target.closest('[data-add]');
     if (add) return onAddOutput(lines[Number(add.dataset.add)].path);
-    const edit = e.target.closest('[data-edit]');
-    if (edit) return onEditString(lines[Number(edit.dataset.edit)].embedded, Number(edit.dataset.edit));
+    const open = e.target.closest('[data-edit]');
+    if (open) return onEditString(lines[Number(open.dataset.edit)].embedded, Number(open.dataset.edit));
     const target = e.target.closest('[data-block]');
     if (!target) return;
     const block = Number(target.dataset.block);
     if (collapsed.has(block)) collapsed.delete(block);
     else collapsed.add(block);
+    remember();
     draw();
   };
 
@@ -130,6 +198,10 @@ export function renderJsonView(container, value, { toggleButton, onEditString, h
       else for (const l of lines) if (l.kind === 'open' && l.depth === 1) collapsed.add(l.block);
       draw();
     };
+  }
+
+  function remember() {
+    if (fold) fold.keys = new Set(lines.filter(l => l.kind === 'open' && collapsed.has(l.block)).map(l => pathKey(l.path)));
   }
 
   draw();

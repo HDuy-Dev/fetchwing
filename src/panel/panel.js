@@ -1,5 +1,7 @@
 // Fetchwing DevTools panel: wires the views to the background worker.
 
+import { matchKey } from '../lib/match.js';
+import { deriveActiveMocks } from '../lib/mocks.js';
 import { children, newId, pathOf, liveRequests, liveEnvironments, sameRequestContent } from '../lib/model.js';
 import { exportCollection, exportRequest, exportEnvironment, exportFileName, parseImport, attachTo, MAX_IMPORT_BYTES } from '../lib/postman.js';
 import { openImportDialog } from './import-dialog.js';
@@ -68,6 +70,7 @@ const state = {
   flowView: null, // { flowId, view } while a flow is mounted in the main area
   captureView: null, // the Capture view while that section is showing
   captureMemory: {}, // its filter, selection and open request, kept while away
+  overrides: {}, // values changed in real responses, by request key
   compareView: null, // the Compare view while that section is showing
   openTabs: store.get('tabs', []),
   expanded: new Set(store.get('expanded', [])),
@@ -439,11 +442,19 @@ function renderCaptureMain() {
     store,
     memory: state.captureMemory,
     onReload: () => chrome.devtools.inspectedWindow.reload(),
+    overrides: () => state.overrides,
+    siteOrigin: () => state.inspectedOrigin ?? '',
+    siteAllowed: () => !/^https?:/.test(state.inspectedOrigin ?? '') || state.mockSites.includes(state.inspectedOrigin),
+    mockFor: r => {
+      const key = matchKey(r.method, r.url);
+      return deriveActiveMocks(state.ws).find(m => m.key === key)?.requestId ?? null;
+    },
     ...createCaptureActions({
       state, addItem, refresh: refreshWorkspace, refreshOrigin,
       openRequest: (id, pane) => { state.pane = pane; expandPath(id); select(id); },
     }),
   });
+  state.captureView.refresh();
   return true;
 }
 // The store belongs to the DevTools page and outlives this panel: let go of it.
@@ -899,10 +910,16 @@ function render() {
   renderBottom();
 }
 
+chrome.storage.local.get('overrides').then(({ overrides }) => {
+  state.overrides = overrides || {};
+  state.captureView?.refresh();
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.workspace?.newValue) state.ws = changes.workspace.newValue;
   if (changes.mockSites) state.mockSites = changes.mockSites.newValue || [];
+  if (changes.overrides) { state.overrides = changes.overrides.newValue || {}; state.captureView?.refresh(); }
   if (changes.syncStatus) { state.sync = { ...state.sync, ...changes.syncStatus.newValue }; renderSync(); }
   if (changes.workspace || changes.mockSites) render();
 });

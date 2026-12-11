@@ -5,6 +5,9 @@
 
 const OV_TOKEN = /"(?:[^"\\]|\\.)*"|[[\]{},:]|[^\s"[\]{},:]+/g;
 
+// One JSON document, as in mock-runtime.js.
+export const isJsonType = type => /[/+]json\s*($|;)/i.test(type ?? '');
+
 const isJson = text => {
   try { JSON.parse(text); return true; } catch { return false; }
 };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setChange, removeOverride, barState } from '../src/lib/override-store.js';
+import { setChange, removeOverride, barState, changeFor } from '../src/lib/override-store.js';
 import { matchKey } from '../src/lib/match.js';
 
 const url = 'https://a.dev/me?b=2&a=1';
@@ -39,4 +39,24 @@ test('the bar shows the first state that fits', () => {
   assert.equal(state({ override: undefined, record: { ...record, overridden: true }, siteAllowed: false }), 'revert');
   assert.equal(state({}), 'changed');
   assert.equal(state({ override: undefined }), 'hint');
+});
+
+test('a value set on an object drops the changes inside it', () => {
+  const inner = setChange(setChange({}, change(['user', 'role'], '"a"'), 1), change(['plan'], '"pro"'), 2);
+  const outer = setChange(inner, change(['user'], '{}'), 3);
+  assert.deepEqual(outer[key].changes, [{ path: ['plan'], value: '"pro"' }, { path: ['user'], value: '{}' }]);
+  assert.deepEqual(setChange(outer, change(['user', 'role'], '"b"'), 4)[key].changes.at(-1), { path: ['user', 'role'], value: '"b"' });
+});
+
+test('typed text becomes a change, or none when it is what the server sent', () => {
+  const server = '{"id":12345678901234567890,"role":"user","u":{"a":1}}';
+  const set = (path, raw, changes = []) => changeFor(server, changes, path, raw);
+  assert.deepEqual(set(['role'], 'admin'), { value: '"admin"' });
+  assert.deepEqual(set(['role'], '"user"'), { value: null });
+  assert.deepEqual(set(['role'], 'user', [{ path: ['role'], value: '"x"' }]), { value: null });
+  assert.deepEqual(set(['id'], '12345678901234567891'), { value: '12345678901234567891' });
+  assert.deepEqual(set(['u', 'a'], '1', [{ path: ['u'], value: '{}' }]), { value: '1' });
+  assert.deepEqual(set(['new'], '1'), { value: '1' });
+  assert.equal(set(['role'], '{bad').error, "That isn't valid JSON. Check the quotes and brackets.");
+  assert.equal(set(['role', 'x'], '1').error, 'role is a value, not an object, so nothing can go inside it.');
 });
