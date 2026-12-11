@@ -110,6 +110,9 @@ function paint(view) {
   $('pauseAll').disabled = !(view.liveCount + view.idleCount);
 
   $('banner').hidden = !view.showBanner;
+  $('bannerWhat').textContent = view.liveCount ? 'Mocks are not running on' : 'Overrides are not applied on';
+  $('overrideBar').hidden = !view.overrideCount;
+  $('overrideText').textContent = `${view.overrideCount} override${view.overrideCount === 1 ? '' : 's'} on`;
   $('bannerSite').textContent = (context.tabOrigin ?? '').replace(/^https?:\/\//, '');
 
   const list = $('list');
@@ -146,11 +149,11 @@ function paint(view) {
 
 async function refresh() {
   const read = ++latestRead;
-  const [res, origin] = await Promise.all([send({ type: 'getWorkspace' }), tabOrigin()]);
+  const [res, origin, { overrides }] = await Promise.all([send({ type: 'getWorkspace' }), tabOrigin(), chrome.storage.local.get('overrides')]);
   const access = await hasAccess(origin);
   if (read !== latestRead) return;
   if (!res.workspace) return showError($('topError'), res.error ?? UNREACHABLE);
-  context = { mockSites: res.mockSites, tabOrigin: origin, hasAccess: access };
+  context = { mockSites: res.mockSites, tabOrigin: origin, hasAccess: access, overrideCount: Object.keys(overrides || {}).length };
   paint(popupView(res.workspace, context));
 }
 
@@ -251,9 +254,13 @@ $('searchBox').addEventListener('mousedown', e => {
 $('noMatchClear').addEventListener('click', clearSearch);
 $('pauseAll').append(icon('pause'), 'Pause all');
 $('pauseAll').addEventListener('click', e => runFromHeader(e.currentTarget, () => mutate({ type: 'disableAllMocks' })));
+$('removeOverrides').addEventListener('click', e => runFromHeader(e.currentTarget, async () => {
+  const res = await send({ type: 'removeAllOverrides' });
+  return res.ok ? null : (res.error ?? UNREACHABLE);
+}));
 $('enableHere').addEventListener('click', e => runFromHeader(e.currentTarget, () => enableSite()));
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes.workspace || changes.mockSites)) refresh();
+  if (area === 'local' && (changes.workspace || changes.mockSites || changes.overrides)) refresh();
 });
 refresh();

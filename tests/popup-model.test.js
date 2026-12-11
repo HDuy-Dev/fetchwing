@@ -215,3 +215,11 @@ test('filtering still searches the hidden host', () => {
 test('a request that cannot run does not force others to show their host', () => {
   assert.equal(rowsFor([['https://api.x.test/a'], ['{{nope}}/a']])[0].shortUrl, '/a');
 });
+
+test('overrides are counted and need the site too', () => {
+  const w = workspace();
+  const ctx = { tabOrigin: 'http://localhost:3000' };
+  assert.deepEqual([view(w, ctx).overrideCount, view(w, ctx).showBanner], [0, false]);
+  const v = view(w, { ...ctx, overrideCount: 2 });
+  assert.deepEqual([v.overrideCount, v.showBanner, v.liveCount], [2, true, 0]);
+});

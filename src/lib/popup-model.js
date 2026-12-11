@@ -64,7 +64,7 @@ function withShortUrls(rows) {
   return parsed.map(({ row, key, rest }) => ({ ...row, shortUrl: hosts.get(key)?.size > 1 ? row.url : rest }));
 }
 
-export function popupView(ws, { mockSites, tabOrigin, hasAccess }) {
+export function popupView(ws, { mockSites, tabOrigin, hasAccess, overrideCount = 0 }) {
   const vars = envVars(ws);
   const rows = requestsInTreeOrder(ws)
     .map(r => {
@@ -92,7 +92,8 @@ export function popupView(ws, { mockSites, tabOrigin, hasAccess }) {
     idleCount: rows.filter(r => r.enabled).length - liveCount,
     envName: env && !env.deleted ? env.name : 'No environment',
     siteActive,
-    showBanner: web && !siteActive && liveCount > 0,
+    showBanner: web && !siteActive && (liveCount > 0 || overrideCount > 0),
+    overrideCount,
   };
 }
 

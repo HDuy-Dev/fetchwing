@@ -1,9 +1,10 @@
 // Service worker: the only writer of workspace data, sends requests, and
-// keeps the page mock scripts and the badge in step with enabled mocks.
+// keeps the page mock scripts and the badge in step with enabled mocks and overrides.
 
 import { applyMutation, emptyWorkspace } from './lib/model.js';
 import { envVars, resolveRequest, withFlowVars } from './lib/vars.js';
 import { deriveActiveMocks, findDuplicate } from './lib/mocks.js';
+import { setChange, removeOverride } from './lib/override-store.js';
 import { executeSend } from './lib/send.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { createAuth } from './lib/google-auth.js';
@@ -34,10 +35,16 @@ async function loadWorkspace() {
 
 const readWorkspace = () => enqueue(loadWorkspace);
 
+async function getOverrides() {
+  const { overrides } = await chrome.storage.local.get('overrides');
+  return overrides || {};
+}
+
 async function publishMocks(ws) {
   const activeMocks = deriveActiveMocks(ws);
   await chrome.storage.local.set({ activeMocks });
-  await chrome.action.setBadgeText({ text: activeMocks.length ? String(activeMocks.length) : '' });
+  const on = activeMocks.length + Object.keys(await getOverrides()).length;
+  await chrome.action.setBadgeText({ text: on ? String(on) : '' });
   await chrome.action.setBadgeBackgroundColor({ color: '#d9480f' });
 }
 
@@ -163,6 +170,19 @@ async function handle(msg) {
       if (error) return { ok: false, error };
       await publishMocks(ws);
       scheduleSync();
+      return { ok: true };
+    }
+    case 'setChange':
+    case 'removeOverride':
+    case 'removeAllOverrides': {
+      const ws = await enqueue(async () => {
+        const current = await getOverrides();
+        const next = msg.type === 'setChange' ? setChange(current, msg.change, Date.now())
+          : msg.type === 'removeOverride' ? removeOverride(current, msg.key) : {};
+        await chrome.storage.local.set({ overrides: next });
+        return loadWorkspace();
+      });
+      await publishMocks(ws);
       return { ok: true };
     }
     case 'send': {
