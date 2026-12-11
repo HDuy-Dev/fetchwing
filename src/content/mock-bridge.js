@@ -8,17 +8,22 @@
   // the page "no mocks" and let its first requests through.
   let latest = null;
   const post = () => {
-    if (latest) window.postMessage({ source: 'fetchwing-bridge', type: 'mocks', mocks: latest }, '*');
+    if (latest) window.postMessage({ source: 'fetchwing-bridge', type: 'mocks', ...latest }, '*');
   };
+  const list = map => Object.entries(map || {}).map(([key, o]) => ({ key, changes: o.changes }));
 
-  chrome.storage.local.get('activeMocks').then(({ activeMocks }) => {
-    latest = activeMocks || [];
+  chrome.storage.local.get(['activeMocks', 'overrides']).then(({ activeMocks, overrides }) => {
+    latest = { mocks: activeMocks || [], overrides: list(overrides) };
     post();
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.activeMocks) return;
-    latest = changes.activeMocks.newValue || [];
+    // Before the first read answers, that read will return the newer values anyway.
+    if (area !== 'local' || !latest || !(changes.activeMocks || changes.overrides)) return;
+    latest = {
+      mocks: changes.activeMocks ? changes.activeMocks.newValue || [] : latest.mocks,
+      overrides: changes.overrides ? list(changes.overrides.newValue) : latest.overrides,
+    };
     post();
   });
 
@@ -26,9 +31,14 @@
   window.addEventListener('message', event => {
     if (event.source !== window || event.data?.source !== 'fetchwing-main') return;
     if (event.data.type === 'ready') post();
-    // A request the runtime answered, for the Capture list in DevTools.
-    if (event.data.type === 'hit') {
-      try { chrome.runtime.sendMessage({ type: 'mockHit', hit: event.data.hit })?.catch(() => {}); } catch { /* extension reloaded */ }
+    // What the runtime answered or changed, for the Capture list in DevTools.
+    const send = message => {
+      try { chrome.runtime.sendMessage(message)?.catch(() => {}); } catch { /* extension reloaded */ }
+    };
+    if (event.data.type === 'hit') send({ type: 'mockHit', hit: event.data.hit });
+    if (event.data.type === 'applied') {
+      const { method, url, at } = event.data;
+      send({ type: 'overrideApplied', method, url, at });
     }
   });
 })();

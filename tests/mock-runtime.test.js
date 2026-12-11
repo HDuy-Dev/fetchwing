@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installMockRuntime, runtimeKey } from '../src/lib/mock-runtime.js';
 import { matchKey } from '../src/lib/match.js';
+import { applyChanges } from '../src/lib/override.js';
 import { buildMockMain } from '../scripts/sync-mock-main.mjs';
 
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
@@ -191,7 +192,8 @@ test('installing twice is a no-op', () => {
 test('mock-main is in sync', () => {
   const main = readFileSync(new URL('../src/content/mock-main.js', import.meta.url), 'utf8');
   const runtime = readFileSync(new URL('../src/lib/mock-runtime.js', import.meta.url), 'utf8');
-  assert.equal(main, buildMockMain(runtime), 'run `npm run sync`');
+  const override = readFileSync(new URL('../src/lib/override.js', import.meta.url), 'utf8');
+  assert.equal(main, buildMockMain(runtime, override), 'run `npm run sync`');
 });
 
 const hits = posted => posted.filter(p => p.type === 'hit');
@@ -229,4 +231,114 @@ test('reporting never affects the mocked response', async () => {
   assert.equal((await win.fetch('/api/users?page=2&size=10')).status, 201);
   delete win.postMessage;
   assert.equal((await win.fetch('/api/users?page=2&size=10')).status, 201);
+});
+
+// ---- overrides ----
+
+const OV = { key: matchKey('GET', 'http://localhost:3000/me'), changes: [{ path: ['role'], value: '"admin"' }] };
+const json = (text, init = {}) => new Response(text, { ...init, headers: { 'content-type': 'application/json', ...init.headers } });
+const applied = posted => posted.filter(p => p.type === 'applied');
+
+function overrideWindow(real, overrides = [OV], mocks = []) {
+  const { win, calls, posted } = fakeWindow();
+  win.fetch = async (...args) => { calls.push(args); return real; };
+  installMockRuntime(win, { applyChanges }).setMocks(mocks, overrides);
+  return { win, calls, posted };
+}
+
+test('an override changes the JSON the page reads', async () => {
+  const { win, posted } = overrideWindow(json('{"id":12345678901234567890,"role":"user"}', { status: 201, headers: { 'content-length': '43', 'x-a': '1' } }));
+  const t0 = Date.now();
+  const res = await win.fetch('/me');
+  assert.equal(res.status, 201);
+  assert.equal(await res.text(), '{"id":12345678901234567890,"role":"admin"}');
+  assert.equal(res.headers.get('x-fetchwing-override'), '1');
+  assert.equal(res.headers.get('x-a'), '1');
+  assert.equal(res.headers.get('content-length'), null);
+  assert.equal(applied(posted).length, 1);
+  const [report] = applied(posted);
+  assert.deepEqual([report.method, report.url], ['GET', 'http://localhost:3000/me']);
+  assert.ok(report.at >= t0 && report.at <= Date.now());
+});
+
+test('non-JSON is the very same response, unread', async () => {
+  const real = new Response('data: 1\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  const { win, posted } = overrideWindow(real);
+  assert.equal(await win.fetch('/me'), real);
+  assert.equal(real.bodyUsed, false);
+  assert.equal(applied(posted).length, 0);
+});
+
+test('nothing applied leaves the response alone', async () => {
+  const real = json('{"role":"user"}');
+  const { win, posted } = overrideWindow(real, [{ key: OV.key, changes: [{ path: ['role', 'x'], value: '1' }] }]);
+  assert.equal(await win.fetch('/me'), real);
+  assert.equal(await real.text(), '{"role":"user"}');
+  assert.equal(applied(posted).length, 0);
+});
+
+test('a mock wins over an override', async () => {
+  const mock = { ...MOCK, key: OV.key };
+  const { win, calls } = overrideWindow(json('{"role":"user"}'), [OV], [mock]);
+  assert.deepEqual(await (await win.fetch('/me')).json(), { users: ['mocked'] });
+  assert.equal(calls.length, 0);
+});
+
+test('overrides that arrive before a request waits are applied', async () => {
+  const { win } = fakeWindow();
+  win.fetch = async () => json('{"role":"user"}');
+  const rt = installMockRuntime(win, { applyChanges, readyTimeoutMs: 1000 });
+  const pending = win.fetch('/me');
+  await tick(5);
+  rt.setMocks([], [OV]);
+  assert.equal(await (await pending).text(), '{"role":"admin"}');
+});
+
+class JsonXHR extends FakeXHR {
+  send() {
+    setTimeout(() => { this._state = 3; this._text = '{"role":"user"}'; this.dispatchEvent(new Event('readystatechange'));
+      this._state = 4; this._status = 200; this.dispatchEvent(new Event('readystatechange')); this.dispatchEvent(new Event('load')); });
+  }
+  get response() { return this.responseType === 'json' ? JSON.parse(this._text) : this._text ?? ''; }
+  getResponseHeader(name) { return name === 'content-type' ? 'application/json' : null; }
+}
+
+async function xhr(responseType = '', Base = JsonXHR) {
+  const { win, posted } = fakeWindow();
+  win.XMLHttpRequest = Base;
+  installMockRuntime(win, { applyChanges }).setMocks([], [OV]);
+  const req = new win.XMLHttpRequest();
+  req.open('GET', '/me');
+  req.responseType = responseType;
+  const seen = [];
+  req.onreadystatechange = () => seen.push([req.readyState, responseType === 'json' ? req.response : req.responseText]);
+  await new Promise(resolve => { req.onload = resolve; req.send(); });
+  return { req, seen, posted };
+}
+
+test('XHR responseText and response are changed, and empty before done', async () => {
+  const { req, seen, posted } = await xhr();
+  assert.equal(req.responseText, '{"role":"admin"}');
+  assert.equal(req.response, '{"role":"admin"}');
+  assert.deepEqual(seen, [[3, ''], [4, '{"role":"admin"}']]);
+  assert.equal(applied(posted).length, 1);
+});
+
+test('XHR json responseType is changed, and stays one object', async () => {
+  const { req } = await xhr('json');
+  assert.deepEqual(req.response, { role: 'admin' });
+  assert.equal(req.response, req.response);
+});
+
+test('XHR blob responses are left alone', async () => {
+  const { req, posted } = await xhr('blob');
+  assert.equal(req.response, '{"role":"user"}');
+  assert.equal(applied(posted).length, 0);
+});
+
+test('a reused XHR sees the real response of the next URL', async () => {
+  const { req } = await xhr();
+  req.open('GET', '/other');
+  await new Promise(resolve => { req.onload = resolve; req.send(); });
+  assert.equal(req.responseText, '{"role":"user"}');
 });
