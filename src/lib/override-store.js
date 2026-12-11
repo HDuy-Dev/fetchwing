@@ -39,6 +39,14 @@ export function changeFor(serverText, changes, path, raw) {
   return { value: result.text === base ? null : typed.value };
 }
 
+// What the page gets of `changes`, given the response the server sent.
+export function changedLine(serverText, changes) {
+  const n = applyChanges(serverText, changes).applied;
+  if (!n) return 'Your changes no longer fit this response.';
+  const lost = changes.length - n;
+  return `The page gets ${n} changed value${n === 1 ? '' : 's'}.${lost ? ` ${lost} no longer fit${lost === 1 ? 's' : ''} this response.` : ''}`;
+}
+
 // What the bar above a captured response says; the first that fits.
 export function barState({ override, record, mockLive, siteAllowed }) {
   if (mockLive) return 'mock';

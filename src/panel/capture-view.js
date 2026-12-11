@@ -6,7 +6,7 @@ import { renderOverridePane } from './override-pane.js';
 import { filterRecords, countText, TYPE_FILTERS, isWebUrl, shortUrl, displayName, fileKind } from '../lib/capture.js';
 import { matchKey } from '../lib/match.js';
 import { applyChanges, isJsonType } from '../lib/override.js';
-import { barState } from '../lib/override-store.js';
+import { barState, changedLine } from '../lib/override-store.js';
 
 const queryOf = url => (isWebUrl(url) ? [...new URL(url).searchParams] : []);
 const statusText = r => r.status || (r.pending ? '(pending)' : '(failed)');
@@ -174,7 +174,6 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
 
   // What the page gets and what to do about it, above a JSON body.
   function bar(r, { override, state }) {
-    const n = override?.changes.length ?? 0;
     const button = (label, onclick, name) => el('button', { type: 'button', class: 'btn', dataset: { bar: label }, onclick }, name ? icon(name) : null, label);
     const removeAll = override ? button('Remove all', () => onOverride.removeAll(r)) : null;
     const reload = button('Reload page', onReload, 'retry');
@@ -185,7 +184,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       access: ['todo', `Fetchwing needs access to ${siteOrigin()} to apply your changes.`, button('Allow', () => onOverride.allow()), removeAll],
       reload: ['todo', 'Reload the page to use your changes.', removeAll, reload],
       revert: ['todo', "Reload the page to get the server's values.", reload],
-      changed: ['done', `The page gets ${n} changed value${n === 1 ? '' : 's'}.`, removeAll],
+      changed: ['done', override && changedLine(r.bodyText, override.changes), removeAll],
     }[state];
     return el('div', { class: `ov-bar ${kind}`, role: 'status' }, el('span', {}, text), el('span', { class: 'acts' }, actions));
   }

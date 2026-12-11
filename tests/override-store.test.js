@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setChange, removeOverride, barState, changeFor } from '../src/lib/override-store.js';
+import { setChange, removeOverride, barState, changeFor, changedLine } from '../src/lib/override-store.js';
 import { matchKey } from '../src/lib/match.js';
 
 const url = 'https://a.dev/me?b=2&a=1';
@@ -59,4 +59,14 @@ test('typed text becomes a change, or none when it is what the server sent', () 
   assert.deepEqual(set(['new'], '1'), { value: '1' });
   assert.equal(set(['role'], '{bad').error, "That isn't valid JSON. Check the quotes and brackets.");
   assert.equal(set(['role', 'x'], '1').error, 'role is a value, not an object, so nothing can go inside it.');
+});
+
+test('the bar counts only the changes this response can take', () => {
+  const role = { path: ['role'], value: '"a"' };
+  const gone = { path: ['user', 'x'], value: '1' };
+  const server = '{"role":"user","user":null}';
+  assert.equal(changedLine(server, [role]), 'The page gets 1 changed value.');
+  assert.equal(changedLine(server, [role, { path: ['b'], value: '2' }]), 'The page gets 2 changed values.');
+  assert.equal(changedLine(server, [role, gone]), 'The page gets 1 changed value. 1 no longer fits this response.');
+  assert.equal(changedLine(server, [gone]), 'Your changes no longer fit this response.');
 });
