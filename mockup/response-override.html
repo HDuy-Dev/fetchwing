@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fetchwing – Response override (mockup)</title>
+<!-- The real panel and Network⁺ styles and icons; only the override parts and the fake page are new. -->
+<link rel="stylesheet" href="../src/panel/panel.css">
+<link rel="stylesheet" href="../src/panel/capture.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; }
+  .demo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 2px dashed var(--control); font-size: 12px; color: var(--muted); }
+  .demo .btn { height: 26px; }
+  .demo .btn[aria-pressed="true"] { border-color: var(--accent-line); color: var(--accent); }
+
+  /* ---------- the inspected page (a fake site, always light) ---------- */
+  .site { flex: 0 0 36%; display: flex; flex-direction: column; min-height: 0; background: #ffffff; color: #1f2937; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .chrome { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #eef0f3; border-bottom: 1px solid #d9dde3; }
+  .chrome .dots { display: flex; gap: 6px; } .chrome .dots i { width: 10px; height: 10px; border-radius: 50%; background: #c8ccd2; }
+  .addr { flex: 1; max-width: 520px; height: 26px; display: flex; align-items: center; padding: 0 10px; border-radius: 13px; background: #ffffff; color: #4b5563; font-size: 12px; }
+  .chrome button { border: 0; background: transparent; color: #4b5563; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
+  .chrome button:hover { background: #e2e5ea; }
+  .site-body { flex: 1; overflow: auto; padding: 12px 20px; }
+  .s-banner { padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; font-size: 13px; }
+  .s-banner.warn { background: #fef3c7; color: #78350f; }
+  .s-banner.err { background: #fee2e2; color: #7f1d1d; }
+  .s-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .s-logo { font-weight: 700; font-size: 16px; margin-right: auto; }
+  .s-user { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .s-ava { width: 28px; height: 28px; border-radius: 50%; background: #dbeafe; color: #1e3a8a; display: grid; place-items: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+  .s-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .s-badge { font-size: 11px; padding: 1px 8px; border-radius: 10px; background: #f3f4f6; color: #374151; }
+  .s-badge.pro { background: #ede9fe; color: #4c1d95; }
+  .s-badge.admin { background: #fce7f3; color: #831843; }
+  .s-link { color: #1d4ed8; font-size: 13px; text-decoration: none; }
+  .s-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .s-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+  .s-card b { font-weight: 600; }
+  .s-btn { margin-top: 4px; height: 28px; border: 1px solid #d1d5db; border-radius: 8px; background: #ffffff; color: #111827; font-size: 13px; }
+  .s-btn.primary { background: #111827; color: #ffffff; border-color: #111827; }
+  .s-btn:disabled { color: #6b7280; background: #f3f4f6; }
+  .s-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+  .s-muted { color: #6b7280; font-size: 13px; }
+  .s-skel { display: inline-block; height: 12px; width: 120px; border-radius: 6px; background: #e5e7eb; animation: pulse 1.2s ease-in-out infinite; }
+  .s-new { font-size: 10px; padding: 0 6px; border-radius: 8px; background: #dcfce7; color: #14532d; margin-left: 6px; }
+
+  /* ---------- DevTools frame ---------- */
+  .devtools { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 4px solid var(--divider); }
+  .dt-tabs { display: flex; gap: 2px; padding: 0 8px; background: var(--surface-2); border-bottom: 1px solid var(--divider); font-size: 12px; color: var(--muted); }
+  .dt-tabs span { padding: 5px 10px; }
+  .dt-tabs .on { color: var(--text); border-bottom: 2px solid var(--accent-line); }
+  .app { flex: 1; min-height: 0; height: auto; }
+
+  /* ---------- new: override by editing values in Preview ---------- */
+  .cap .tag.ov { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+  .ov-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; padding: 5px 6px 5px 10px; border-radius: var(--r-md); font-size: 12px; }
+  .ov-bar.todo { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+  .ov-bar.done { background: var(--surface-2); color: var(--muted); }
+  .ov-bar.mock { background: var(--mock-soft); }
+  .ov-bar .acts { display: flex; gap: 6px; margin-left: auto; }
+  .ov-bar .btn { height: 26px; font-size: 12px; }
+  .ov-hint { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+  .linkbtn { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+  .replaces { display: block; font: 11px Inter, sans-serif; color: var(--muted); }
+  [data-mode="light"] .cap .tag.ov { color: color-mix(in srgb, var(--warn) 70%, var(--text)); }
+  .jrow .val { border: 0; background: transparent; padding: 0 2px; margin: 0 -2px; border-radius: var(--r-sm); font: inherit; cursor: pointer; }
+  .jrow .val:hover, .jrow .val:focus-visible { background: var(--hover); box-shadow: inset 0 -1px 0 var(--accent-line); }
+  .jrow.changed { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+  .jrow .was { margin-left: 8px; color: var(--muted); text-decoration: line-through; }
+  .jrow .undo { display: inline-grid; margin-left: 6px; width: 18px; height: 18px; vertical-align: -4px; }
+  .jrow .undo svg.i { width: 12px; height: 12px; }
+  .jrow .s { color: var(--j-str); } .jrow .n { color: var(--j-num); } .jrow .l { color: var(--j-lit); } .jrow .k { color: var(--j-key); }
+  .edit-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; white-space: normal; }
+  .edit-line input { height: 22px; min-width: 160px; border: 1px solid var(--accent-line); border-radius: var(--r-sm); background: var(--bg); padding: 0 6px; font: 12px var(--mono); outline: none; }
+  .edit-line .hint { font: 11px Inter, sans-serif; color: var(--faint); }
+  .field-err { flex-basis: 100%; font: 11px Inter, sans-serif; color: var(--err); }
+  .cap-pane.override { padding: 8px 12px; }
+  .ov-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
+  .ov-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--divider); }
+  .ov-table td { padding: 4px 6px; border-bottom: 1px solid var(--divider); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ov-table td.real { color: var(--muted); text-decoration: line-through; }
+  .ov-table input { width: 100%; height: 24px; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--bg); padding: 0 6px; font: 12px var(--mono); color: var(--warn); outline: none; }
+  .ov-table input:focus-visible { border-color: var(--accent-line); }
+  .ov-table input:disabled { opacity: .55; }
+  .ov-table .ibtn { width: 24px; height: 24px; }
+  .newtag { display: inline-block; padding: 0 5px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); font: 700 10px/16px var(--mono); text-decoration: none; }
+  .jrow .newtag { margin-left: 8px; }
+  .ov-add { margin-top: 12px; }
+  .ov-add h4 { margin: 0 0 6px; font-size: 12px; font-weight: 700; }
+  .ov-add .fields { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) auto; gap: 6px; }
+  .ov-add input { height: 28px; min-width: 0; border: 1px solid var(--control); border-radius: var(--r-md); background: var(--bg); padding: 0 8px; font: 12px var(--mono); outline: none; }
+  .ov-add input:focus-visible { border-color: var(--accent-line); }
+  .ov-add input[aria-invalid="true"] { border-color: var(--err); }
+  .ov-add .btn { height: 28px; font-size: 12px; }
+  .ov-add .note { margin: 4px 0 0; font-size: 11px; color: var(--faint); }
+  .ov-add .field-err { margin: 4px 0 0; }
+  .ov-table .ibtn svg.i { width: 13px; height: 13px; }
+</style>
+</head>
+<body>
+<div class="demo">
+  <b>Mockup</b>
+  <span>Open a JSON request, click a value in Preview, then reload the page.</span>
+  <button class="btn" id="mockMe" aria-pressed="false">Mock on /v1/me</button>
+  <button class="btn" id="reset">Reset</button>
+  <button class="btn" id="theme">Light / dark</button>
+  <button class="btn" id="narrow" aria-pressed="false">Narrow panel</button>
+</div>
+
+<section class="site" aria-label="Inspected page">
+  <div class="chrome"><span class="dots"><i></i><i></i><i></i></span><div class="addr">https://shop.dev/account</div><button type="button" id="pageReload" title="Reload page">⟳ Reload</button></div>
+  <div class="site-body" id="site"></div>
+</section>
+
+<div class="devtools">
+  <div class="dt-tabs" aria-hidden="true"><span>Elements</span><span>Console</span><span>Network</span><span class="on">Fetchwing</span></div>
+  <div class="app no-side" id="app">
+    <header class="top">
+      <div class="logo"><span class="mark" id="logoMark" aria-hidden="true"></span><span class="word">Fetchwing</span></div>
+      <div class="search" id="searchBox" role="button" tabindex="0" aria-label="Search requests"></div>
+      <button class="env-pill" id="envPill" type="button"></button>
+      <button class="icon-btn sync-btn" id="syncBtn" type="button" aria-label="Sync"></button>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch theme"></button>
+      <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings"></button>
+    </header>
+    <div class="body">
+      <nav class="rail" aria-label="Sections" id="rail"></nav>
+      <main class="main"><div class="capture-main" id="captureMain"></div></main>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script type="module">
+import { icon, el } from '../src/panel/ui.js';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const svg = (name, cls = '') => icon(name, cls).outerHTML;
+
+// ---------- chrome, as panel.js draws it ----------
+$('logoMark').append(icon('logo'));
+$('searchBox').append(icon('search'), el('span', {}, 'Search requests'), el('span', { class: 'ml-auto mono', style: 'font-size:11px' }, '⌘K'));
+$('envPill').append(icon('layers'), el('span', { class: 'name' }, 'Test Data 3'), icon('chevron'));
+$('syncBtn').append(icon('cloud'));
+$('settingsBtn').append(icon('gear'));
+const setThemeIcon = () => $('themeBtn').replaceChildren(icon(document.documentElement.dataset.mode === 'dark' ? 'sun' : 'moon'));
+setThemeIcon();
+const RAIL = [['capture', 'Network⁺'], ['folder', 'Collections'], ['layers', 'Environments'], ['mock', 'Mocks'], ['flow', 'Flows'], ['compare', 'Compare']];
+$('rail').replaceChildren(...RAIL.map(([name, label], i) => {
+  const b = el('button', { type: 'button', 'aria-label': label, title: label }, icon(name));
+  if (i === 0) b.setAttribute('aria-current', 'page');
+  if (name === 'mock') b.append(el('span', { class: 'n mdot', 'aria-hidden': 'true' }));
+  return b;
+}));
+
+// ---------- what the page requests ----------
+const HOST = 'https://api.shop.dev';
+const HTML = '<!doctype html><footer>…</footer>';
+const REQS = {
+  footer: { name: 'newglobalfooter/', url: 'https://shop.dev/fragments/newglobalfooter/', m: 'GET', status: 200, type: 'fetch', time: 48, html: HTML },
+  header: { name: 'newglobalheader/', url: 'https://shop.dev/fragments/newglobalheader/', m: 'GET', status: 200, type: 'fetch', time: 51, html: HTML },
+  config: { name: 'config', url: `${HOST}/v1/config`, m: 'GET', status: 200, type: 'fetch', time: 22, body: { currency: 'VND', maintenance: false } },
+  me: { name: 'me', url: `${HOST}/v1/me`, m: 'GET', status: 200, type: 'fetch', time: 84, body: { status: 'success', responseData: { id: 41, name: 'Duy Le', role: 'user', plan: 'free', credits: 120, flags: { newCheckout: false } } } },
+  products: { name: 'products?page=1&limit=3', url: `${HOST}/v1/products?page=1&limit=3`, m: 'GET', status: 200, type: 'xhr', time: 231, body: { items: [
+    { id: 'p_1', name: 'Mechanical keyboard', price: 1290000, stock: 12 },
+    { id: 'p_2', name: 'Wireless mouse', price: 490000, stock: 0 },
+    { id: 'p_3', name: 'USB-C hub', price: 690000, stock: 5 }], total: 3 } },
+};
+// Ordinary whole-response mocks, unchanged. /v1/config is mocked from the start.
+const MOCKS = {
+  config: { status: 200, body: { currency: 'VND', maintenance: true } },
+  me: { status: 200, body: { status: 'success', responseData: { id: 1, name: 'Mock User', role: 'user', plan: 'pro', credits: 999, flags: { newCheckout: false } } } },
+};
+// changes: path -> new value. `waiting`: changed since the page last loaded.
+const fresh = () => ({ ov: {}, mocks: { config: true, me: false }, loaded: {}, open: 'me', tab: 'Preview', editing: null, editErr: false, addPath: '', addVal: '', addErr: '', folded: new Set(), q: '', type: 'fetch' });
+let S = fresh();
+
+// ---------- override engine ----------
+const parseVal = v => { try { return JSON.parse(v); } catch { return v; } }; // bare words are strings
+const keysOf = path => path.replace(/\[(\d+)\]/g, '.$1').split('.');
+function withChanges(body, changes) {
+  const out = structuredClone(body);
+  for (const [path, val] of changes) {
+    const ks = keysOf(path);
+    let cur = out;
+    // A missing branch is created, as an array when the next key is an index.
+    ks.slice(0, -1).forEach((k, i) => {
+      if (cur && typeof cur === 'object' && cur[k] === undefined) cur[k] = /^\d+$/.test(ks[i + 1]) ? [] : {};
+      cur = cur?.[k];
+    });
+    if (cur && typeof cur === 'object') cur[ks.at(-1)] = val;
+  }
+  return out;
+}
+// Why a path can't be set in this body, or '' when it can.
+function pathProblem(body, path) {
+  if (!path) return 'Enter a path, like responseData.discount.';
+  if (path.startsWith('$.')) return 'Leave out the "$." at the start.';
+  const ks = path.replace(/\[(\d+)\]/g, '.#$1').split('.'); // # marks a [n] index
+  if (ks.some(k => !k || /[\[\]]/.test(k.replace(/^#/, '')))) return 'Check the path: dots between names, [0] for list items.';
+  let cur = body, at = '';
+  for (let i = 0; i < ks.length; i++) {
+    const index = ks[i][0] === '#', k = index ? ks[i].slice(1) : ks[i];
+    if (cur === undefined) return '';
+    if (cur === null || typeof cur !== 'object') return `${at} is a value, not an object, so nothing can go inside it.`;
+    if (index && !Array.isArray(cur)) return `${at || 'The response'} is not a list, so it has no [${k}].`;
+    at = index ? `${at}[${k}]` : at ? `${at}.${k}` : k;
+    cur = cur[k];
+  }
+  return '';
+}
+// Plain words are text; something that looks like JSON must be valid JSON.
+function valueProblem(raw) {
+  if (!raw) return 'Enter a value, like 15 or "text".';
+  if (!/^[\[{"]/.test(raw)) return '';
+  try { JSON.parse(raw); return ''; } catch { return "That isn't valid JSON. Check the quotes and brackets."; }
+}
+const valueAt = (body, path) => keysOf(path).reduce((cur, k) => cur?.[k], body);
+function receive(key) {
+  const r = REQS[key];
+  // Mock wins: nothing reaches the server, so there is no real response to change.
+  if (S.mocks[key]) return { status: MOCKS[key].status, body: structuredClone(MOCKS[key].body), mocked: true, time: 3 };
+  const changes = S.ov[key]?.changes;
+  return { status: r.status, body: r.body && changes?.size ? withChanges(r.body, changes) : r.body, changed: changes?.size ?? 0, time: r.time };
+}
+function reloadPage() {
+  for (const key of Object.keys(REQS)) {
+    S.loaded[key] = receive(key);
+    if (S.ov[key]) S.ov[key].waiting = false;
+    if (S.ov[key] && !S.ov[key].changes.size) delete S.ov[key];
+  }
+  S.editing = null;
+  draw();
+}
+function change(path, raw) {
+  const val = parseVal(raw);
+  const same = JSON.stringify(valueAt(REQS[S.open].body, path)) === JSON.stringify(val);
+  if (same) { if (S.ov[S.open]?.changes.has(path)) undo(path); return; }
+  const o = S.ov[S.open] ??= { changes: new Map(), waiting: false };
+  if (JSON.stringify(o.changes.get(path)) === JSON.stringify(val)) return;
+  o.changes.set(path, val);
+  o.waiting = true;
+}
+function undo(path) {
+  const o = S.ov[S.open];
+  o.changes.delete(path);
+  o.waiting = true;
+  if (!o.changes.size && !S.loaded[S.open].changed) delete S.ov[S.open];
+}
+
+// ---------- the fake page ----------
+const vnd = n => Number(n).toLocaleString('vi-VN') + ' ₫';
+function drawSite() {
+  const cfg = S.loaded.config, me = S.loaded.me, pr = S.loaded.products;
+  const u = me.body.responseData ?? {};
+  let h = '';
+  if (cfg.body.maintenance) h += '<div class="s-banner warn">Scheduled maintenance tonight, 23:00–01:00. Checkout may be unavailable.</div>';
+  const ini = String(u.name ?? '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  h += `<div class="s-head"><span class="s-logo">shop.dev</span><span class="s-user"><span class="s-ava">${esc(ini)}</span><span class="s-name">${esc(u.name)}</span>
+    <span class="s-badge ${u.plan === 'pro' ? 'pro' : ''}">${esc(u.plan)}</span>${u.role === 'admin' ? '<span class="s-badge admin">admin</span>' : ''}</span>
+    ${u.role === 'admin' ? '<a class="s-link" href="#">Admin console</a>' : ''}${u.plan === 'free' ? '<a class="s-link" href="#">Upgrade to Pro</a>' : ''}</div>`;
+  if (Number(u.credits) <= 0) h += '<div class="s-banner err">You\'re out of credits. Top up to keep ordering.</div>';
+  h += '<div class="s-grid">' + (pr.body.items ?? []).map(p => `<div class="s-card"><b>${esc(p.name)}</b><span>${vnd(p.price)}</span>
+      <span class="s-muted">${p.stock > 0 ? `${esc(p.stock)} in stock` : 'Out of stock'}</span>
+      <button class="s-btn" ${p.stock > 0 ? '' : 'disabled'}>${p.stock > 0 ? 'Add to cart' : 'Notify me'}</button></div>`).join('') + '</div>';
+  h += `<div class="s-foot"><button class="s-btn primary" style="padding:0 16px">Checkout${u.flags?.newCheckout === true ? '<span class="s-new">new</span>' : ''}</button><span class="s-muted">Credits: ${esc(u.credits)}</span></div>`;
+  $('site').innerHTML = h;
+}
+
+// ---------- Network⁺ shell (same markup as capture-view.js) ----------
+const TYPES = [['all', 'All'], ['fetch', 'Fetch/XHR'], ['doc', 'Doc'], ['css', 'CSS'], ['js', 'JS'], ['font', 'Font'], ['img', 'Img'], ['media', 'Media'], ['manifest', 'Manifest'], ['wasm', 'Wasm'], ['socket', 'Socket'], ['other', 'Other']];
+$('captureMain').innerHTML = `<div class="cap">
+  <div class="cap-bar">
+    <button class="ibtn rec" type="button" aria-pressed="true" aria-label="Stop recording requests" title="Stop recording requests">${svg('record')}</button>
+    <button class="ibtn" type="button" aria-label="Clear" title="Clear">${svg('clear')}</button>
+    <label class="cap-check"><input type="checkbox" class="cbx"> Preserve log</label>
+    <input type="search" class="cap-filter" id="filter" placeholder="Filter by URL" aria-label="Filter by URL">
+    <div class="chips" role="group" aria-label="Request type">${TYPES.map(([v, l]) => `<button type="button" class="chip" data-type="${v}" aria-pressed="${v === S.type}">${l}</button>`).join('')}</div>
+  </div>
+  <div class="cap-body" id="capBody">
+    <div class="cap-list" id="list" role="grid" aria-label="Captured requests"></div>
+    <aside class="cap-detail" id="detail" aria-label="Request details"></aside>
+  </div>
+  <div class="cap-count" id="count" role="status"></div>
+</div>`;
+
+const kindOf = r => r.html ? 'doc' : 'json';
+const typeOk = r => S.type === 'all' || (S.type === 'fetch' && ['fetch', 'xhr'].includes(r.type));
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+function tagFor(k) {
+  const got = S.loaded[k];
+  if (got.mocked) return '<span class="tag" title="Answered by a mock">MOCK</span>';
+  return got.changed ? `<span class="tag ov" title="${plural(got.changed, 'value')} changed by you">OVERRIDE</span>` : '';
+}
+
+function drawList() {
+  const rowKey = document.activeElement?.dataset?.k;
+  const keys = Object.keys(REQS).filter(k => typeOk(REQS[k]) && REQS[k].url.toLowerCase().includes(S.q));
+  const cols = `<div class="cap-cols" role="row">${['Name', 'Method', 'Status', 'Type', 'Time'].map(n => `<span role="columnheader">${n}</span>`).join('')}</div>`;
+  $('list').innerHTML = cols + keys.map(k => {
+    const r = REQS[k], got = S.loaded[k], kind = kindOf(r);
+    return `<div class="cap-row" role="row" tabindex="${k === S.open ? 0 : -1}" data-k="${k}"${k === S.open ? ' aria-current="true"' : ''} title="${esc(r.url)}">
+      <span role="gridcell" class="cap-name"><span class="lead">${svg(kind === 'doc' ? 'fileDoc' : 'fileJson', `file k-${kind}`)}</span>${tagFor(k)}<span class="p">${esc(r.name)}</span></span>
+      <span role="gridcell">${r.m}</span><span role="gridcell">${got.status}</span><span role="gridcell" class="type">${r.type}</span><span role="gridcell" class="num">${got.time} ms</span></div>`;
+  }).join('');
+  $('count').textContent = `${keys.length} / ${Object.keys(REQS).length} requests`;
+  $('capBody').classList.toggle('has-detail', Boolean(S.open));
+  if (rowKey) $('list').querySelector(`[data-k="${rowKey}"]`)?.focus();
+}
+
+// ---------- JSON lines with clickable values (the look of json-view.js) ----------
+const join = (base, k, isArr) => isArr ? `${base}[${k}]` : base ? `${base}.${k}` : k;
+function lines(value) {
+  const out = [];
+  (function walk(v, key, path, depth, last) {
+    const comma = last ? '' : ',';
+    if (v && typeof v === 'object') {
+      const isArr = Array.isArray(v), entries = Object.entries(v), at = out.length;
+      out.push({ depth, key, path, open: isArr ? '[' : '{', close: (isArr ? ']' : '}') + comma, count: entries.length, isArr });
+      entries.forEach(([k, x], i) => walk(x, isArr ? null : k, join(path, k, isArr), depth + 1, i === entries.length - 1));
+      out.push({ depth, close: (isArr ? ']' : '}') + comma, closes: at });
+      out[at].end = out.length - 1;
+    } else out.push({ depth, key, path, leaf: v, comma });
+  })(value, null, '', 0, true);
+  return out;
+}
+// `real` is the server's body; values that differ from it are marked and can be undone.
+function jsonHtml(value, { editable, real }) {
+  const ls = lines(value), html = [];
+  for (let i = 0; i < ls.length; i++) {
+    const l = ls[i];
+    const pad = `padding-left:${l.depth * 2}ch`;
+    const key = l.key == null ? '' : `<span class="k">${esc(JSON.stringify(l.key))}</span>: `;
+    const row = (inner, cls = 'jrow', fold = '<span class="fold"></span>') => html.push(`<div class="${cls}"><span class="ln">${i + 1}</span>${fold}<span class="jc" style="${pad}">${inner}</span></div>`);
+    if (l.open) {
+      const shut = S.folded.has(l.path);
+      row(`${key}${l.open}${shut ? `<button type="button" class="more" data-fold="${esc(l.path)}">${plural(l.count, l.isArr ? 'item' : 'key')}</button>${l.close}` : ''}`, 'jrow',
+        `<button type="button" class="fold" data-fold="${esc(l.path)}" aria-label="${shut ? 'Expand' : 'Collapse'}">${shut ? '▸' : '▾'}</button>`);
+      if (shut) i = l.end;
+      continue;
+    }
+    if (l.closes !== undefined) { row(l.close); continue; }
+    const v = l.leaf, cls = typeof v === 'string' ? 's' : typeof v === 'number' ? 'n' : 'l', text = esc(JSON.stringify(v));
+    if (!editable) { row(`${key}<span class="${cls}">${text}</span>${l.comma}`); continue; }
+    if (S.editing === l.path) {
+      row(`${key}<span class="edit-line"><input id="editVal" value="${S.editErr ? esc(S.editText) : text}" aria-label="New value for ${esc(l.path)}"${S.editErr ? ' aria-invalid="true" aria-describedby="editErr"' : ''}>
+        <span class="hint">Enter to save · Esc to cancel</span>${S.editErr ? `<span class="field-err" id="editErr">${esc(S.editErr)}</span>` : ''}</span>`);
+      continue;
+    }
+    const was = valueAt(real, l.path);
+    const changed = JSON.stringify(was) !== JSON.stringify(v);
+    row(`${key}<button type="button" class="val ${cls}" data-path="${esc(l.path)}" title="Click to change" aria-label="${esc(l.path)} is ${text}. Change it">${text}</button>${l.comma}${
+      changed ? `${was === undefined ? '<span class="newtag" title="Not in the server\'s response">NEW</span>' : `<span class="was" title="Value from the server">${esc(JSON.stringify(was))}</span>`}<button type="button" class="ibtn undo" data-undo="${esc(l.path)}" aria-label="Undo change to ${esc(l.path)}" title="Undo">${svg('x')}</button>` : ''}`,
+      changed ? 'jrow changed' : 'jrow');
+  }
+  return `<div class="json" role="tree">${html.join('')}</div>`;
+}
+
+// ---------- details ----------
+function previewBar(k) {
+  const o = S.ov[k], mocked = S.mocks[k];
+  const reload = `<button class="btn" type="button" data-reload>${svg('retry')}Reload page</button>`;
+  const removeAll = o?.changes.size ? '<button class="btn" type="button" data-clear>Remove all</button>' : '';
+  const bar = (cls, text, acts) => `<div class="ov-bar ${cls}" role="status"><span>${text}</span><span class="acts">${acts}</span></div>`;
+  // The page still holds what it loaded before the mock was switched.
+  if (Boolean(S.loaded[k].mocked) !== mocked) return bar('todo', `Mock is ${mocked ? 'on' : 'off'}. Reload the page.`, removeAll + reload);
+  if (mocked) return bar('mock', `A mock answers this request, so its values can't be changed here.${o?.changes.size ? ` Your ${plural(o.changes.size, 'change')} come${o.changes.size === 1 ? 's' : ''} back when the mock is off.` : ''}`,
+    '<button class="btn" type="button" data-mock-off>Turn mock off</button>');
+  if (!o) return '<p class="ov-hint">Click a value to change what the page gets, or <button type="button" class="linkbtn" data-tab="Override">add a field</button>. The request still goes to the server.</p>';
+  if (o.waiting) return bar('todo', 'Reload the page to use your changes.', removeAll + reload);
+  return bar('done', `The page gets ${plural(o.changes.size, 'changed value')}.`, removeAll);
+}
+const section = (title, rows) => `<details class="sec" open><summary>${title}</summary><dl class="hdr">${rows.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${b}</dd>`).join('')}</dl></details>`;
+const PANES = {
+  Headers(k) {
+    const r = REQS[k], got = S.loaded[k];
+    return section('General', [['Request URL', esc(r.url)], ['Request Method', r.m], ['Status Code', `<span class="dot-status">${got.status}</span>`],
+      ...(got.mocked ? [['Answered By', '<span class="tag">MOCK</span>']] : []), ...(got.changed ? [['Changed By', `<span class="tag ov">OVERRIDE</span>`]] : [])]) +
+      section('Response Headers', [['content-type', r.html ? 'text/html' : 'application/json; charset=utf-8'], ['cache-control', 'no-store']]);
+  },
+  Payload(k) { return section('Query String Parameters', [...new URL(REQS[k].url).searchParams].map(([a, b]) => [a, esc(b)])); },
+  Preview(k) {
+    const r = REQS[k], got = S.loaded[k];
+    if (r.html) return `<ol class="src"><li>${esc(r.html)}</li></ol>`;
+    if (got.mocked) return previewBar(k) + jsonHtml(got.body, { editable: false });
+    // Shows the values the page will get with your changes, next to the server's.
+    const changes = S.ov[k]?.changes;
+    return previewBar(k) + jsonHtml(changes?.size ? withChanges(r.body, changes) : r.body, { editable: true, real: r.body });
+  },
+  Override(k) {
+    const r = REQS[k], o = S.ov[k];
+    if (r.html) return '<div class="pane-hint"><b>Only JSON responses can be changed</b><span>This one is HTML.</span></div>';
+    const off = S.mocks[k] ? ' disabled' : '';
+    const add = `<form class="ov-add" id="addForm" novalidate><h4>Add a field</h4>
+      <div class="fields"><input id="addPath" value="${esc(S.addPath)}" placeholder="responseData.discount" aria-label="Path of the new field"${S.addErr ? ' aria-invalid="true" aria-describedby="addErr"' : ''}${off}>
+        <input id="addVal" value="${esc(S.addVal)}" placeholder="15 or &quot;text&quot;" aria-label="Value of the new field"${off}>
+        <button class="btn" type="submit"${off}>${svg('plus')}Add</button></div>
+      ${S.addErr ? `<p class="field-err" id="addErr">${esc(S.addErr)}</p>` : '<p class="note">Dots go into objects, [0] into lists. Missing parts are created. A path that already exists changes that value.</p>'}</form>`;
+    if (!o?.changes.size) return (S.mocks[k] || o || S.loaded[k].mocked ? previewBar(k) : '') + `<div class="pane-hint" style="margin:16px 0 0"><b>No changes yet</b><span>Click a value in Preview, or add a field below. The request still goes to the server.</span></div>` + add;
+    const rows = [...o.changes].map(([path, val]) => { const was = valueAt(r.body, path); return `<tr><td title="${esc(path)}">${esc(path)}</td><td${was === undefined ? '' : ' class="real" title="Value from the server"'}>${was === undefined ? '<span class="newtag" title="Not in the server\'s response">NEW</span>' : esc(JSON.stringify(was))}</td>
+      <td><input data-set="${esc(path)}" value="${esc(JSON.stringify(val))}" aria-label="New value for ${esc(path)}"${S.mocks[k] ? ' disabled' : ''}>${was && typeof was === 'object' ? `<span class="replaces">Replaces ${Array.isArray(was) ? 'a list' : 'an object'}</span>` : ''}</td>
+      <td><button class="ibtn" type="button" data-undo="${esc(path)}" aria-label="Remove change to ${esc(path)}" title="Remove"${S.mocks[k] ? ' disabled' : ''}>${svg('trash')}</button></td></tr>`; }).join('');
+    return previewBar(k) + `<table class="ov-table"><colgroup><col style="width:38%"><col style="width:24%"><col><col style="width:32px"></colgroup>
+      <thead><tr><th>Path</th><th>From the server</th><th>The page gets</th><th></th></tr></thead><tbody>${rows}</tbody></table>` + add;
+  },
+  Response(k) { const r = REQS[k]; return `<ol class="src"><li>${esc(r.html ?? JSON.stringify(S.loaded[k].body))}</li></ol>`; },
+};
+const tabsFor = k => ['Headers', ...(new URL(REQS[k].url).search ? ['Payload'] : []), 'Preview', 'Response', 'Override'];
+
+function drawDetail(focus) {
+  const box = $('detail'), had = box.contains(document.activeElement) ? document.activeElement : null;
+  const stops = () => [...box.querySelectorAll('button, input')];
+  const at = had ? stops().indexOf(had) : -1;
+  const attr = had && ['data-path', 'data-fold', 'data-undo', 'data-tab', 'data-set', 'data-reload', 'data-clear'].find(a => had.hasAttribute(a));
+  focus ??= had?.id ? `#${had.id}` : attr ? `${had.tagName.toLowerCase()}[${attr}="${CSS.escape(had.getAttribute(attr))}"]` : null;
+  const k = S.open;
+  $('detail').hidden = !k;
+  if (!k) return;
+  const names = tabsFor(k);
+  if (!names.includes(S.tab)) S.tab = 'Preview';
+  drawing = true;
+  $('detail').innerHTML = `<div class="cap-top">
+      <button class="ibtn close" type="button" id="close" aria-label="Close details" title="Close details">${svg('x')}</button>
+      <div class="subtabs" role="tablist">${names.map(t => `<button type="button" class="subtab" role="tab" data-tab="${t}" aria-selected="${t === S.tab}" tabindex="${t === S.tab ? 0 : -1}">${t}${t === 'Override' && S.ov[k]?.changes.size ? ` <span class="count">${S.ov[k].changes.size}</span>` : ''}</button>`).join('')}</div>
+      <div class="cap-actions">
+        <button type="button" class="btn">${svg('edit')}Open</button>
+        <button type="button" class="btn">${svg('collection')}Save</button>
+        <button type="button" class="btn" data-edit-mock>${svg('mock')}${S.mocks[k] ? 'Edit mock' : 'Mock'}</button>
+      </div></div>
+    <div class="cap-pane ${S.tab.toLowerCase()}" role="tabpanel">${PANES[S.tab](k)}</div>`;
+  const ed = $('editVal');
+  if (ed) { ed.focus(); if (!S.editErr) ed.select(); }
+  // Gone (a removed row, say): the control now in its place takes the focus.
+  else if (had || focus) (focus && box.querySelector(focus) || stops()[Math.min(at, stops().length - 1)])?.focus();
+  drawing = false;
+}
+function draw() { drawSite(); drawList(); drawDetail(); }
+
+const valSel = path => `.val[data-path="${CSS.escape(path)}"]`;
+// Saves the open editor; a bad value keeps it open with the reason.
+function commit(text) {
+  const raw = text.trim(), problem = valueProblem(raw);
+  if (problem) { S.editErr = problem; S.editText = text; return false; }
+  change(S.editing, raw);
+  S.editing = null; S.editErr = '';
+  return true;
+}
+let pointerDown = false, drawing = false;
+document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+document.addEventListener('pointerup', () => { pointerDown = false; }, true);
+document.addEventListener('focusout', e => {
+  if (drawing || e.target.id !== 'editVal' || !S.editing) return;
+  if (!e.target.value.trim()) { S.editing = null; S.editErr = ''; }
+  else if (!commit(e.target.value)) toast(`Not saved. ${S.editErr}`);
+  // Redraw after the click that took the focus has reached its button.
+  const redraw = () => setTimeout(() => { drawList(); drawDetail(); });
+  if (pointerDown) document.addEventListener('pointerup', redraw, { once: true });
+  else redraw();
+});
+
+function toast(text) {
+  $('toast').textContent = text; $('toast').hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { $('toast').hidden = true; }, 2600);
+}
+function setMock(key, on) {
+  S.mocks[key] = on;
+  if (key === 'me') $('mockMe').setAttribute('aria-pressed', on);
+  if (S.ov[key]) S.ov[key].waiting = true;
+  toast(on ? 'Mock on. Reload the page to use it.' : 'Mock off. Reload the page to get the real response.');
+}
+
+// ---------- events ----------
+document.addEventListener('click', e => {
+  const t = e.target.closest('button, .cap-row') ?? e.target;
+  if (t.id === 'theme' || t.id === 'themeBtn') { document.documentElement.dataset.mode = document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark'; setThemeIcon(); return; }
+  if (t.id === 'narrow') { const on = t.getAttribute('aria-pressed') !== 'true'; t.setAttribute('aria-pressed', on); document.querySelector('.devtools').style.maxWidth = on ? '500px' : ''; return; }
+  if (t.id === 'reset') { S = fresh(); $('mockMe').setAttribute('aria-pressed', 'false'); reloadPage(); return; }
+  if (t.id === 'pageReload' || 'reload' in t.dataset) { reloadPage(); toast('Page reloaded'); return; }
+  if (t.id === 'mockMe') setMock('me', !S.mocks.me);
+  else if ('mockOff' in t.dataset) setMock(S.open, false);
+  else if ('editMock' in t.dataset) { toast('Opens the mock editor (unchanged)'); return; }
+  else if ('clear' in t.dataset) { S.ov[S.open].changes.clear(); S.ov[S.open].waiting = true; }
+  else if (t.dataset.undo !== undefined) undo(t.dataset.undo);
+  else if (t.dataset.type) { S.type = t.dataset.type; document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === t)); }
+  else if (t.classList.contains('cap-row')) { S.open = t.dataset.k; S.editing = null; S.folded.clear(); S.addPath = S.addVal = S.addErr = ''; }
+  else if (t.id === 'close') S.open = null;
+  else if (t.dataset.tab) { S.tab = t.dataset.tab; S.editing = null; }
+  else if (t.dataset.fold !== undefined) { const p = t.dataset.fold; S.folded.has(p) ? S.folded.delete(p) : S.folded.add(p); }
+  else if (t.dataset.path !== undefined) { S.editing = t.dataset.path; S.editErr = ''; }
+  else return;
+  drawList(); drawDetail();
+});
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if (t.classList.contains('subtab') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    e.preventDefault();
+    const names = tabsFor(S.open);
+    S.tab = names[(names.indexOf(t.dataset.tab) + (e.key === 'ArrowRight' ? 1 : names.length - 1)) % names.length];
+    drawDetail(`[data-tab="${S.tab}"]`);
+  } else if (t.id === 'editVal') {
+    const path = S.editing;
+    if (e.key === 'Escape') { S.editing = null; S.editErr = ''; drawDetail(valSel(path)); }
+    if (e.key === 'Enter') { e.preventDefault(); commit(t.value); drawList(); drawDetail(valSel(path)); }
+  } else if (t.classList.contains('cap-row') && e.key === 'Enter') t.click();
+});
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'addForm') return;
+  e.preventDefault();
+  const path = $('addPath').value.trim(), raw = $('addVal').value.trim();
+  S.addPath = path; S.addVal = raw;
+  S.addErr = pathProblem(REQS[S.open].body, path) || valueProblem(raw);
+  if (!S.addErr) { change(path, raw); S.addPath = S.addVal = ''; }
+  drawList(); drawDetail();
+  (S.addErr && !path ? $('addPath') : S.addErr ? (raw ? $('addPath') : $('addVal')) : $('addPath'))?.focus();
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.set === undefined) return;
+  const problem = valueProblem(t.value.trim());
+  if (problem) { t.value = JSON.stringify(S.ov[S.open].changes.get(t.dataset.set)); toast(`Not saved. ${problem}`); return; } // keeps the last value
+  change(t.dataset.set, t.value.trim());
+  setTimeout(() => { drawList(); drawDetail(); });
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'filter') { S.q = t.value.toLowerCase(); drawList(); }
+  if (t.id === 'addPath' || t.id === 'addVal') {
+    S[t.id] = t.value;
+    if (S.addErr) { S.addErr = ''; $('addErr')?.remove(); $('addPath').removeAttribute('aria-invalid'); }
+  }
+  if (t.id === 'editVal' && S.editErr && t.value.trim()) { S.editErr = ''; $('editErr')?.remove(); t.removeAttribute('aria-invalid'); }
+});
+reloadPage();
+</script>
+</body>
+</html>
