@@ -2,6 +2,7 @@
 
 import { el, icon, iconButton, toast } from './ui.js';
 import { renderJsonView, parseJson } from './json-view.js';
+import { renderOverridePane } from './override-pane.js';
 import { filterRecords, countText, TYPE_FILTERS, isWebUrl, shortUrl, displayName, fileKind } from '../lib/capture.js';
 import { matchKey } from '../lib/match.js';
 import { applyChanges, isJsonType } from '../lib/override.js';
@@ -14,7 +15,8 @@ const timeText = ms => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`)
 const KIND_ICONS = { json: 'fileJson', doc: 'fileDoc', script: 'fileScript', style: 'fileStyle', image: 'fileImage', font: 'fileFont', media: 'fileMedia', other: 'fileOther', error: 'fileError' };
 const TABS = ['Headers', 'Payload', 'Preview', 'Response'];
 // Like the Network tab, Payload only appears for a request that sent something.
-const tabsFor = r => TABS.filter(n => n !== 'Payload' || r.requestBody || queryOf(r.url).length);
+// Override is for responses whose values can be changed.
+const tabsFor = r => [...TABS.filter(n => n !== 'Payload' || r.requestBody || queryOf(r.url).length), ...(isJsonResponse(r) ? ['Override'] : [])];
 const MAX_NUMBERED_LINES = 5000;
 const keyOf = r => matchKey(r.method, r.url);
 // The runtime only changes responses served as JSON.
@@ -26,6 +28,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   // `openKey` finds the open request again once the page has loaded anew.
   let { query = '', openId = null, openKey = null, tab = 'Headers' } = memory;
   const folds = new Map(); // request key -> folding of its Preview
+  const drafts = new Map(); // request key -> what is typed in its Add a field form
   let type = localStorage.getItem('fw.captureType') ?? 'all'; // remembered, as the Network tab does
   const closed = (memory.closed ??= new Set()); // folded Headers sections
   let visible = [];
@@ -175,7 +178,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     const button = (label, onclick, name) => el('button', { type: 'button', class: 'btn', dataset: { bar: label }, onclick }, name ? icon(name) : null, label);
     const removeAll = override ? button('Remove all', () => onOverride.removeAll(r)) : null;
     const reload = button('Reload page', onReload, 'retry');
-    if (state === 'hint') return el('p', { class: 'ov-hint' }, 'Click a value to change what the page gets, or add a field.');
+    if (state === 'hint') return el('p', { class: 'ov-hint' }, 'Click a value to change what the page gets, or ', el('button', { type: 'button', class: 'linkbtn', onclick: () => setTab('Override') }, 'add a field'), '.');
     const [kind, text, ...actions] = {
       mock: ['mock', "A mock answers this request, so its values can't be changed here.", button('Turn mock off', () => onOverride.mockOff(mockFor(r)))],
       unmocked: ['todo', 'Mock is off. Reload the page.', reload],
@@ -275,6 +278,18 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
       const guard = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">';
       box.append(el('iframe', { class: 'cap-html', title: 'HTML preview', sandbox: '', srcdoc: guard + r.bodyText }));
     },
+    Override(box, r) {
+      const shown = stateOf(r);
+      if (shown.state !== 'hint') box.append(bar(r, shown));
+      const key = keyOf(r);
+      renderOverridePane(box, {
+        record: r,
+        changes: shown.override?.changes ?? [],
+        locked: shown.state === 'mock' || r.mockId !== null,
+        draft: drafts.get(key) ?? drafts.set(key, {}).get(key),
+        onSet: (path, raw, byKey) => onOverride.set(r, path, raw, byKey),
+      });
+    },
     Response(box, r) {
       const why = noBody(r);
       if (why) return box.append(note(why));
@@ -319,7 +334,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     // A value being typed is not thrown away by news about the same request.
     if (again && detail.querySelector('.edit-line')) return;
     const focused = again && detail.contains(document.activeElement) ? document.activeElement : null;
-    const selector = focused && ['val', 'undo', 'bar', 'tab'].filter(a => focused.dataset[a] !== undefined).map(a => `[data-${a}="${focused.dataset[a]}"]`)[0];
+    const selector = focused && ['val', 'undo', 'bar', 'tab', 'focus'].filter(a => focused.dataset[a] !== undefined).map(a => `[data-${a}="${CSS.escape(focused.dataset[a])}"]`)[0];
     const top = again ? detail.querySelector('.cap-pane')?.scrollTop ?? 0 : 0;
     drawnDetail = key;
     const web = isWebUrl(r.url);
@@ -338,7 +353,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
             e.preventDefault();
             setTab(names[(names.indexOf(n) + step) % names.length]);
           },
-        }, n))),
+        }, n, n === 'Override' && override ? el('span', { class: 'count' }, String(override.changes.length)) : null))),
         el('div', { class: 'cap-actions' },
           button('Open', 'edit', 'open', { disabled: !web }),
           button('Save', 'collection', 'save', { disabled: !web }),
