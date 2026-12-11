@@ -323,3 +323,56 @@ test('Preserve log is our own: what the Network tab keeps changes nothing here',
   syncUnfinished(network, store);
   assert.deepEqual(store.records().map(r => r.url), ['https://a.dev/new', 'https://a.dev/third']);
 });
+
+const sent = (started, extra) => ({ method: 'GET', url: 'https://a.dev/me?b=2&a=1', started, time: 100, mockId: null, ...extra });
+const report = (s, at) => s.applied('GET', 'https://a.dev/me?a=1&b=2', at);
+const marks = s => s.records().map(r => Boolean(r.overridden));
+
+test('a report marks the request it belongs to, whichever arrives first', () => {
+  const s = createCaptureStore();
+  s.add(sent(1000));
+  report(s, 1002);
+  report(s, 5001);
+  s.add(sent(5000));
+  assert.deepEqual(marks(s), [true, true]);
+});
+
+test('a report marks one request only, and a pending one keeps its mark when it finishes', () => {
+  const s = createCaptureStore();
+  s.sync([sent(1000, { pending: true, status: 0 }), sent(1400, { pending: true, status: 0 })]);
+  report(s, 1390);
+  assert.deepEqual(marks(s), [false, true]);
+  s.sync([sent(1400, { pending: true, status: 200 })]);
+  s.add(sent(1400, { status: 200 }));
+  assert.deepEqual(marks(s), [false, true]);
+  assert.equal(s.records()[1].pending, undefined);
+});
+
+test('a report far from any request, or for a mocked one, marks nothing', () => {
+  const s = createCaptureStore();
+  let calls = 0;
+  s.subscribe(() => calls++);
+  s.add(sent(1000));
+  s.add(sent(3000, { mockId: 'm' }));
+  report(s, 2001);
+  report(s, 3000);
+  s.applied('POST', 'https://a.dev/me?a=1&b=2', 1000);
+  assert.deepEqual([marks(s), calls], [[false, false], 2]);
+});
+
+test('clear and a new page drop waiting reports', () => {
+  const s = createCaptureStore();
+  report(s, Date.now() + 10);
+  s.clear();
+  s.add(sent(Date.now() + 10));
+  assert.deepEqual(marks(s), [false]);
+  const t = Date.now() + 10_000;
+  report(s, t);
+  s.newPage(t + 500);
+  s.add(sent(t + 600));
+  assert.deepEqual(marks(s), [false]);
+});
+
+test('records start unmarked', () => {
+  assert.equal(hitToRecord({ method: 'GET', url: 'https://a.dev/', status: 200 }).overridden, false);
+});

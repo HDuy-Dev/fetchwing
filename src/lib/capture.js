@@ -4,6 +4,7 @@ import { MAX_DISPLAY_BYTES } from './send.js';
 import { parseCurl } from './curl.js';
 import { isSecretHeader } from './postman.js';
 import { sameRequestContent } from './model.js';
+import { matchKey } from './match.js';
 
 const text = v => (typeof v === 'string' ? v : '');
 const cut = (v, max = 8192) => text(v).slice(0, max);
@@ -15,7 +16,7 @@ function record({ method, url, status, time, type, requestHeaders, requestBody, 
   return {
     started, order, method, url, status, time: Math.max(0, Math.round(Number(time) || 0)), type,
     requestHeaders, requestBody: text(requestBody).slice(0, MAX_DISPLAY_BYTES), responseHeaders,
-    bodyText: tooLarge || binary ? '' : text(bodyText), binary, tooLarge, mockId,
+    bodyText: tooLarge || binary ? '' : text(bodyText), binary, tooLarge, mockId, overridden: false,
   };
 }
 
@@ -64,13 +65,34 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
     list = next.slice(-limit);
     if (next.length > limit) since = Math.max(since, list[0].started || 0); // don't let sync() bring them back
   };
-  const replace = (at, rec) => list.with(at, { ...rec, id: list[at].id });
+  const replace = (records, at, rec) => records.with(at, { ...rec, id: records[at].id, overridden: records[at].overridden || rec.overridden });
+  // Reports that a response was changed, held until their request is listed. A report and
+  // its request are paired by method, URL and when they were sent.
+  // shortcut: a request queued for over a second before leaving goes unmarked.
+  let reports = [];
+  const settle = () => {
+    let marked = false;
+    reports = reports.filter(report => {
+      let best = -1;
+      let gap = 1000;
+      list.forEach((r, i) => {
+        const off = Math.abs(r.started - report.at);
+        if (r.mockId == null && !r.overridden && off <= gap && matchKey(r.method, r.url) === report.key) [best, gap] = [i, off];
+      });
+      if (best < 0) return true;
+      list = list.with(best, { ...list[best], overridden: true });
+      marked = true;
+      return false;
+    });
+    return marked;
+  };
   return {
     add(rec) {
       if (!rec || !on || rec.started < since) return;
       const waiting = list.findIndex(r => r.pending && keyOf(r) === keyOf(rec));
       if (waiting < 0) append([rec]);
-      else list = sorted(replace(waiting, rec));
+      else list = sorted(replace(list, waiting, rec));
+      settle();
       changed();
     },
     // Placeholders for what the Network log has and no finished request has reported yet.
@@ -83,20 +105,27 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
         if (rec.started < since) continue;
         const i = at.get(keyOf(rec));
         if (i === undefined) fresh.push(rec);
-        else if (list[i].pending && (list[i].status !== rec.status || list[i].order !== rec.order)) updated = updated.with(i, { ...rec, id: list[i].id });
+        else if (list[i].pending && (list[i].status !== rec.status || list[i].order !== rec.order)) updated = replace(updated, i, rec);
       }
       const moved = updated !== list;
       if (moved) list = sorted([...updated]); // indexes in `at` are used up by now
       if (fresh.length) append(fresh);
-      if (fresh.length || moved) changed();
+      if (settle() || fresh.length || moved) changed();
     },
-    clear() { list = []; since = Math.max(since, Date.now()); changed(); },
+    // The page runtime changed the response to a request sent at `at`.
+    applied(method, url, at) {
+      if (!on || at < since) return;
+      reports = [...reports, { key: matchKey(method, url), at }].slice(-100);
+      if (settle()) changed();
+    },
+    clear() { list = []; reports = []; since = Math.max(since, Date.now()); changed(); },
     records: () => list,
     // The inspected page loaded anew at `startedAt`; as in the Network tab, the log starts over.
     newPage(startedAt) {
       if (keep) return;
       since = Math.max(since, startedAt);
       list = list.filter(r => !(r.started < since));
+      reports = reports.filter(r => !(r.at < since));
       changed();
     },
     preserve: () => keep,

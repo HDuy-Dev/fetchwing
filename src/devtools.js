@@ -16,9 +16,13 @@ chrome.devtools.network.onRequestFinished.addListener(entry => {
   entry.getContent((content, encoding) => store.add(toRecord(entry, content, encoding)));
 });
 
-// Mocked requests never reach the network; the page runtime reports them instead.
+// Mocked requests never reach the network, and an override changes a response after it:
+// the page runtime reports both.
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (msg?.type === 'mockHit' && sender.tab?.id === chrome.devtools.inspectedWindow.tabId) store.add(hitToRecord(msg.hit));
+  if (sender.tab?.id !== chrome.devtools.inspectedWindow.tabId) return;
+  if (msg?.type === 'mockHit') store.add(hitToRecord(msg.hit));
+  const { method, url, at } = msg ?? {};
+  if (msg?.type === 'overrideApplied' && typeof method === 'string' && typeof url === 'string' && Number.isFinite(at)) store.applied(method, url, at);
 });
 
 chrome.devtools.panels.create('Fetchwing', '', 'src/panel/panel.html', panel => {
