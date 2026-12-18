@@ -2,7 +2,7 @@
 // Reads and writes go through the background worker.
 
 import { resolveMode } from '../lib/theme.js';
-import { popupView, siteStep, filterRows, matchRanges, displayUrl } from '../lib/popup-model.js';
+import { popupView, siteStep, filterRows, matchRanges, displayUrl, recordBar } from '../lib/popup-model.js';
 import { grantPath } from '../lib/grant-follow-up.js';
 import { openEditorTab } from '../lib/editor-window.js';
 import { el, icon } from '../panel/ui.js';
@@ -342,6 +342,62 @@ function clearSearch() {
   setQuery('');
   $('search').focus();
 }
+
+// Recording controls. The permission request must run inside the click handler (user gesture).
+let rec = { session: null, tab: null, access: false };
+
+function paintRec() {
+  const bar = recordBar(rec.session, rec.tab, Date.now(), rec.access);
+  const text = {
+    idle: 'The page reloads, then everything you do is recorded.',
+    recording: `Recording ${bar.elapsed}`,
+    'other-tab': 'Recording another tab',
+    unsupported: 'Can\'t record this page',
+  }[bar.mode];
+  $('recText').textContent = bar.stopReason === 'size' && bar.mode === 'idle' ? 'Stopped: the recording reached its size limit.' : text;
+  $('recStart').hidden = bar.mode !== 'idle' && bar.mode !== 'unsupported';
+  $('recStart').disabled = bar.mode === 'unsupported';
+  $('recStart').title = bar.mode === 'unsupported' ? 'Can\'t record this page' : '';
+  $('recStop').hidden = bar.mode !== 'recording' && bar.mode !== 'other-tab';
+  $('recAllow').hidden = !bar.allowSite;
+  $('recText').hidden = bar.mode === 'unsupported';
+}
+
+async function refreshRec() {
+  const [{ session }, [active]] = await Promise.all([send({ type: 'recordingState' }), chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])]);
+  const origin = (() => { try { return new URL(active.url).origin; } catch { return null; } })();
+  rec = { session: session ?? null, tab: active ? { id: active.id, url: active.url } : null, access: await hasAccess(origin) };
+  paintRec();
+}
+
+$('recStart').append(icon('recordOff'), 'Record');
+$('recStart').addEventListener('click', async () => {
+  clearErrors();
+  const { tab: t } = rec;
+  const origin = new URL(t.url).origin;
+  // No contains() check first: awaiting it would lose the click's user gesture.
+  if (!(await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false))) return showError($('topError'), 'Allow access to this site to record it.');
+  const res = await send({ type: 'startRecording', tabId: t.id, url: t.url });
+  if (!res.ok) return showError($('topError'), res.error ?? UNREACHABLE);
+  window.close();
+});
+$('recStop').append(icon('stop'), 'Stop');
+$('recStop').addEventListener('click', async () => {
+  const res = await send({ type: 'stopRecording' });
+  if (!res.ok) showError($('topError'), res.error ?? UNREACHABLE);
+  await refreshRec();
+});
+$('recAllow').addEventListener('click', async () => {
+  const origin = new URL(rec.tab.url).origin;
+  if (!(await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false))) return showError($('topError'), 'Allow access to this site to record it.');
+  const res = await send({ type: 'recAddOrigin', origin });
+  if (!res.ok) showError($('topError'), res.error ?? UNREACHABLE);
+  await refreshRec();
+});
+$('openRecordings').append(icon('play'));
+$('openRecordings').addEventListener('click', () => { chrome.tabs.create({ url: chrome.runtime.getURL('src/recordings/viewer.html') }); window.close(); });
+setInterval(paintRec, 1000);
+refreshRec();
 
 $('mark').append(icon('logo'));
 $('version').textContent = `v${chrome.runtime.getManifest().version}`;

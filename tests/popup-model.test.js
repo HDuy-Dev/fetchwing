@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyWorkspace, applyMutation, children } from '../src/lib/model.js';
 import { deriveActiveMocks } from '../src/lib/mocks.js';
-import { popupView, siteStep, filterRows, matchRanges, displayUrl } from '../src/lib/popup-model.js';
+import { popupView, siteStep, filterRows, matchRanges, displayUrl, recordBar } from '../src/lib/popup-model.js';
 
 function workspace() {
   let ws = emptyWorkspace();
@@ -245,4 +245,23 @@ test('live mocks that answer the same request are named', () => {
   // Changing environment can bring two enabled mocks onto one URL; nothing stops that.
   w.run({ type: 'setMockEnabled', id: 't', enabled: true });
   assert.deepEqual(view(w).duplicates, ['Users', 'Users copy']);
+});
+
+test('recordBar: idle on https, unsupported on chrome://', () => {
+  assert.equal(recordBar(null, { id: 1, url: 'https://app.test/x' }, 0, true).mode, 'idle');
+  assert.equal(recordBar(null, { id: 1, url: 'chrome://extensions' }, 0, false).mode, 'unsupported');
+});
+
+test('recordBar: recording shows elapsed time and offers new origins', () => {
+  const session = { tabId: 1, origins: ['https://app.test'], startedAt: 1000, stopReason: null };
+  const same = recordBar(session, { id: 1, url: 'https://app.test/a' }, 66000, true);
+  assert.equal(same.mode, 'recording');
+  assert.equal(same.elapsed, '1:05');
+  assert.equal(same.allowSite, false);
+  assert.equal(recordBar(session, { id: 1, url: 'https://login.other.test/' }, 66000, false).allowSite, true);
+});
+
+test('recordBar: other-tab when the recording is on a different tab', () => {
+  const session = { tabId: 2, origins: ['https://app.test'], startedAt: 0, stopReason: null };
+  assert.equal(recordBar(session, { id: 1, url: 'https://app.test/' }, 0, true).mode, 'other-tab');
 });

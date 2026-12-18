@@ -19,6 +19,9 @@ h1 { margin: 0; font-size: 13px; font-weight: 700; }
 .btn:disabled { opacity: .5; cursor: default; }
 .push { margin-left: auto; }
 .btn.icon { width: 30px; padding: 0; justify-content: center; }
+.recbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider); font-size: 12px; }
+.recbar #recText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.recbar .btn.push { margin-left: 0; }
 .banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider); background: var(--mock-soft); font-size: 12px; overflow-wrap: anywhere; }
 
 body > :not(main) { flex-shrink: 0; }

@@ -165,3 +165,16 @@ export function matchRanges(text, query) {
   }
   return merged;
 }
+
+// The record bar: what the popup offers for the current tab. hasAccess is accepted for the
+// caller's convenience; the permission prompt itself runs in the click handler.
+export function recordBar(session, tab, now, hasAccess) {
+  const seconds = session ? Math.max(0, Math.floor((now - session.startedAt) / 1000)) : 0;
+  const bar = { mode: 'idle', elapsed: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, allowSite: false, stopReason: session?.stopReason ?? null };
+  if (session && session.tabId !== tab?.id) return { ...bar, mode: 'other-tab' };
+  if (session) {
+    const origin = isWebOrigin(tab.url) ? new URL(tab.url).origin : null;
+    return { ...bar, mode: 'recording', allowSite: Boolean(origin) && !session.origins.includes(origin) };
+  }
+  return { ...bar, mode: isWebOrigin(tab?.url) ? 'idle' : 'unsupported' };
+}

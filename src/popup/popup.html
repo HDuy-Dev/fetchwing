@@ -13,9 +13,16 @@
     <span class="count" id="count" aria-live="polite"></span>
     <button type="button" class="btn push" id="pauseAll" disabled></button>
     <button type="button" class="btn push" id="removeOverrides" hidden></button>
+    <button type="button" class="btn icon" id="openRecordings" title="Recordings" aria-label="Open recordings in a tab"></button>
     <button type="button" class="btn icon" id="openApp" title="Open Fetchwing" aria-label="Open Fetchwing in a tab"></button>
   </header>
   <div class="error top" id="topError" role="alert" hidden></div>
+  <div class="recbar" id="recBar">
+    <span id="recText"></span>
+    <button type="button" class="btn push" id="recAllow" hidden>Allow this site</button>
+    <button type="button" class="btn" id="recStop" hidden></button>
+    <button type="button" class="btn" id="recStart"></button>
+  </div>
   <div class="banner" id="banner" hidden>
     <span><span id="bannerWhat"></span> <b id="bannerSite"></b></span>
     <button type="button" class="btn push" id="enableHere">Enable here</button>
