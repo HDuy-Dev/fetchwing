@@ -1,8 +1,7 @@
-/* Toolbar popup. Colors follow src/panel/panel.css, adjusted for 4.5:1 text contrast. */
-:root { --surface:#ffffff; --surface-2:#f0f3f8; --bg:#f5f7fb; --hover:#e9eef6; --divider:#d8dfea; --control:#8592a6; --text:#172033; --muted:#4b586c; --accent:#0f766e; --get:#15803d; --post:#a16207; --put:#1d4ed8; --patch:#7e22ce; --delete:#b91c1c; --mock:#be123c; --mock-soft:rgba(190,18,60,.08); --err:#b91c1c; --err-soft:rgba(185,28,28,.07); --warn:#8a5300; --thumb-on:#ffffff; color-scheme: light; }
-@media (prefers-color-scheme: dark) {
-  :root { --surface:#151d2b; --surface-2:#1b2536; --bg:#0f1520; --hover:#222e42; --divider:#2a3648; --control:#5b6b82; --text:#e6ebf2; --muted:#a3afc2; --accent:#2dd4bf; --get:#4ade80; --post:#fbbf24; --put:#60a5fa; --patch:#c084fc; --delete:#f87171; --mock:#fb7185; --mock-soft:rgba(251,113,133,.10); --err:#f87171; --err-soft:rgba(248,113,113,.10); --warn:#fbbf24; --thumb-on:#0f1520; color-scheme: dark; }
-}
+/* Toolbar popup. Colors follow src/panel/panel.css, adjusted for 4.5:1 text contrast.
+   Dark unless light was chosen in the panel. */
+:root { --surface:#151d2b; --surface-2:#1b2536; --bg:#0f1520; --hover:#222e42; --divider:#2a3648; --control:#5b6b82; --text:#e6ebf2; --muted:#a3afc2; --accent:#2dd4bf; --get:#4ade80; --post:#fbbf24; --put:#60a5fa; --patch:#c084fc; --delete:#f87171; --mock:#fb7185; --mock-soft:rgba(251,113,133,.10); --err:#f87171; --err-soft:rgba(248,113,113,.10); --warn:#fbbf24; --thumb-on:#0f1520; color-scheme: dark; }
+:root[data-mode="light"] { --surface:#ffffff; --surface-2:#f0f3f8; --bg:#f5f7fb; --hover:#e9eef6; --divider:#d8dfea; --control:#8592a6; --text:#172033; --muted:#4b586c; --accent:#0f766e; --get:#15803d; --post:#a16207; --put:#1d4ed8; --patch:#7e22ce; --delete:#b91c1c; --mock:#be123c; --mock-soft:rgba(190,18,60,.08); --err:#b91c1c; --err-soft:rgba(185,28,28,.07); --warn:#8a5300; --thumb-on:#ffffff; color-scheme: light; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 /* Chrome caps a popup at 600px; the list gives up height when a banner or error appears. */
@@ -12,16 +11,28 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
 header { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; border-bottom: 1px solid var(--divider); }
 h1 { margin: 0; font-size: 13px; font-weight: 700; }
 .mark { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #2dd4bf, #0f766e); display: grid; place-items: center; color: #ffffff; }
+.version { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .count.on { color: var(--mock); font-weight: 600; }
 .btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--control); background: var(--surface-2); color: var(--text); font: inherit; white-space: nowrap; cursor: pointer; }
 .btn:hover:not(:disabled) { background: var(--hover); }
 .btn:disabled { opacity: .5; cursor: default; }
 .push { margin-left: auto; }
+.btn.icon { width: 30px; padding: 0; justify-content: center; }
 .banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider); background: var(--mock-soft); font-size: 12px; overflow-wrap: anywhere; }
 
 body > :not(main) { flex-shrink: 0; }
-main { display: flex; flex-direction: column; min-height: 0; }
+main, .panel { display: flex; flex-direction: column; min-height: 0; }
+.tabs { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--divider); }
+.tab { height: 36px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); }
+.tab b { margin-left: 4px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+.ov .info .name, .ov .info .url { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.ov .info .name { font: 600 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ov .edit:hover { color: var(--err); border-color: var(--err); }
+.undo { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--divider); background: var(--surface-2); font-size: 12px; }
+.undo .btn { height: 26px; }
+.warnbar { padding: 8px 12px; border-bottom: 1px solid var(--divider); background: var(--err-soft); color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
 ul { list-style: none; min-height: 0; margin: 0; padding: 4px; max-height: 470px; overflow-y: auto; }
 ul:empty { display: none; }
 .row { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 3px 8px; border-radius: 6px; }
@@ -47,6 +58,7 @@ ul:empty { display: none; }
 .switch:checked::after { left: 17px; background: var(--thumb-on); }
 .switch:disabled { opacity: .6; cursor: default; }
 :where(.btn, .switch, .edit):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(.tab, .env select):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .error { margin: 0 8px 6px 64px; padding: 6px 8px; border-radius: 6px; background: var(--err-soft); color: var(--err); font-size: 12px; overflow-wrap: anywhere; }
 .error.top { margin: 8px 12px; }
@@ -67,6 +79,8 @@ mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: in
 .nomatch { padding: 28px 24px 24px; text-align: center; color: var(--muted); }
 .nomatch p { margin: 0 0 12px; }
 .nomatch .title { margin-bottom: 4px; color: var(--text); font-weight: 700; overflow-wrap: anywhere; }
-footer { padding: 8px 12px; border-top: 1px solid var(--divider); background: var(--bg); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-footer b { color: var(--text); font-weight: 600; }
+footer { display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--divider); background: var(--bg); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.empty .btn { margin-top: 12px; }
+.env { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.env select { max-width: 200px; height: 28px; padding: 0 6px; border: 1px solid var(--control); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -29,12 +29,12 @@
 <body>
 <main>
   <h1>Privacy Policy — Fetchwing</h1>
-  <p class="updated">Last updated: 2026-10-29</p>
+  <p class="updated">Last updated: 2026-12-14</p>
   <p>Fetchwing is a browser extension that adds an API client and response mocking to Chrome DevTools. This policy explains what data the extension handles and where it goes.</p>
 
   <h2>Summary</h2>
   <ul>
-    <li>Your requests, collections, mocks and environments are stored <strong>in your browser</strong>. If you sign in, they are also stored <strong>in one file in your own Google Drive</strong>.</li>
+    <li>Your requests, collections, mocks, environments and flows are stored <strong>in your browser</strong>. If you sign in, they are also stored <strong>in one file in your own Google Drive</strong>.</li>
     <li>The developer runs <strong>no servers</strong> and receives <strong>none</strong> of your data. There is no analytics, advertising or tracking, and no data is sold or shared.</li>
     <li>Variables you mark <strong>secret</strong> never leave your device.</li>
   </ul>
@@ -42,11 +42,15 @@
   <h2>Data the extension handles</h2>
   <table>
     <tr><th>Data</th><th>Where it is stored</th><th>Why</th></tr>
-    <tr><td>Your collections, folders, requests (URLs, headers, cookies, bodies), mocks and environments</td><td>Your browser's extension storage (<code>chrome.storage.local</code>), plus your own Google Drive file <code>Fetchwing data</code> when signed in</td><td>To show, send, mock and sync them</td></tr>
+    <tr><td>Your collections, folders, requests (URLs, headers, cookies, bodies, scripts), mocks, environments and flows (including their notes)</td><td>Your browser's extension storage (<code>chrome.storage.local</code>), plus your own Google Drive file <code>Fetchwing data</code> when signed in</td><td>To show, send, mock and sync them</td></tr>
+    <tr><td>Screenshots you add to flows</td><td>Your browser's storage, plus your own Google Drive when signed in</td><td>To show them on the flow and sync them</td></tr>
+    <tr><td>Requests and responses made by the page you inspect (Network⁺)</td><td>Kept in memory while DevTools is open and discarded after. Stored only if you save, mock or override one</td><td>To list and inspect them</td></tr>
+    <tr><td>Response overrides and JSON pasted into Compare</td><td>Your browser only (not synced)</td><td>To change the values your page reads, and to compare them</td></tr>
+    <tr><td>Flow run results</td><td>Your browser's session storage, cleared when the browser closes</td><td>To show each step of a run</td></tr>
     <tr><td>Values of variables marked secret</td><td>Your browser's extension storage only; they are uploaded as empty values</td><td>To use them in your requests</td></tr>
     <tr><td>Your Google account email address</td><td>Your browser's extension storage</td><td>To show which account is signed in, and to ask before syncing into a different account</td></tr>
     <tr><td>A temporary Google access token (about 1 hour)</td><td>Your browser's session storage, cleared when the browser closes</td><td>To read and write your Drive file</td></tr>
-    <tr><td>Which sites mocks run on, which mocks are on, and your theme</td><td>Your browser only (not synced)</td><td>To run mocks and remember your settings</td></tr>
+    <tr><td>Which sites mocks run on, which mocks are on, and your settings (theme, timeout, open tabs)</td><td>Your browser only (not synced)</td><td>To run mocks and remember your settings</td></tr>
   </table>
 
   <h2>Network requests</h2>
@@ -55,9 +59,12 @@
     <li><strong>Google:</strong> sign-in (<code>accounts.google.com</code>), your email address (<code>openidconnect.googleapis.com</code>), and reading and writing your Drive file (<code>www.googleapis.com</code>). Scopes requested: <code>openid</code>, <code>email</code> and <code>https://www.googleapis.com/auth/drive.file</code>. With <code>drive.file</code> the extension can only see files it created itself, not the rest of your Drive.</li>
   </ul>
 
-  <h2>Site access and mocks</h2>
-  <p>Fetchwing asks for access to a site the first time you send a request to it or turn on a mock for it. It never asks for all sites at install. You can remove access in Fetchwing's Settings or in <code>chrome://extensions</code>.</p>
-  <p>On the sites where you run mocks, Fetchwing adds a small script to the page so that the page's own <code>fetch</code> and <code>XMLHttpRequest</code> calls receive your mock responses. Scripts on those pages can read the list of mocks that are on: method, URL, status, headers and body. Do not put real secrets in mock responses for sites you do not trust.</p>
+  <h2>Site access, mocks and overrides</h2>
+  <p>Fetchwing asks for access to a site the first time you send a request to it, turn on a mock for it or override one of its responses. It never asks for all sites at install. You can remove access in <code>chrome://extensions</code>.</p>
+  <p>On the sites where you run mocks or overrides, Fetchwing adds a small script to the page so that the page's own <code>fetch</code> and <code>XMLHttpRequest</code> calls receive your mock responses. Scripts on those pages can read the list of mocks that are on: method, URL, status, headers and body, and for overrides the values you changed. Do not put real secrets in mock responses for sites you do not trust.</p>
+
+  <h2>Scripts and backup files</h2>
+  <p>Scripts you write run on your device in an isolated sandbox with no access to the web pages you visit or to extension APIs. A full backup file you export contains everything including <strong>secret values</strong>; keep it private.</p>
 
   <h2>Google API Services User Data Policy</h2>
   <p>Fetchwing's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
@@ -66,7 +73,8 @@
 
   <h2>Deleting your data</h2>
   <ul>
-    <li>Sign out in Fetchwing (the cloud button) to stop syncing. Delete the <code>Fetchwing data</code> file in Google Drive to remove the synced copy.</li>
+    <li><strong>Settings → Data → Clear data on this device</strong> signs you out and removes everything Fetchwing stored in this browser.</li>
+    <li>Sign out in Fetchwing (the cloud button) to stop syncing. Delete the files Fetchwing created in Google Drive (<code>Fetchwing data</code> and any flow images) to remove the synced copy.</li>
     <li>Remove the extension to delete everything stored in your browser.</li>
     <li>Revoke Fetchwing's Google access at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
   </ul>

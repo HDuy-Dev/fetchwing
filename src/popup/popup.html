@@ -9,17 +9,21 @@
   <header>
     <span class="mark" id="mark"></span>
     <h1>Fetchwing</h1>
+    <span class="version" id="version"></span>
     <span class="count" id="count" aria-live="polite"></span>
     <button type="button" class="btn push" id="pauseAll" disabled></button>
+    <button type="button" class="btn push" id="removeOverrides" hidden></button>
+    <button type="button" class="btn icon" id="openApp" title="Open Fetchwing" aria-label="Open Fetchwing in a tab"></button>
   </header>
   <div class="error top" id="topError" role="alert" hidden></div>
   <div class="banner" id="banner" hidden>
     <span><span id="bannerWhat"></span> <b id="bannerSite"></b></span>
     <button type="button" class="btn push" id="enableHere">Enable here</button>
   </div>
-  <div class="banner" id="overrideBar" hidden>
-    <span id="overrideText"></span>
-    <button type="button" class="btn push" id="removeOverrides">Remove all</button>
+  <div class="warnbar" id="duplicates" role="alert" hidden></div>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Show" hidden>
+    <button type="button" class="tab" role="tab" id="tab-requests" data-tab="requests" aria-controls="panel-requests">Requests<b></b></button>
+    <button type="button" class="tab" role="tab" id="tab-overrides" data-tab="overrides" aria-controls="panel-overrides">Overrides<b></b></button>
   </div>
   <div class="search" id="searchBox" hidden>
     <span id="searchIcon"></span>
@@ -27,18 +31,36 @@
     <button type="button" class="clear" id="clearSearch" aria-label="Clear search" hidden></button>
   </div>
   <main>
-    <ul id="list" aria-label="Requests"></ul>
+    <div class="panel" id="panel-requests">
+      <ul id="list" aria-label="Requests"></ul>
+      <div class="empty" id="empty" hidden>
+        <p class="title">No requests yet</p>
+        <p>Paste a cURL command in Fetchwing, or save a request from Network⁺ in DevTools.</p>
+        <button type="button" class="btn" id="emptyOpen"></button>
+      </div>
+    </div>
+    <div class="panel" id="panel-overrides" hidden>
+      <ul id="overrideList" aria-label="Overrides"></ul>
+      <div class="empty" id="noOverrides" hidden>
+        <p class="title">No overrides left</p>
+        <p>Change a value in a response in Network⁺ to add one.</p>
+      </div>
+    </div>
     <div class="nomatch" id="noMatch" hidden>
       <p class="title" id="noMatchTitle"></p>
-      <p>Search looks in names, URLs, methods and folders.</p>
+      <p id="noMatchHint"></p>
       <button type="button" class="btn" id="noMatchClear">Clear search</button>
     </div>
-    <div class="empty" id="empty" hidden>
-      <p class="title">No requests yet</p>
-      <p>Open DevTools → Fetchwing and paste a cURL command to add one.</p>
-    </div>
   </main>
-  <footer id="footer" hidden><span id="resultCount" aria-live="polite"></span><span id="footerEnv"></span></footer>
+  <div class="undo" id="undoBar" role="status" hidden>
+    <span id="undoText"></span>
+    <button type="button" class="btn push" id="undo">Undo</button>
+  </div>
+  <footer id="footer" hidden>
+    <span id="resultCount" aria-live="polite"></span>
+    <span id="siteState"></span>
+    <label class="env">Env <select id="env"></select></label>
+  </footer>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

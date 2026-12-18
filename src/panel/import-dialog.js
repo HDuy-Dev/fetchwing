@@ -10,7 +10,7 @@ const SIZE_ERROR = 'File is larger than 10 MB';
 
 export function openImportDialog({ ws, targetId, onTarget, run, initialText = '' }) {
   const backdrop = document.getElementById('dialog');
-  const area = el('textarea', { spellcheck: 'false', placeholder: 'Paste a cURL command, or a Postman collection / environment JSON', 'aria-label': 'cURL command or Postman JSON' });
+  const area = el('textarea', { spellcheck: 'false', placeholder: 'Paste a cURL command, a Postman collection / environment JSON, or a Fetchwing backup', 'aria-label': 'cURL command or Postman JSON' });
   const picker = el('input', { type: 'file', multiple: true, accept: '.json,.txt,.sh,.curl,application/json,text/plain', hidden: true });
   const options = containerOptions(ws);
   let target = options.some(o => o.id === targetId) ? targetId : '';
@@ -60,7 +60,7 @@ export function openImportDialog({ ws, targetId, onTarget, run, initialText = ''
       dropEl.replaceChildren(icon('import'), el('div', {},
         el('b', {}, 'Drop files here to import'),
         'Or ', el('button', { type: 'button', class: 'imp-link', onclick: () => picker.click() }, 'select files'),
-        el('small', {}, 'Postman collection / environment (.json), cURL (.txt, .sh, .curl)')));
+        el('small', {}, 'Fetchwing backup or Postman file (.json), cURL (.txt, .sh, .curl)')));
       if (rows) {
         box.replaceChildren(el('h2', {}, 'Import'), resultRows(),
           el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn-primary', onclick: close }, 'Done')), closeBtn);

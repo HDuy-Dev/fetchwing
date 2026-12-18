@@ -1,5 +1,7 @@
 // Fetchwing DevTools panel: wires the views to the background worker.
 
+import { resolveMode } from '../lib/theme.js';
+import { makeBackup } from '../lib/backup.js';
 import { matchKey } from '../lib/match.js';
 import { deriveActiveMocks } from '../lib/mocks.js';
 import { children, newId, pathOf, liveRequests, liveEnvironments, sameRequestContent } from '../lib/model.js';
@@ -22,8 +24,8 @@ import { createEnvView } from './env-view.js';
 import { renderEnvList } from './env-list.js';
 import { initEnvPicker } from './env-picker.js';
 import { copyName } from '../lib/env-form.js';
-import { tabKind, insertTab, pruneTabs } from '../lib/tab-model.js';
-import { openSettings } from './settings-view.js';
+import { tabKind, openTab, pruneTabs } from '../lib/tab-model.js';
+import { openSettings, refreshSettingsSync } from './settings-view.js';
 import { editorParams } from '../lib/editor-window.js';
 import { renderFlowList } from './flow-list.js';
 import { mountFlowView } from './flow-view.js';
@@ -73,6 +75,7 @@ const state = {
   overrides: {}, // values changed in real responses, by request key
   compareView: null, // the Compare view while that section is showing
   openTabs: store.get('tabs', []),
+  previewTab: store.get('preview', null), // the open tab the next one replaces
   expanded: new Set(store.get('expanded', [])),
   responses: new Map(), // requestId -> { loading, startedAt } | { error } | { response }
   consoles: new Map(), // requestId -> { at, items: [{ level, text }] } from the last script run
@@ -94,24 +97,14 @@ export let inspectedTabId = chrome.devtools?.inspectedWindow?.tabId ?? params.ta
 let pendingReveal = isEditorWindow && (params.requestId || params.flowId || params.section)
   ? { requestId: params.requestId, flowId: params.flowId, section: params.section, tabId: params.tabId } : null;
 
-// Theme is chosen in the panel; the first time it starts from the DevTools theme.
-const devtoolsDark = chrome.devtools?.panels?.themeName === 'dark' || (!chrome.devtools?.panels && matchMedia('(prefers-color-scheme: dark)').matches);
-let mode = store.get('mode', devtoolsDark ? 'dark' : 'light');
-
-function applyMode() {
-  document.documentElement.dataset.mode = mode;
-  const next = mode === 'dark' ? 'light' : 'dark';
-  const btn = document.getElementById('themeBtn');
-  btn.replaceChildren(icon(next === 'light' ? 'sun' : 'moon'));
-  btn.setAttribute('aria-label', `Switch to ${next} theme`);
-  btn.title = `Switch to ${next} theme`;
-}
-applyMode();
-document.getElementById('themeBtn').addEventListener('click', () => {
-  mode = mode === 'dark' ? 'light' : 'dark';
-  store.set('mode', mode);
-  applyMode();
-});
+// Theme is chosen in Settings; dark until it is.
+const theme = {
+  get: () => store.get('mode', 'dark'),
+  apply: () => { document.documentElement.dataset.mode = resolveMode(theme.get()); },
+  set: mode => { store.set('mode', mode); theme.apply(); },
+};
+theme.apply();
+chrome.devtools?.panels?.setThemeChangeHandler?.(theme.apply);
 
 export async function mutate(mutation) {
   const res = await send({ type: 'mutate', mutation });
@@ -139,6 +132,7 @@ const mocksOn = () => liveRequests(state.ws).filter(r => r.mock.enabled);
 // ---------- static shell ----------
 
 $('logoMark').append(icon('logo'));
+$('version').textContent = `v${chrome.runtime.getManifest().version}`;
 $('searchBox').append(icon('search'), el('span', {}, 'Search requests'), el('span', { class: 'ml-auto mono', style: 'font-size:11px' }, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'));
 $('settingsBtn').append(icon('gear'));
 $('drawerToggle').append(icon('menu'));
@@ -166,9 +160,16 @@ const closeDrawer = () => $('app').classList.remove('drawer-open');
 
 // ---------- selection, tabs & tree ----------
 
-function persistTabs() { store.set('tabs', state.openTabs); }
+function persistTabs() { store.set('tabs', state.openTabs); store.set('preview', state.previewTab); }
 
-function select(id) {
+function pinTab(id) {
+  if (!id || state.previewTab !== id) return;
+  state.previewTab = null;
+  persistTabs();
+  drawTabs();
+}
+
+function select(id, { pin = false } = {}) {
   const kind = tabKind(state.ws, id);
   // A request or environment picked while Flows, Compare or Capture covers the main area leaves it.
   if (kind && ['flows', 'compare', 'capture'].includes(state.section)) {
@@ -177,9 +178,11 @@ function select(id) {
   }
   state.selectedId = id;
   store.set('selected', id);
-  if (kind && !state.openTabs.includes(id)) {
+  if (kind) {
     // An environment opens next to the tab in view; a request goes last.
-    state.openTabs = kind === 'env' ? insertTab(state.openTabs, id, state.activeId) : [...state.openTabs, id];
+    const next = openTab(state.openTabs, state.previewTab, id, { pin, afterId: kind === 'env' ? state.activeId : null });
+    state.openTabs = next.ids;
+    state.previewTab = next.previewId;
     persistTabs();
   }
   if (kind) closeDrawer();
@@ -206,8 +209,8 @@ function closeTab(id) {
 
 const refreshWorkspace = async () => { state.ws = (await send({ type: 'getWorkspace' })).workspace ?? state.ws; };
 
-function openEnvTab(id, { addVar, focusName } = {}) {
-  select(id);
+function openEnvTab(id, { addVar, focusName, pin } = {}) {
+  select(id, { pin: pin || Boolean(addVar || focusName) });
   if (state.envView?.envId !== id) return;
   if (addVar) state.envView.addVar(addVar);
   else if (focusName) state.envView.focusName();
@@ -251,7 +254,7 @@ async function duplicateEnv(id) {
 }
 
 const drawTabs = () => {
-  renderTabs($('openTabs'), state.ws, state.openTabs, state.activeId, tabHandlers);
+  renderTabs($('openTabs'), state.ws, state.openTabs, state.activeId, state.previewTab, tabHandlers);
   $('openTabs').hidden = !state.openTabs.length;
 };
 
@@ -313,7 +316,7 @@ async function createItem(itemType, parentId, name, fields) {
   if (parentId) expandPath(parentId);
   if (itemType !== 'request') state.expanded.add(id);
   store.set('expanded', [...state.expanded]);
-  select(id);
+  select(id, { pin: true });
   return id;
 }
 
@@ -329,7 +332,7 @@ function newMenu(x, y) {
 }
 
 const treeHandlers = {
-  onSelect: select,
+  onSelect: (id, pin) => select(id, { pin }),
   onRename: (id, name) => mutate({ type: 'renameItem', id, name }),
   onMove: (id, parentId, order) => mutate({ type: 'moveItem', id, parentId, order }),
   onExport: exportItem,
@@ -479,8 +482,19 @@ function renderCompareMain() {
   return true;
 }
 
+// The tab strip has no scrollbar, so a mouse wheel has to move it sideways.
+$('openTabs').addEventListener('wheel', e => {
+  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; // trackpads already scroll sideways
+  e.preventDefault();
+  e.currentTarget.scrollLeft += e.deltaY;
+}, { passive: false });
+
+// A tab being edited is kept.
+$('work').addEventListener('input', () => pinTab(state.activeId));
+$('envMain').addEventListener('input', () => pinTab(state.activeId));
+
 const tabHandlers = {
-  onActivate: select,
+  onActivate: (id, pin) => select(id, { pin }),
   onClose: closeTab,
   onNew: newRequest,
   isPending: id => (id === state.editorFor && Boolean(state.editor?.isPending()))
@@ -505,6 +519,11 @@ async function runImport(inputs, targetId) {
   const outcomes = [];
   let first = null;
   for (const { result } of inputs) {
+    if (result.kind === 'backup') {
+      const res = await mutate({ type: 'restoreBackup', data: result.data });
+      outcomes.push(res.ok ? { ok: true, note: 'missing items restored' } : { ok: false, message: 'Import failed' });
+      continue;
+    }
     if (result.kind === 'environment') {
       const id = await addEnv(result.name, result.vars);
       outcomes.push(id ? { ok: true } : { ok: false, message: 'Could not add the environment' });
@@ -528,7 +547,7 @@ async function runImport(inputs, targetId) {
     outcomes.push({ ok: true, note });
   }
   await refreshWorkspace();
-  if (first) { expandPath(first); select(first); }
+  if (first) { expandPath(first); select(first, { pin: true }); }
   render();
   return outcomes;
 }
@@ -657,7 +676,38 @@ const envPicker = initEnvPicker($('envPill'), {
   onCreate: () => createEnv(),
 });
 
-$('settingsBtn').addEventListener('click', () => openSettings(state));
+async function exportAll() {
+  await state.envView?.flush();
+  await refreshWorkspace();
+  downloadJson(`fetchwing-backup-${new Date().toISOString().slice(0, 10)}.json`, makeBackup(state.ws));
+}
+
+function confirmClearData() {
+  openDialog((box, close) => {
+    box.setAttribute('role', 'alertdialog');
+    box.append(
+      el('h2', {}, 'Clear all data on this device?'),
+      el('p', { class: 'hint', style: 'margin:0' }, 'Collections, environments, flows, mocks and settings are removed and you are signed out. Changes not yet synced are lost. Your Drive file is kept. This cannot be undone.'),
+      el('div', { class: 'actions' },
+        el('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
+        el('button', {
+          type: 'button', class: 'btn danger',
+          onclick: async e => {
+            e.currentTarget.disabled = true;
+            const res = await send({ type: 'clearData' });
+            if (!res?.ok) { close(); toast(res?.error ?? 'Could not clear the data', 5000); return; }
+            localStorage.clear();
+            location.reload();
+          },
+        }, 'Clear data')),
+    );
+  });
+}
+
+$('settingsBtn').addEventListener('click', () => openSettings(state, {
+  sync: { label: () => syncLabel(state.sync), actions: syncActions },
+  theme, onExport: exportAll, onImport: openImport, onClear: confirmClearData,
+}));
 $('searchBox').addEventListener('click', () => openSearch(state.ws, id => { expandPath(id); select(id); }));
 $('searchBox').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('searchBox').click(); } });
 document.addEventListener('keydown', e => {
@@ -738,23 +788,28 @@ function confirmAccountDialog(account) {
   if (!opened) afterDialog(() => confirmAccountDialog(account));
 }
 
+// What can be done about sync right now; shared by the header menu and Settings.
+function syncActions() {
+  const st = state.sync;
+  const signIn = forceConsent => () => syncCall({ type: 'syncSignIn', forceConsent });
+  const signOut = label => ({ label, icon: 'x', action: () => syncCall({ type: 'syncSignOut' }) });
+  const allowDrive = { label: 'Allow Drive access', icon: 'cloud', action: signIn(true) };
+  if (st.state === 'drive' && !st.email) return [allowDrive, signOut('Cancel')];
+  if (st.state === 'off' || !st.email) return [{ label: 'Sync with Google Drive', icon: 'cloud', action: signIn(false) }];
+  // Syncing is automatic: the only buttons are for things the user has to do.
+  if (st.state === 'drive') return [allowDrive, signOut('Sign out')];
+  if (st.state === 'signin') return [{ label: 'Sign in again', icon: 'cloud', action: signIn(false) }, signOut('Sign out')];
+  return [signOut('Sign out')];
+}
+
 $('syncBtn').addEventListener('click', e => {
   const r = e.currentTarget.getBoundingClientRect();
   const st = state.sync;
-  const signIn = forceConsent => syncCall({ type: 'syncSignIn', forceConsent });
-  const items = [];
-  if (st.state === 'drive' && !st.email) {
-    items.push({ label: 'Allow Drive access', icon: 'cloud', action: () => signIn(true) },
-      { label: 'Cancel', icon: 'x', action: () => syncCall({ type: 'syncSignOut' }) });
-  } else if (st.state === 'off' || !st.email) {
-    items.push({ label: 'Sync with Google Drive', icon: 'cloud', action: () => signIn(false) });
-  } else {
-    items.push({ label: st.email, disabled: true, action: () => {} });
-    if (st.state === 'drive') items.push({ label: 'Allow Drive access', icon: 'cloud', action: () => signIn(true) });
-    else if (st.state === 'signin') items.push({ label: 'Sign in again', icon: 'cloud', action: () => signIn(false) });
-    else if (st.state === 'error') items.push({ label: st.error, disabled: true, className: 'menu-error', action: () => {} }, { label: 'Retry', icon: 'retry', action: () => syncCall({ type: 'syncNow' }) });
-    else items.push({ label: 'Sync now', icon: 'retry', action: () => syncCall({ type: 'syncNow' }) });
-    items.push('sep', { label: 'Sign out', icon: 'x', action: () => syncCall({ type: 'syncSignOut' }) });
+  const items = syncActions();
+  if (st.state !== 'off' && st.email) {
+    if (st.state === 'error') items.unshift({ label: st.error, disabled: true, className: 'menu-error', action: () => {} });
+    items.unshift({ label: st.email, disabled: true, action: () => {} });
+    items.splice(-1, 0, 'sep');
   }
   showMenu(Math.max(4, r.right - 220), r.bottom + 2, items);
 });
@@ -920,7 +975,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.workspace?.newValue) state.ws = changes.workspace.newValue;
   if (changes.mockSites) state.mockSites = changes.mockSites.newValue || [];
   if (changes.overrides) { state.overrides = changes.overrides.newValue || {}; state.captureView?.refresh(); }
-  if (changes.syncStatus) { state.sync = { ...state.sync, ...changes.syncStatus.newValue }; renderSync(); }
+  if (changes.syncStatus) { state.sync = { ...state.sync, ...changes.syncStatus.newValue }; renderSync(); refreshSettingsSync(); }
   if (changes.workspace || changes.mockSites) render();
 });
 

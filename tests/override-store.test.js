@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setChange, removeOverride, barState, changeFor, changedLine } from '../src/lib/override-store.js';
+import { setChange, removeOverride, restoreOverrides, barState, changeFor, changedLine } from '../src/lib/override-store.js';
 import { matchKey } from '../src/lib/match.js';
 
 const url = 'https://a.dev/me?b=2&a=1';
@@ -25,6 +25,11 @@ test('query order does not make a second override, and removeOverride drops one'
   const two = setChange(one, change(['b'], '2', { url: 'https://a.dev/me?a=1&b=2' }), 2);
   assert.deepEqual(Object.keys(two), [key]);
   assert.deepEqual(removeOverride(two, key), {});
+});
+
+test('restoring brings removed overrides back without replacing newer ones', () => {
+  const removed = { a: { updatedAt: 1 }, b: { updatedAt: 2 } };
+  assert.deepEqual(restoreOverrides({ b: { updatedAt: 3 } }, removed), { a: { updatedAt: 1 }, b: { updatedAt: 3 } });
 });
 
 test('the bar shows the first state that fits', () => {

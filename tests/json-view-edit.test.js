@@ -14,3 +14,13 @@ test('the undo button of a changed value undoes it', () => {
   container.onclick({ target: { closest: selector => (selector === '[data-undo]' ? button : null) } });
   assert.deepEqual(undone, [['a']]);
 });
+
+test('the tree opens only the root and sums up each block, leaving changed values in sight', () => {
+  const container = { classList: { add() {} }, setAttribute() {} };
+  const value = { list: [{ a: 1, b: { c: 2 } }], other: { d: { e: 1 } } };
+  renderJsonView(container, value, { tree: true, edit: { server: value, changed: new Set(['["other","d","e"]']) } });
+  const text = container.innerHTML.replace(/<[^>]*>/g, '');
+  assert.match(text, /list: \[,…\]/);
+  assert.doesNotMatch(text, /0: /);
+  assert.match(text, /e: 1/);
+});

@@ -3,8 +3,8 @@
 import { tabKind } from '../lib/tab-model.js';
 import { el, icon } from './ui.js';
 
-// handlers: { onActivate(id), onClose(id), onNew(), isPending(id) }
-export function renderTabs(container, ws, openIds, activeId, handlers) {
+// handlers: { onActivate(id, pin), onClose(id), onNew(), isPending(id) }
+export function renderTabs(container, ws, openIds, activeId, previewId, handlers) {
   container.textContent = '';
   for (const id of openIds) {
     const kind = tabKind(ws, id);
@@ -12,8 +12,8 @@ export function renderTabs(container, ws, openIds, activeId, handlers) {
     const item = kind === 'env' ? ws.environments[id] : ws.items[id];
     const active = id === activeId;
     const tab = el('div', {
-      class: 'otab', role: 'tab', tabindex: active ? '0' : '-1', 'aria-selected': String(active), title: item.name,
-      onclick: () => handlers.onActivate(id),
+      class: id === previewId ? 'otab preview' : 'otab', role: 'tab', tabindex: active ? '0' : '-1', 'aria-selected': String(active), title: item.name,
+      onclick: e => handlers.onActivate(id, e.detail > 1), // a double-click keeps the tab
       onauxclick: e => { if (e.button === 1) { e.preventDefault(); handlers.onClose(id); } },
       onkeydown: e => { if (e.key === 'Enter') handlers.onActivate(id); },
     },

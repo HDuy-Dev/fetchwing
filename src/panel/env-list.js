@@ -7,7 +7,7 @@ import { el, icon, iconButton, showMenu } from './ui.js';
 // One input for the panel's lifetime, so a redraw keeps the text and the caret.
 const filter = el('input', { type: 'search', class: 'env-filter', placeholder: 'Filter', 'aria-label': 'Filter environments', spellcheck: 'false' });
 
-// handlers: { onOpen(id), onSetActive(id), onDuplicate(id), onExport(id), onDelete(id) }
+// handlers: { onOpen(id, { pin }), onSetActive(id), onDuplicate(id), onExport(id), onDelete(id) }
 export function renderEnvList(container, ws, viewedId, handlers) {
   const list = el('div');
 
@@ -25,7 +25,7 @@ export function renderEnvList(container, ws, viewedId, handlers) {
     return el('div', {
       class: 'list-row env-item', role: 'button', tabindex: '0', title: env.name,
       'aria-current': env.id === viewedId ? 'true' : undefined,
-      onclick: () => handlers.onOpen(env.id),
+      onclick: e => handlers.onOpen(env.id, { pin: e.detail > 1 }),
       onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) handlers.onOpen(env.id); },
       oncontextmenu: e => { e.preventDefault(); menuFor(env, e.clientX, e.clientY); },
     },

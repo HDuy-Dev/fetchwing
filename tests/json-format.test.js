@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatJson, reformatted } from '../src/lib/json-format.js';
+import { formatJson, reformatted, sourceLines } from '../src/lib/json-format.js';
 
 test('formats like JSON.stringify with 2 spaces', () => {
   const value = { a: 1, b: [true, null, 'x'], c: {}, d: [], e: { f: 'g:,{}' } };
@@ -28,4 +28,11 @@ test('reformatted is null when nothing changes', () => {
   assert.equal(reformatted('{\n  "a": 1\n}'), null);
   assert.equal(reformatted('nope'), null);
   assert.equal(reformatted('{"a":1}'), '{\n  "a": 1\n}');
+});
+
+test('sourceLines numbers only the lines the response already had', () => {
+  const source = '{\n  "status" : "a b",\n  "data": {"id":1,"list":[2]}\n}';
+  const { text } = formatJson(source, '    ');
+  assert.equal(text.split('\n')[3], '        "id": 1,');
+  assert.deepEqual(sourceLines(source, text), [1, 2, 3, null, null, null, null, null, 4]);
 });

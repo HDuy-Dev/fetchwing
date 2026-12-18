@@ -48,9 +48,10 @@ test('counts match the badge', () => {
   assert.equal(v.liveCount, 1);
   assert.equal(v.liveCount, deriveActiveMocks(w.ws).length);
   assert.equal(v.idleCount, 1);
-  assert.equal(v.envName, 'Local');
+  assert.deepEqual(v.envs, [{ id: w.ws.activeEnvId, name: 'Local' }]);
+  assert.equal(v.activeEnvId, w.ws.activeEnvId);
   w.run({ type: 'setActiveEnv', id: null });
-  assert.equal(view(w).envName, 'No environment');
+  assert.equal(view(w).activeEnvId, null);
 });
 
 test('banner and active site', () => {
@@ -220,6 +221,28 @@ test('overrides are counted and need the site too', () => {
   const w = workspace();
   const ctx = { tabOrigin: 'http://localhost:3000' };
   assert.deepEqual([view(w, ctx).overrideCount, view(w, ctx).showBanner], [0, false]);
-  const v = view(w, { ...ctx, overrideCount: 2 });
+  const overrides = {
+    'GET a': { method: 'GET', url: 'https://api.shop.test/v1/me?x=1', updatedAt: 1, changes: [{ path: ['plan'], value: '"pro"' }] },
+    'POST b': { method: 'POST', url: 'https://api.shop.test/v1/pay', updatedAt: 2, changes: [{ path: ['items', 0, 'price'], value: '1' }, { path: ['total'], value: '2' }] },
+  };
+  const v = view(w, { ...ctx, overrides });
   assert.deepEqual([v.overrideCount, v.showBanner, v.liveCount], [2, true, 0]);
+  // Newest first, so a restored override returns to its place.
+  assert.deepEqual(v.overrideRows.map(r => [r.id, r.shortUrl, r.detail]), [
+    ['POST b', '/v1/pay', '2 values: items[0].price, total'],
+    ['GET a', '/v1/me?x=1', '1 value: plan'],
+  ]);
+  assert.deepEqual(filterRows(v.overrideRows, 'price').map(r => r.id), ['POST b']);
+  assert.deepEqual(filterRows(v.overrideRows, 'undefined'), []);
+});
+
+test('live mocks that answer the same request are named', () => {
+  const w = workspace();
+  const collection = children(w.ws, null)[0].id;
+  w.run({ type: 'addItem', id: 't', itemType: 'request', parentId: collection, name: 'Users copy', fields: { url: 'http://localhost:3000/api/users' } });
+  w.run({ type: 'setMockEnabled', id: 'a', enabled: true });
+  assert.deepEqual(view(w).duplicates, []);
+  // Changing environment can bring two enabled mocks onto one URL; nothing stops that.
+  w.run({ type: 'setMockEnabled', id: 't', enabled: true });
+  assert.deepEqual(view(w).duplicates, ['Users', 'Users copy']);
 });

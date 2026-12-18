@@ -3,6 +3,7 @@
 import { el, icon, iconButton, toast } from './ui.js';
 import { renderJsonView, parseJson } from './json-view.js';
 import { renderOverridePane } from './override-pane.js';
+import { createSourceView } from './source-view.js';
 import { filterRecords, countText, TYPE_FILTERS, isWebUrl, shortUrl, displayName, fileKind } from '../lib/capture.js';
 import { matchKey } from '../lib/match.js';
 import { applyChanges, isJsonType } from '../lib/override.js';
@@ -33,6 +34,9 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
   const closed = (memory.closed ??= new Set()); // folded Headers sections
   let visible = [];
   let drawnDetail = '';
+  let response = null; // the Response tab's viewer
+  const find = { query: '' }; // kept from one response to the next
+  const closeResponse = () => { response?.destroy(); response = null; };
   let frame = 0;
   const picked = (memory.picked ??= new Set());
   const rows = new Map(); // record id -> row element; records never change, so rows are reused
@@ -199,6 +203,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     const fold = folds.get(keyOf(r)) ?? folds.set(keyOf(r), { keys: null }).get(keyOf(r));
     renderJsonView(holder, parseJson(applyChanges(r.bodyText, changes).text), {
       fold,
+      tree: true,
       edit: locked ? undefined : {
         server: parseJson(r.bodyText),
         changed: new Set(changes.map(c => JSON.stringify(c.path))),
@@ -227,7 +232,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     if (value === null) return false;
     const holder = el('div');
     box.append(holder);
-    renderJsonView(holder, value);
+    renderJsonView(holder, value, { tree: true });
     return true;
   }
 
@@ -292,9 +297,8 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     Response(box, r) {
       const why = noBody(r);
       if (why) return box.append(note(why));
-      box.append(iconButton('copy', 'Copy response', async () => {
-        try { await navigator.clipboard.writeText(r.bodyText); toast('Copied'); } catch { toast('Copy failed'); }
-      }, { class: 'ibtn copy' }), source(r.bodyText));
+      response = createSourceView(r, find);
+      box.append(response.dom);
     },
   };
 
@@ -321,13 +325,15 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     else openKey = keyOf(r);
     detail.hidden = !r;
     body.classList.toggle('has-detail', Boolean(r));
-    if (!r) { drawnDetail = ''; detail.replaceChildren(); return; }
+    if (!r) { drawnDetail = ''; closeResponse(); detail.replaceChildren(); return; }
     const names = tabsFor(r);
     const shown = names.includes(tab) ? tab : 'Headers'; // `tab` stays, for the next request that has it
     // Only rebuild when what it shows changed, so folding and scrolling survive new requests.
     const { override, state } = stateOf(r);
     const view = `${r.id}|${shown}`;
-    const key = `${view}|${r.pending}|${r.status}|${r.overridden}|${state}|${override?.updatedAt}`;
+    // Response shows the server's body, which overrides don't touch: keep its scroll and search.
+    const news = shown === 'Response' ? override?.changes.length : `${state}|${override?.updatedAt}`;
+    const key = `${view}|${r.pending}|${r.status}|${r.overridden}|${news}`;
     if (key === drawnDetail) return;
     const again = drawnDetail.startsWith(`${view}|`);
     // A value being typed is not thrown away by news about the same request.
@@ -340,25 +346,27 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     const unmockable = r.pending ? 'Not finished yet' : r.binary ? "Binary responses can't be mocked" : r.tooLarge ? 'Too large to mock' : '';
     const button = (label, name, action, props) => el('button', { type: 'button', class: 'btn', onclick: () => act(action, [r]), ...props }, icon(name), label);
     const pane = el('div', { class: `cap-pane ${shown.toLowerCase()}`, role: 'tabpanel' });
+    closeResponse();
     detail.replaceChildren(
       el('div', { class: 'cap-top' },
         iconButton('x', 'Close details', back, { class: 'ibtn close' }),
-        el('div', { class: 'subtabs', role: 'tablist' }, names.map(n => el('button', {
-          type: 'button', class: 'subtab', role: 'tab', dataset: { tab: n }, 'aria-selected': String(n === shown), tabindex: n === shown ? '0' : '-1',
-          onclick: () => setTab(n),
-          onkeydown: e => {
-            const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? names.length - 1 : 0;
-            if (!step) return;
-            e.preventDefault();
-            setTab(names[(names.indexOf(n) + step) % names.length]);
-          },
-        }, n, n === 'Override' && override ? el('span', { class: 'count' }, String(override.changes.length)) : null))),
-        el('div', { class: 'cap-actions' },
-          button('Open', 'edit', 'open', { disabled: !web }),
-          button('Save', 'collection', 'save', { disabled: !web }),
-          r.mockId !== null
-            ? button('Edit mock', 'mock', 'editMock')
-            : button('Mock', 'mock', 'mock', { disabled: !web || Boolean(unmockable), title: unmockable }))),
+        el('div', { class: 'cap-head' },
+          el('div', { class: 'subtabs', role: 'tablist' }, names.map(n => el('button', {
+            type: 'button', class: 'subtab', role: 'tab', dataset: { tab: n }, 'aria-selected': String(n === shown), tabindex: n === shown ? '0' : '-1',
+            onclick: () => setTab(n),
+            onkeydown: e => {
+              const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? names.length - 1 : 0;
+              if (!step) return;
+              e.preventDefault();
+              setTab(names[(names.indexOf(n) + step) % names.length]);
+            },
+          }, n, n === 'Override' && override ? el('span', { class: 'count' }, String(override.changes.length)) : null))),
+          el('div', { class: 'cap-actions' },
+            button('Open', 'edit', 'open', { disabled: !web }),
+            button('Save', 'collection', 'save', { disabled: !web }),
+            r.mockId !== null
+              ? button('Edit mock', 'mock', 'editMock')
+              : button('Mock', 'mock', 'mock', { disabled: !web || Boolean(unmockable), title: unmockable })))),
       pane);
     PANES[shown](pane, r);
     pane.scrollTop = top;
@@ -406,6 +414,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     destroy() {
       Object.assign(memory, { query, openId, openKey, tab });
       unsubscribe();
+      closeResponse();
       cancelAnimationFrame(frame);
       container.replaceChildren();
     },

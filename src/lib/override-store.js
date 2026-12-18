@@ -28,6 +28,9 @@ export function removeOverride(overrides, key) {
   return rest;
 }
 
+// Undo of a removal. One made again in the meantime is newer and stays.
+export const restoreOverrides = (overrides, removed) => ({ ...removed, ...overrides });
+
 // The change that typing `raw` at `path` makes to the server's body:
 // { value } (null: nothing to change) or { error }.
 export function changeFor(serverText, changes, path, raw) {

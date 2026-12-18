@@ -9,7 +9,7 @@ What was checked before publishing, and how each point is met. This is a practic
 | Original code | All code in `src/` was written for this project (see `git log`). No code was copied from other API clients or extensions. |
 | Original visuals | The icon (`assets/icons/icon.svg`), the teal palette and the panel layout were designed for this project. Store images show the extension itself with made-up sample requests. |
 | No Postman look-alike | The name, logo, colours, wording and Store text do not use Postman's name or brand. Familiar API-client ideas (collections, environments, tabs) are generic and not anyone's trade dress. The Store text never says "Postman clone" or "Postman alternative". |
-| Third-party code | None. No npm dependencies, no bundled libraries or fonts (system font stack). |
+| Third-party code | CodeMirror, Prettier, Tiptap and ProseMirror (MIT and compatible), bundled into `src/vendor/` with their notices in `src/vendor/LICENSES.txt`. Minified, not obfuscated; rebuilt by `npm run vendor`. No fonts (system font stack). |
 | Licence | MIT (`LICENSE`). |
 | Name | "Fetchwing": no product with this name was found in a web search on 2026-10-29. A formal trademark search is recommended if the product becomes commercial. |
 
@@ -33,27 +33,28 @@ What was checked before publishing, and how each point is met. This is a practic
 
 ## Chrome Web Store Program Policies
 
-**Single purpose:** An API client inside Chrome DevTools: send HTTP requests built from cURL commands, keep them in collections, and mock the responses web pages receive. Sync to the user's own Google Drive is optional.
+**Single purpose:** An API client inside Chrome DevTools: send HTTP requests, inspect the ones the page makes, keep them in collections and flows, and change the responses web pages receive while developing. Sync to the user's own Google Drive is optional.
 
 Permission justifications (paste into the Privacy practices tab):
 
 | Permission | Justification |
 | --- | --- |
 | `storage` | Saves the user's collections, requests, mocks, environments and settings locally so they work offline and survive restarts. |
-| `scripting` | Adds the mock script to the sites the user chose, so those pages' fetch and XMLHttpRequest calls receive the user's mock responses. |
+| `scripting` | Adds the mock script to the sites the user chose, so those pages' fetch and XMLHttpRequest calls receive the user's mock responses and overridden values. |
 | `declarativeNetRequestWithHostAccess` | Sets the Cookie header from the user's cURL command on that one request while it is sent (a temporary session rule, removed right after). |
 | `clipboardRead` | The "Paste cURL" button reads the cURL command the user just copied from the Network tab. |
+| `unlimitedStorage` | Flow screenshots, collections and mock bodies are kept locally and can exceed the default storage quota. |
 | `identity` | Lets the user sign in with Google to sync their workspace to their own Google Drive. |
 | `alarms` | Runs a sync every 5 minutes while signed in, so edits from another computer arrive. |
 | `activeTab` | When the user clicks the toolbar icon, reads the current tab's address so a mock can be turned on for that site. |
-| Optional host `http://*/*`, `https://*/*` | Requested one site at a time, only when the user sends a request to that site or turns a mock on for it. Never requested at install. |
+| Optional host `http://*/*`, `https://*/*` | Requested one site at a time, only when the user sends a request to that site turns a mock on for it or overrides one of its responses. Never requested at install. |
 | Host `www.googleapis.com` | Google Drive API: find, create, read and write the user's "Fetchwing data" file. |
 | Host `openidconnect.googleapis.com` | Read the signed-in account's email address to display it. |
 | Host `oauth2.googleapis.com` | Revoke the Google token when the user signs out. |
 
-Remote code: none. All JavaScript ships in the package.
+Remote code: none. All JavaScript ships in the package. The only `eval` is in the manifest sandbox page (`src/sandbox/script.html`), which runs the scripts the user types (after a response, or in a flow logic block); it has no extension APIs and its CSP blocks all network access.
 
-Data disclosure (Privacy practices tab): **Personally identifiable information** (email address) and **Website content** (the requests and mock responses the user creates). They are stored only in the user's browser and the user's own Google Drive, never sent to the developer, never sold, and used only for the single purpose. Tick the three Limited Use certifications.
+Data disclosure (Privacy practices tab): **Personally identifiable information** (email address) and **Website content** (the requests, mock responses, flows and screenshots the user creates, and the traffic of the inspected page that the user chooses to save). They are stored only in the user's browser and the user's own Google Drive, never sent to the developer, never sold, and used only for the single purpose. Tick the three Limited Use certifications.
 
 ## Before each release
 

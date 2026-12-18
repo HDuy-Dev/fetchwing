@@ -14,6 +14,13 @@ export function insertTab(ids, id, afterId) {
   return at === -1 ? [...ids, id] : [...ids.slice(0, at + 1), id, ...ids.slice(at + 1)];
 }
 
+// As in VS Code: a tab opened without pinning is a preview, and the next preview takes its place.
+export function openTab(ids, previewId, id, { pin = false, afterId = null } = {}) {
+  if (ids.includes(id)) return { ids, previewId: pin && previewId === id ? null : previewId };
+  if (!pin && ids.includes(previewId)) return { ids: ids.map(x => (x === previewId ? id : x)), previewId: id };
+  return { ids: insertTab(ids, id, afterId), previewId: !pin ? id : previewId === id ? null : previewId };
+}
+
 // Drops dead tabs. A dead selection passes to the next tab, else the previous one.
 export function pruneTabs(ws, ids, selectedId) {
   const live = ids.filter(id => tabKind(ws, id));

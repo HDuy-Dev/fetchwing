@@ -7,6 +7,8 @@
 // A request may have docs: the Docs tab's rich text, as an editor JSON document (see flow-note.js).
 
 import { arrowsOf, validArrow } from './flow-image.js';
+import { parseBackup } from './backup.js';
+import { isPristine } from './sync-merge.js';
 
 export const newId = () => crypto.randomUUID();
 
@@ -161,6 +163,21 @@ export function applyMutation(ws, m, now) {
         for (const k of MOCK_FIELDS) if (it.mock && k in it.mock) mock[k] = it.mock[k];
         next.items[it.id] = { ...base, ...newRequest(fields), mock };
       }
+      return { workspace: next };
+    }
+    // Adds what this device is missing or has deleted; anything it still has stays as it is.
+    case 'restoreBackup': {
+      const data = parseBackup(m.data);
+      if (!data) return { error: 'invalid_backup' };
+      // The untouched defaults of a fresh device would sit next to the restored ones.
+      if (isPristine(next)) { next.items = {}; next.environments = {}; }
+      next.flows ??= {};
+      for (const map of ['items', 'environments', 'flows']) {
+        for (const [id, entry] of Object.entries(data[map])) {
+          if (!next[map][id] || next[map][id].deleted) next[map][id] = { ...entry, updatedAt: now };
+        }
+      }
+      if (!next.environments[next.activeEnvId] || next.environments[next.activeEnvId].deleted) next.activeEnvId = liveEnvironments(next)[0]?.id ?? null;
       return { workspace: next };
     }
     case 'renameItem': {

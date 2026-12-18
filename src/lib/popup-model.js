@@ -1,6 +1,7 @@
 // What the toolbar popup shows, and what turning a mock on needs for the current tab.
 
-import { children, liveRequests } from './model.js';
+import { children, liveEnvironments, liveRequests } from './model.js';
+import { pathLabel } from './json-text.js';
 import { deriveActiveMocks } from './mocks.js';
 import { envVars, resolveVars } from './vars.js';
 
@@ -64,7 +65,32 @@ function withShortUrls(rows) {
   return parsed.map(({ row, key, rest }) => ({ ...row, shortUrl: hosts.get(key)?.size > 1 ? row.url : rest }));
 }
 
-export function popupView(ws, { mockSites, tabOrigin, hasAccess, overrideCount = 0 }) {
+// Newest first; the key is the id, which removing and restoring go by.
+function overrideRows(overrides) {
+  const rows = Object.entries(overrides)
+    .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
+    .map(([id, o]) => ({
+      id,
+      method: o.method,
+      name: '',
+      url: o.url.replace(/^https?:\/\//, ''),
+      path: '',
+      detail: `${o.changes.length} value${o.changes.length === 1 ? '' : 's'}: ${o.changes.map(c => pathLabel(c.path)).join(', ')}`,
+      problem: null,
+    }));
+  return withShortUrls(rows);
+}
+
+// Names of the first set of live mocks sharing one request. Turning a mock on
+// refuses that, but changing environment can still bring it about.
+function duplicateNames(mocks) {
+  const names = new Map();
+  for (const m of mocks) names.set(m.key, [...(names.get(m.key) ?? []), m.name]);
+  return [...names.values()].find(list => list.length > 1) ?? [];
+}
+
+export function popupView(ws, { mockSites, tabOrigin, hasAccess, overrides = {} }) {
+  const overrideCount = Object.keys(overrides).length;
   const vars = envVars(ws);
   const rows = requestsInTreeOrder(ws)
     .map(r => {
@@ -82,15 +108,18 @@ export function popupView(ws, { mockSites, tabOrigin, hasAccess, overrideCount =
         problem: problemOf(url, missing),
       };
     });
-  const liveCount = deriveActiveMocks(ws).length;
-  const env = ws.environments[ws.activeEnvId];
+  const live = deriveActiveMocks(ws);
+  const liveCount = live.length;
   const web = isWebOrigin(tabOrigin);
   const siteActive = web && hasAccess && mockSites.includes(tabOrigin);
   return {
     rows: withShortUrls(rows),
     liveCount,
     idleCount: rows.filter(r => r.enabled).length - liveCount,
-    envName: env && !env.deleted ? env.name : 'No environment',
+    envs: liveEnvironments(ws).map(({ id, name }) => ({ id, name })),
+    activeEnvId: ws.activeEnvId,
+    duplicates: duplicateNames(live),
+    overrideRows: overrideRows(overrides),
     siteActive,
     showBanner: web && !siteActive && (liveCount > 0 || overrideCount > 0),
     overrideCount,
@@ -108,7 +137,7 @@ export function filterRows(rows, query) {
   const terms = words(query);
   if (!terms.length) return rows;
   return rows.filter(r => {
-    const text = fold(`${r.method} ${r.name} ${r.problem ?? r.url} ${r.path}`);
+    const text = fold(`${r.method} ${r.name} ${r.problem ?? r.url} ${r.path} ${r.detail ?? ''}`);
     return terms.every(t => text.includes(t));
   });
 }

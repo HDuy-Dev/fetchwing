@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Fetchwing – API Client & Mock Server cho DevTools"
+  },
+  "extShortName": {
+    "message": "Fetchwing"
+  },
+  "extDescription": {
+    "message": "REST API client trong DevTools: dán cURL, gửi request, xem traffic của trang, mock hoặc sửa response, nối flow, so sánh JSON."
+  }
+}

@@ -67,11 +67,22 @@ function insideStrings(lines) {
 // `edit` (optional) makes the values editable: { server, changed: Set of pathKey,
 // onCommit(path, raw, byKey) -> error or '', onUndo(path), onClose() }.
 // `fold` (optional, { keys: Set of pathKey | null }) keeps folding across renders.
-export function renderJsonView(container, value, { toggleButton, onEditString, highlights, onAddOutput, edit, fold } = {}) {
+// `tree` (optional) shows the Network tab's Preview: no line numbers, every block under the
+// root closed and summed up on its own row.
+export function renderJsonView(container, value, { toggleButton, onEditString, highlights, onAddOutput, edit, fold, tree } = {}) {
   const lines = jsonLines(value);
+  // A changed value is left in sight.
+  function closedUnderRoot() {
+    const open = new Set();
+    for (const key of edit?.changed ?? []) {
+      const path = JSON.parse(key);
+      for (let n = 1; n < path.length; n++) open.add(pathKey(path.slice(0, n)));
+    }
+    return new Set(lines.filter(l => l.kind === 'open' && l.path.length && !open.has(pathKey(l.path))).map(l => l.block));
+  }
   const collapsed = fold?.keys
     ? new Set(lines.filter(l => l.kind === 'open' && fold.keys.has(pathKey(l.path))).map(l => l.block))
-    : initialCollapsed(lines);
+    : tree ? closedUnderRoot() : initialCollapsed(lines);
   const unreachable = onAddOutput || edit ? insideStrings(lines) : null;
   const changed = line => edit?.changed.has(pathKey(line.path)) && line.kind !== 'close';
   // The server's value beside a changed one, and the way back to it.
@@ -96,7 +107,41 @@ export function renderJsonView(container, value, { toggleButton, onEditString, h
   container.classList.add('json');
   container.setAttribute('role', 'tree');
 
+  // What a block holds, as the Network tab sums it up: {a: 1, b: {,…},…}
+  function summary(i) {
+    const { bracket, end, size } = lines[i];
+    const parts = [];
+    for (let j = i + 1; j < end && parts.length < 5; j++) {
+      const child = lines[j];
+      if (bracket === '[' && child.kind === 'open') break; // [,…], as Chrome writes a list of objects
+      const name = bracket === '[' ? '' : `${escapeHtml(child.path.at(-1))}: `;
+      parts.push(name + (child.kind === 'open' ? (child.bracket === '[' ? '[,…]' : '{,…}') : valueHtml(child)));
+      if (child.kind === 'open') j = child.end;
+    }
+    return `${bracket}${parts.join(', ')}${parts.length < size ? ',…' : ''}${bracket === '[' ? ']' : '}'}`;
+  }
+
+  function drawTree() {
+    const html = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.kind === 'close') continue;
+      const pad = `padding-left:${line.depth * 2}ch`;
+      const key = line.path.length ? `<span class="k">${escapeHtml(String(line.path.at(-1)))}</span>: ` : '';
+      if (line.kind !== 'open') {
+        html.push(`<div class="${rowClass(line)}" style="${pad}"><span class="fold"></span><span class="jc">${key}${valueCell(line, i)}${marks(line, i)}</span></div>`);
+        continue;
+      }
+      const shut = collapsed.has(line.block);
+      const arrow = `<button class="fold" data-block="${line.block}" aria-expanded="${!shut}" aria-label="${shut ? 'Expand' : 'Collapse'}">${shut ? '▸' : '▾'}</button>`;
+      html.push(`<div class="${rowClass(line)}" style="${pad}">${arrow}<span class="sum" data-block="${line.block}">${key}${summary(i)}</span>${embeddedHtml(line, i, false)}${marks(line, i)}</div>`);
+      if (shut) i = line.end;
+    }
+    container.innerHTML = html.join('');
+  }
+
   function draw() {
+    if (tree) return drawTree();
     const html = [];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];

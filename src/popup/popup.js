@@ -1,5 +1,7 @@
-// Toolbar popup: switch mocks on and off. Reads and writes go through the background worker.
+// Toolbar popup: switch mocks on and off, remove overrides, pick the environment.
+// Reads and writes go through the background worker.
 
+import { resolveMode } from '../lib/theme.js';
 import { popupView, siteStep, filterRows, matchRanges, displayUrl } from '../lib/popup-model.js';
 import { grantPath } from '../lib/grant-follow-up.js';
 import { openEditorTab } from '../lib/editor-window.js';
@@ -10,12 +12,17 @@ const ALLOW = 'Allow access in the window that opened.';
 const NO_EDITOR = 'Could not open the editor tab.';
 
 const $ = id => document.getElementById(id);
+
+// The theme chosen in the panel (shared extension origin); dark until one is.
+try { document.documentElement.dataset.mode = resolveMode(JSON.parse(localStorage.getItem('fw.mode'))); } catch { /* dark is the stylesheet's default */ }
 const rows = new Map(); // mock id -> row, kept so updates don't drop focus or scroll
 let context = { mockSites: [], tabOrigin: null, hasAccess: false };
 let latestRead = 0;
 let lastView = null;
 let query = '';
 let searchFocused = false;
+let tab = null; // chosen on the first paint
+let removed = {}; // overrides removed since the popup opened, for Undo
 
 // Text with the query's matches wrapped in <mark>, built from text nodes only.
 function highlight(node, text, q) {
@@ -102,25 +109,27 @@ function paintRow(row, data, shown) {
   if (!row.busy) row.input.checked = data.enabled;
 }
 
-function paint(view) {
-  lastView = view;
-  const count = $('count');
-  count.textContent = view.rows.length ? `${view.liveCount} on${view.idleCount ? ` · ${view.idleCount} not running` : ''}` : '';
-  count.classList.toggle('on', view.liveCount + view.idleCount > 0);
-  $('pauseAll').disabled = !(view.liveCount + view.idleCount);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-  $('banner').hidden = !view.showBanner;
-  $('bannerWhat').textContent = view.liveCount ? 'Mocks are not running on' : 'Overrides are not applied on';
-  $('overrideBar').hidden = !view.overrideCount;
-  $('overrideText').textContent = `${view.overrideCount} override${view.overrideCount === 1 ? '' : 's'} on`;
-  $('bannerSite').textContent = (context.tabOrigin ?? '').replace(/^https?:\/\//, '');
+function overrideNode(data) {
+  const name = el('span', { class: 'name' });
+  const detail = el('span', { class: 'url' });
+  highlight(name, displayUrl(data, query), query);
+  highlight(detail, data.detail, query);
+  const method = el('span', { class: `m ${data.method}` });
+  highlight(method, data.method, query);
+  const remove = el('button', { type: 'button', class: 'edit', title: 'Remove override', 'aria-label': `Remove override: ${data.method} ${data.url}, ${data.detail}` }, icon('trash'));
+  remove.dataset.id = data.id;
+  remove.addEventListener('click', () => removeOverrides([data.id]));
+  return el('li', { class: 'ov' }, el('div', { class: 'row', title: data.url }, method, el('span', { class: 'info' }, name, detail), remove));
+}
 
+function paintMocks(view, shown) {
   const list = $('list');
   const ids = new Set(view.rows.map(r => r.id));
   for (const [id, row] of rows) {
     if (!ids.has(id)) { row.node.remove(); rows.delete(id); }
   }
-  const shown = new Set(filterRows(view.rows, query).map(r => r.id));
   view.rows.forEach((data, index) => {
     if (!rows.has(data.id)) rows.set(data.id, createRow(data.id));
     const row = rows.get(data.id);
@@ -131,20 +140,101 @@ function paint(view) {
     // Moving a node drops its focus, so only move one that is out of place.
     if (list.children[index] !== row.node) list.insertBefore(row.node, list.children[index] ?? null);
   });
+}
 
+// Rebuilt each time, so focus is put back on the same override.
+function paintOverrides(shownRows) {
+  const list = $('overrideList');
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  list.replaceChildren(...shownRows.map(overrideNode));
+  if (focused) [...list.querySelectorAll('button')].find(b => b.dataset.id === focused)?.focus();
+}
+
+function paintEnv(view) {
+  const select = $('env');
+  const options = [...view.envs, { id: '', name: 'No environment' }];
+  const signature = JSON.stringify(options);
+  // Only rebuilt when the environments change, so an open list isn't replaced under the pointer.
+  if (select.dataset.signature !== signature) {
+    select.dataset.signature = signature;
+    select.replaceChildren(...options.map(e => el('option', { value: e.id }, e.name)));
+  }
+  select.value = view.activeEnvId ?? '';
+}
+
+function paint(view) {
+  lastView = view;
+  const tabbed = view.overrideCount > 0 || Object.keys(removed).length > 0;
+  // Open on Overrides when they are the only thing running.
+  tab ??= view.overrideCount && !view.rows.some(r => r.enabled) ? 'overrides' : 'requests';
+  if (!tabbed) tab = 'requests';
+
+  const count = $('count');
+  count.textContent = [
+    view.liveCount ? `${plural(view.liveCount, 'mock')} on` : '',
+    view.idleCount ? `${view.idleCount} not running` : '',
+  ].filter(Boolean).join(' · ');
+  count.classList.toggle('on', view.liveCount + view.idleCount > 0);
+  // One header slot: the button belongs to the tab being shown.
+  $('pauseAll').hidden = tab !== 'requests';
+  $('removeOverrides').hidden = tab !== 'overrides';
+  $('pauseAll').disabled = !(view.liveCount + view.idleCount);
+  $('removeOverrides').disabled = !view.overrideCount;
+
+  $('banner').hidden = !view.showBanner;
+  $('bannerWhat').textContent = view.liveCount ? 'Mocks are not running on' : 'Overrides are not applied on';
+  $('bannerSite').textContent = (context.tabOrigin ?? '').replace(/^https?:\/\//, '');
+  $('duplicates').hidden = !view.duplicates.length;
+  const warning = view.duplicates.length
+    ? `${view.duplicates.length} mocks now answer the same request: ${view.duplicates.join(', ')}. Keep only one on.` : '';
+  // An alert is read out again whenever its text is set.
+  if ($('duplicates').textContent !== warning) $('duplicates').textContent = warning;
+
+  const all = { requests: view.rows, overrides: view.overrideRows };
+  const found = { requests: filterRows(view.rows, query), overrides: filterRows(view.overrideRows, query) };
+  $('tabs').hidden = !tabbed;
+  for (const name of ['requests', 'overrides']) {
+    const button = $(`tab-${name}`);
+    button.setAttribute('aria-selected', String(name === tab));
+    button.tabIndex = name === tab ? 0 : -1;
+    button.querySelector('b').textContent = String(all[name].length);
+    const panel = $(`panel-${name}`);
+    panel.hidden = name !== tab;
+    // A lone panel has no tab to be named by.
+    if (tabbed) { panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', button.id); }
+    else { panel.removeAttribute('role'); panel.removeAttribute('aria-labelledby'); }
+  }
+  paintMocks(view, new Set(found.requests.map(r => r.id)));
+  paintOverrides(found.overrides);
+
+  const total = all[tab].length;
+  const shown = found[tab].length;
   const searching = Boolean(query.trim());
   $('empty').hidden = view.rows.length > 0;
-  $('searchBox').hidden = !view.rows.length;
+  $('noOverrides').hidden = view.overrideRows.length > 0;
+  $('searchBox').hidden = !total;
+  $('search').placeholder = `Search ${tab}`;
+  $('search').setAttribute('aria-label', `Search ${tab}`);
   // Focus the box the first time it appears, whichever refresh gets there first.
-  if (!searchFocused && view.rows.length) { searchFocused = true; $('search').focus(); }
+  if (!searchFocused && total) { searchFocused = true; $('search').focus(); }
   $('clearSearch').hidden = !query;
-  $('noMatch').hidden = !view.rows.length || shown.size > 0;
-  $('noMatchTitle').textContent = `No requests match “${query.trim()}”`;
-  $('footer').hidden = !view.rows.length;
+  $('noMatch').hidden = !total || shown > 0;
+  $('noMatchTitle').textContent = `No ${tab} match “${query.trim()}”`;
+  const other = tab === 'requests' ? 'overrides' : 'requests';
+  $('noMatchHint').textContent = tabbed && found[other].length
+    ? `${found[other].length} in ${other === 'requests' ? 'Requests' : 'Overrides'}.`
+    : tab === 'requests' ? 'Search looks in names, URLs, methods and folders.' : 'Search looks in methods, URLs and changed fields.';
+
+  const lost = Object.keys(removed).length;
+  $('undoBar').hidden = !lost;
+  $('undoText').textContent = lost === 1 ? 'Override removed' : `${lost} overrides removed`;
+
+  $('footer').hidden = false;
   // Only the result count is live, and only when it changes, so screen readers aren't re-read the footer.
-  const resultText = searching ? `${shown.size} of ${view.rows.length} requests · ` : '';
+  const resultText = searching && total ? `${shown} of ${total} ${tab}` : '';
   if ($('resultCount').textContent !== resultText) $('resultCount').textContent = resultText;
-  $('footerEnv').replaceChildren(view.siteActive ? 'Active on this site · Env ' : 'Env ', el('b', {}, view.envName));
+  $('siteState').textContent = view.siteActive ? `${resultText ? '· ' : ''}Active on this site` : '';
+  paintEnv(view);
 }
 
 async function refresh() {
@@ -153,7 +243,7 @@ async function refresh() {
   const access = await hasAccess(origin);
   if (read !== latestRead) return;
   if (!res.workspace) return showError($('topError'), res.error ?? UNREACHABLE);
-  context = { mockSites: res.mockSites, tabOrigin: origin, hasAccess: access, overrideCount: Object.keys(overrides || {}).length };
+  context = { mockSites: res.mockSites, tabOrigin: origin, hasAccess: access, overrides: overrides || {} };
   paint(popupView(res.workspace, context));
 }
 
@@ -199,7 +289,22 @@ async function toggle(id, enable) {
   await refresh();
 }
 
-// Opens the request's mock in the editor tab.
+// Removes overrides, keeping a copy for Undo.
+async function removeOverrides(keys) {
+  clearErrors();
+  const taken = keys.filter(k => context.overrides[k]).map(k => [k, context.overrides[k]]);
+  if (!taken.length) return;
+  // Kept before asking: the storage change can repaint ahead of the answer.
+  Object.assign(removed, Object.fromEntries(taken));
+  const results = await Promise.all(taken.map(([key]) => send({ type: 'removeOverride', key })));
+  const failed = results.find(r => !r.ok);
+  if (failed) showError($('topError'), failed.error ?? UNREACHABLE);
+  await refresh();
+  // The pressed button is gone; keep keyboard focus in the popup.
+  if (!$('undoBar').hidden) $('undo').focus();
+}
+
+// Opens the editor tab, on the request's mock when one is given.
 async function openEditor(id) {
   clearErrors();
   try {
@@ -239,6 +344,7 @@ function clearSearch() {
 }
 
 $('mark').append(icon('logo'));
+$('version').textContent = `v${chrome.runtime.getManifest().version}`;
 $('searchIcon').replaceWith(icon('search'));
 $('clearSearch').append(icon('x'));
 $('search').addEventListener('input', e => setQuery(e.target.value));
@@ -252,12 +358,35 @@ $('searchBox').addEventListener('mousedown', e => {
   if (e.target === e.currentTarget || e.target.closest('svg')) { e.preventDefault(); $('search').focus(); }
 });
 $('noMatchClear').addEventListener('click', clearSearch);
-$('pauseAll').append(icon('pause'), 'Pause all');
+$('pauseAll').append(icon('pause'), 'Pause mocks');
 $('pauseAll').addEventListener('click', e => runFromHeader(e.currentTarget, () => mutate({ type: 'disableAllMocks' })));
-$('removeOverrides').addEventListener('click', e => runFromHeader(e.currentTarget, async () => {
-  const res = await send({ type: 'removeAllOverrides' });
-  return res.ok ? null : (res.error ?? UNREACHABLE);
-}));
+$('removeOverrides').append(icon('trash'), 'Remove all');
+$('removeOverrides').addEventListener('click', () => removeOverrides(Object.keys(context.overrides ?? {})));
+$('undo').addEventListener('click', e => runFromHeader(e.currentTarget, async () => {
+  const res = await send({ type: 'restoreOverrides', overrides: removed });
+  if (!res.ok) return res.error ?? UNREACHABLE;
+  removed = {};
+  return null;
+}).then(() => { if ($('undoBar').hidden) $('tab-overrides').focus(); }));
+$('openApp').append(icon('newTab'));
+$('emptyOpen').append(icon('newTab'), 'Open Fetchwing');
+for (const id of ['openApp', 'emptyOpen']) $(id).addEventListener('click', () => openEditor());
+$('env').addEventListener('change', e => {
+  const id = e.target.value || null;
+  runFromHeader(e.target, () => mutate({ type: 'setActiveEnv', id })).then(() => $('env').focus());
+});
+function selectTab(name) {
+  tab = name;
+  if (lastView) paint(lastView);
+}
+for (const button of $('tabs').querySelectorAll('.tab')) button.addEventListener('click', () => selectTab(button.dataset.tab));
+$('tabs').addEventListener('keydown', e => {
+  const next = { ArrowLeft: tab === 'requests' ? 'overrides' : 'requests', ArrowRight: tab === 'requests' ? 'overrides' : 'requests', Home: 'requests', End: 'overrides' }[e.key];
+  if (!next) return;
+  e.preventDefault();
+  selectTab(next);
+  $(`tab-${next}`).focus();
+});
 $('enableHere').addEventListener('click', e => runFromHeader(e.currentTarget, () => enableSite()));
 
 chrome.storage.onChanged.addListener((changes, area) => {

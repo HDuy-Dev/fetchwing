@@ -79,8 +79,8 @@ export function renderTree(container, ws, selectedId, handlers) {
     item.type === 'request' && item.mock.enabled ? el('span', { class: 'mdot', title: 'Mock on', 'aria-label': 'Mock on' }) : null);
 
     row.addEventListener('click', e => {
-      // Second click of a double-click: rename here (a re-render would detach this row).
-      if (e.detail === 2) { startRename(row, item); return; }
+      // Second click of a double-click: keep a request's tab, rename a folder here (a re-render would detach this row).
+      if (e.detail === 2) { if (isContainer) startRename(row, item); else handlers.onSelect(item.id, true); return; }
       if (e.detail > 2) return;
       if (isContainer) handlers.toggle(item.id);
       handlers.onSelect(item.id);

@@ -4,7 +4,7 @@
 import { applyMutation, emptyWorkspace } from './lib/model.js';
 import { envVars, resolveRequest, withFlowVars } from './lib/vars.js';
 import { deriveActiveMocks, findDuplicate } from './lib/mocks.js';
-import { setChange, removeOverride } from './lib/override-store.js';
+import { setChange, removeOverride, restoreOverrides } from './lib/override-store.js';
 import { executeSend } from './lib/send.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { createAuth } from './lib/google-auth.js';
@@ -142,6 +142,22 @@ function originOf(url) {
   try { return new URL(url).origin; } catch { return null; }
 }
 
+// Signs out first, so nothing cleared here is deleted from the Drive file too.
+async function clearData() {
+  clearTimeout(syncTimer);
+  if (syncEnabled) await syncer.signOut();
+  const fresh = emptyWorkspace();
+  await enqueue(async () => {
+    const images = openImageStore();
+    for (const record of await images.all()) await images.remove(record.id);
+    await chrome.storage.session.clear();
+    await chrome.storage.local.clear();
+    await chrome.storage.local.set({ workspace: fresh, mockSites: [], overrides: {} });
+  });
+  await publishMocks(fresh);
+  await syncContentScripts([]);
+}
+
 async function handle(msg) {
   switch (msg?.type) {
     case 'getWorkspace': {
@@ -174,11 +190,13 @@ async function handle(msg) {
     }
     case 'setChange':
     case 'removeOverride':
-    case 'removeAllOverrides': {
+    case 'removeAllOverrides':
+    case 'restoreOverrides': {
       const ws = await enqueue(async () => {
         const current = await getOverrides();
         const next = msg.type === 'setChange' ? setChange(current, msg.change, Date.now())
-          : msg.type === 'removeOverride' ? removeOverride(current, msg.key) : {};
+          : msg.type === 'removeOverride' ? removeOverride(current, msg.key)
+          : msg.type === 'restoreOverrides' ? restoreOverrides(current, msg.overrides) : {};
         await chrome.storage.local.set({ overrides: next });
         return loadWorkspace();
       });
@@ -197,6 +215,9 @@ async function handle(msg) {
       inFlight.get(sendKey)?.abort();
       const controller = new AbortController();
       inFlight.set(sendKey, controller);
+      const { timeoutMs } = await chrome.storage.local.get('timeoutMs');
+      let timedOut = false;
+      const timer = timeoutMs > 0 ? setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs) : null;
       try {
         const response = await executeSend({
           resolved,
@@ -208,29 +229,28 @@ async function handle(msg) {
         });
         return { ok: true, response };
       } catch (err) {
+        if (timedOut) return { ok: false, error: `Timed out after ${timeoutMs / 1000} s` };
         if (controller.signal.aborted) return { ok: false, error: 'Cancelled', cancelled: true };
         return { ok: false, error: `Could not get a response: ${err?.message || err}` };
       } finally {
+        clearTimeout(timer);
         if (inFlight.get(sendKey) === controller) inFlight.delete(sendKey);
       }
     }
     case 'cancelSend':
       inFlight.get(msg.key ?? msg.requestId)?.abort();
       return { ok: true };
-    case 'addMockSite':
-    case 'removeMockSite': {
+    case 'addMockSite': {
       const origin = originOf(msg.origin);
       if (!origin) return { ok: false, error: 'Invalid site' };
       const sites = await enqueue(async () => {
         const current = await getMockSites();
-        const next = msg.type === 'addMockSite'
-          ? [...new Set([...current, origin])]
-          : current.filter(o => o !== origin);
+        const next = [...new Set([...current, origin])];
         await chrome.storage.local.set({ mockSites: next });
         return next;
       });
       await syncContentScripts(sites);
-      if (msg.type === 'addMockSite') await injectIntoOpenTabs(origin);
+      await injectIntoOpenTabs(origin);
       return { ok: true, mockSites: sites };
     }
     // The DevTools panel may not have these APIs itself.
@@ -241,22 +261,14 @@ async function handle(msg) {
     case 'openEditorTab':
       await openEditorTab(chrome, { requestId: msg.requestId, flowId: msg.flowId, tabId: msg.tabId, section: msg.section });
       return { ok: true };
-    case 'listAccess': {
-      const { origins = [] } = await chrome.permissions.getAll();
-      return { origins };
-    }
-    case 'removeAccess':
-      await chrome.permissions.remove({ origins: [msg.pattern] }).catch(() => {});
-      return { ok: true };
     case 'syncSignIn':
       return syncEnabled ? syncer.signIn({ forceConsent: Boolean(msg.forceConsent) }) : NOT_SET_UP;
     case 'syncConfirm':
       return syncEnabled ? syncer.confirmAccount(msg.choice) : NOT_SET_UP;
     case 'syncSignOut':
       return syncEnabled ? syncer.signOut() : NOT_SET_UP;
-    case 'syncNow':
-      if (!syncEnabled) return NOT_SET_UP;
-      await syncer.round();
+    case 'clearData':
+      await clearData();
       return { ok: true };
     default:
       return { ok: false, error: 'unknown_message' };

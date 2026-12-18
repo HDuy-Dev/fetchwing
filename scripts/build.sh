@@ -14,7 +14,7 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 
 mkdir -p "$STAGE/assets"
-cp -R src LICENSE "$STAGE/"
+cp -R src _locales LICENSE "$STAGE/"
 cp -R assets/icons "$STAGE/assets/"
 rm -f "$STAGE/assets/icons/icon.svg"
 node -e "
