@@ -1,23 +1,27 @@
 // Bundles the editor libraries into ES modules the panel imports, so the extension loads no
 // code from the network: CodeMirror (scripts/codemirror-entry.js), Prettier
-// (scripts/prettier-entry.js) and Tiptap (scripts/tiptap-entry.js). Run `npm run vendor` after changing their versions.
+// (scripts/prettier-entry.js) and Tiptap (scripts/tiptap-entry.js). Also rrweb: the recorder
+// content script (IIFE, content scripts are classic scripts) and the replayer with its CSS.
+// Run `npm run vendor` after changing their versions.
 import { build } from 'esbuild';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 
 const packages = new Set();
 
 const bundles = [
-  ['scripts/codemirror-entry.js', 'src/vendor/codemirror.js', 'CodeMirror 6, MIT license'],
-  ['scripts/prettier-entry.js', 'src/vendor/prettier.js', 'Prettier 3, MIT license'],
-  ['scripts/tiptap-entry.js', 'src/vendor/tiptap.js', 'Tiptap 3 and ProseMirror, MIT license'],
+  ['scripts/codemirror-entry.js', 'src/vendor/codemirror.js', 'CodeMirror 6, MIT license', 'esm'],
+  ['scripts/prettier-entry.js', 'src/vendor/prettier.js', 'Prettier 3, MIT license', 'esm'],
+  ['scripts/tiptap-entry.js', 'src/vendor/tiptap.js', 'Tiptap 3 and ProseMirror, MIT license', 'esm'],
+  ['scripts/recorder-entry.js', 'src/content/recorder.js', 'rrweb record, MIT license', 'iife'],
+  ['scripts/rrweb-replay-entry.js', 'src/vendor/rrweb-replay.js', 'rrweb replay, MIT license', 'esm'],
 ];
-for (const [entry, outfile, what] of bundles) {
+for (const [entry, outfile, what, format] of bundles) {
   const { metafile } = await build({
     metafile: true,
     entryPoints: [entry],
     outfile,
     bundle: true,
-    format: 'esm',
+    format,
     minify: true,
     target: 'chrome110',
     legalComments: 'eof',
@@ -29,6 +33,9 @@ for (const [entry, outfile, what] of bundles) {
   }
   console.log(`${outfile} updated`);
 }
+
+copyFileSync('node_modules/rrweb/dist/style.css', 'src/vendor/rrweb.css');
+console.log('src/vendor/rrweb.css updated');
 
 // The licenses ask for their notice to travel with the code, and minifying drops it.
 writeFileSync('src/vendor/LICENSES.txt', [...packages].sort().map(name => {

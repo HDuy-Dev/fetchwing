@@ -24,6 +24,7 @@
     "@tiptap/pm": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "esbuild": "^0.24.2",
-    "prettier": "^3.10.1"
+    "prettier": "^3.10.1",
+    "rrweb": "2.4.0"
   }
 }
