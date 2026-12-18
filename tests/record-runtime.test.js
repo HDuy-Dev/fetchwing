@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installRecordHooks, RECORD_MAX_BODY } from '../src/lib/record-runtime.js';
@@ -13,8 +13,9 @@ async function until(check) {
 }
 
 // Stand-in for the browser XMLHttpRequest; each test sets what the next reply is.
+const DEFAULT_REPLY = { status: 200, headers: 'content-type: application/json\r\n', text: '{"a":1}', response: undefined };
 class FakeXHR extends EventTarget {
-  static reply = { status: 200, headers: 'content-type: application/json\r\n', text: '{"a":1}', response: undefined };
+  static reply = DEFAULT_REPLY;
   constructor() { super(); this.responseType = ''; this.readyState = 0; this.status = 0; }
   open(method, url) { this.readyState = 1; }
   setRequestHeader() {}
@@ -34,6 +35,8 @@ class FakeXHR extends EventTarget {
     });
   }
 }
+
+beforeEach(() => { FakeXHR.reply = DEFAULT_REPLY; });
 
 class FakeStorage {
   constructor() { this.data = {}; }
@@ -57,13 +60,17 @@ function fakeWindow(reply = () => new Response('real', { status: 200 })) {
     ProgressEvent: Event,
     setTimeout, clearTimeout,
     addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
   };
+  // The 3 s give-up timer is held for the test to fire; other timers are real.
+  const waits = [];
+  win.setTimeout = (fn, ms) => (ms === 3000 ? waits.push(fn) : setTimeout(fn, ms));
   win.top = win;
   win.localStorage = new win.Storage();
   const posted = [];
   const items = () => posted.map(p => p.item);
-  return { win, posted, items, logged, post: msg => posted.push(msg) };
+  return { win, posted, items, logged, waits, post: msg => posted.push(msg) };
 }
 
 function live(options) {
@@ -122,13 +129,115 @@ test('a stream that never ends stops at maxBody and is marked tooLarge', async (
   assert.equal(request.bodyText, '');
 });
 
-test('binary responses keep size only', async () => {
-  const { win, items } = live({ reply: () => new Response(new Uint8Array(10), { headers: { 'content-type': 'image/png' } }) });
-  const res = await win.fetch('/a.png');
-  assert.equal((await res.arrayBuffer()).byteLength, 10);
-  await until(() => items().length);
+test('binary responses keep size only, from content-length, without reading the body', async () => {
+  let pulls = 0;
+  const stream = () => new ReadableStream({ pull(c) { pulls++; c.enqueue(new Uint8Array(10)); if (pulls >= 3) c.close(); } }, { highWaterMark: 0 });
+  const headers = { 'content-type': 'image/png', 'content-length': '30' };
+  const { win, items } = live({ reply: () => new Response(stream(), { headers }) });
+  const clone = Response.prototype.clone;
+  let clones = 0;
+  Response.prototype.clone = function () { clones++; return clone.call(this); };
+  try {
+    const res = await win.fetch('/a.png');
+    await until(() => items().length);
+    assert.equal(pulls, 0, 'nothing was read for the recording');
+    assert.equal(clones, 0);
+    assert.equal((await res.arrayBuffer()).byteLength, 30, 'the page still gets the whole body');
+  } finally {
+    Response.prototype.clone = clone;
+  }
   const { request } = items()[0];
-  assert.deepEqual([request.binary, request.bodyText, request.size], [true, '', 10]);
+  assert.deepEqual([request.binary, request.bodyText, request.size], [true, '', 30]);
+
+  const bare = live({ reply: () => new Response(new Uint8Array(5), { headers: { 'content-type': 'image/png' } }) });
+  await bare.win.fetch('/b.png');
+  await until(() => bare.items().length);
+  assert.equal(bare.items()[0].request.size, 0, 'no content-length: size 0');
+});
+
+test('tooLarge text takes size from content-length when present', async () => {
+  const { win, items } = live({ reply: () => new Response('x'.repeat(50), { headers: { 'content-type': 'text/plain', 'content-length': '50' } }), hooks: { maxBody: 10 } });
+  await win.fetch('/big');
+  await until(() => items().length);
+  assert.deepEqual([items()[0].request.tooLarge, items()[0].request.size], [true, 50]);
+});
+
+test('a throwing post leaves the page fetch result unchanged', async () => {
+  const { win } = fakeWindow(() => new Response('real', { status: 202 }));
+  installRecordHooks(win, () => { throw new Error('post failed'); }).setRecording(true);
+  const res = await win.fetch('/x');
+  assert.deepEqual([res.status, await res.text()], [202, 'real']);
+  win.console.log('still fine');
+});
+
+test('the give-up timer turns hooks off when no recording message comes', () => {
+  const w = fakeWindow();
+  const rec = installRecordHooks(w.win, w.post);
+  const log = w.win.console.log;
+  w.win.console.log('early');
+  assert.equal(w.waits.length, 1);
+  w.waits[0]();
+  assert.notEqual(w.win.console.log, log, 'console restored');
+  rec.setRecording(true);
+  w.win.console.log('late');
+  assert.equal(w.posted.length, 0);
+
+  const live2 = fakeWindow();
+  installRecordHooks(live2.win, live2.post).setRecording(true);
+  live2.waits[0]();
+  live2.win.console.log('x');
+  assert.equal(live2.posted.length, 1, 'a live recording is not stopped by the timer');
+});
+
+test('going off restores console, Storage, fetch and XHR', () => {
+  const { win, post } = fakeWindow();
+  const before = {
+    log: win.console.log, setItem: win.Storage.prototype.setItem, fetch: win.fetch,
+    open: win.XMLHttpRequest.prototype.open, send: win.XMLHttpRequest.prototype.send,
+  };
+  const rec = installRecordHooks(win, post);
+  assert.notEqual(win.fetch, before.fetch);
+  rec.setRecording(false);
+  assert.equal(win.console.log, before.log);
+  assert.equal(win.Storage.prototype.setItem, before.setItem);
+  assert.equal(win.fetch, before.fetch);
+  assert.equal(win.XMLHttpRequest.prototype.open, before.open);
+  assert.equal(win.XMLHttpRequest.prototype.send, before.send);
+});
+
+test('fetch is not restored when the page wrapped it again', () => {
+  const { win, post } = fakeWindow();
+  const rec = installRecordHooks(win, post);
+  const ours = win.fetch;
+  const pageFetch = (...args) => ours(...args);
+  win.fetch = pageFetch;
+  rec.setRecording(false);
+  assert.equal(win.fetch, pageFetch);
+});
+
+test('setRecording(true) after off does nothing', () => {
+  const { win, post, posted } = fakeWindow();
+  const rec = installRecordHooks(win, post);
+  rec.setRecording(false);
+  rec.setRecording(true);
+  win.console.log('x');
+  win.localStorage.setItem('a', '1');
+  assert.equal(posted.length, 0);
+});
+
+test('the buffer drops the oldest items past the character cap', () => {
+  const { win, post, items } = fakeWindow();
+  const rec = installRecordHooks(win, post, { maxBody: 4 * 1024 * 1024 });
+  const big = 'y'.repeat(3 * 1024 * 1024);
+  for (const n of ['1', '2', '3', '4']) win.console.log(n + big);
+  rec.setRecording(true);
+  assert.deepEqual(items().map(i => i.entry.text[0]), ['3', '4']);
+});
+
+test('console text is capped at maxBody', () => {
+  const { win, items } = live({ hooks: { maxBody: 5 } });
+  win.console.log('abcdefgh');
+  assert.equal(items()[0].entry.text, 'abcde');
 });
 
 test('a failed fetch records the error', async () => {
@@ -220,7 +329,7 @@ test('items before setRecording are buffered, flushed on true, dropped on false'
   b.win.console.log('2');
   off.setRecording(true);
   b.win.console.log('3');
-  assert.deepEqual(b.items().map(i => i.entry.text), ['3']);
+  assert.deepEqual(b.items(), [], 'off is final');
 });
 
 test('after setRecording(false) fetch is not cloned', async () => {

@@ -423,21 +423,36 @@ function installMockRuntime(win, { readyTimeoutMs = 300, applyChanges } = {}) {
 const RECORD_MAX_BODY = 2 * 1024 * 1024;
 const REC_TEXT_TYPE = /json|text|xml|javascript|x-www-form-urlencoded|graphql/i;
 const REC_LEVELS = ['log', 'info', 'warn', 'error', 'debug'];
+// Pages that are not recorded get no recording message: stop hooking them soon.
+const REC_WAIT_MS = 3000;
+const REC_BUFFER_CHARS = 8 * 1024 * 1024;
 
 function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit = 500 } = {}) {
   if (win !== win.top) return { setRecording() {} };
   if (win.__fetchwingRecord) return win.__fetchwingRecord;
 
-  let mode = 'buffer'; // 'buffer' until told, then 'live' or 'off'
-  let buffer = [];
+  let mode = 'buffer'; // 'buffer' until told, then 'live' or 'off'; 'off' is final
+  let buffer = []; // [{ item, chars }]
+  let bufferChars = 0;
   let count = 0;
+  const restores = []; // put back what was replaced, when going off
   function emit(item) {
     try {
-      if (mode === 'live') post({ source: 'fetchwing-main', type: 'rec', item });
-      else if (mode === 'buffer' && buffer.push(item) > bufferLimit) buffer.shift();
+      if (mode === 'live') return post({ source: 'fetchwing-main', type: 'rec', item });
+      if (mode !== 'buffer') return;
+      const chars = JSON.stringify(item).length;
+      buffer.push({ item, chars });
+      bufferChars += chars;
+      while (buffer.length > bufferLimit || bufferChars > REC_BUFFER_CHARS) bufferChars -= buffer.shift().chars;
     } catch {
       // Recording must never change what the page gets.
     }
+  }
+  function turnOff() {
+    mode = 'off';
+    buffer = [];
+    bufferChars = 0;
+    for (const restore of restores) try { restore(); } catch { /* keep going */ }
   }
   const newId = () => `${Date.now().toString(36)}-${++count}`;
   const absolute = url => { try { return new win.URL(String(url), win.location.href).href; } catch { return String(url); } };
@@ -451,8 +466,7 @@ function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit 
   const textFields = (text, size) => (text.length > maxBody ? { tooLarge: true, size } : { bodyText: text, size });
 
   // ---- fetch ----
-  async function readBody(base, res, body) {
-    const binary = isBinary(res.headers.get('content-type'));
+  async function readText(base, fields, body, length) {
     let text = '';
     let size = 0;
     if (body) {
@@ -463,17 +477,21 @@ function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit 
         const { done, value } = await reader.read();
         if (done) break;
         size += value.byteLength;
-        if (binary) continue;
         text += decoder.decode(value, { stream: true });
         // Stops streams that never end (event streams, long polls) too.
         if (text.length > maxBody) { reader.cancel().catch(() => {}); break; }
       }
-      if (!binary && text.length <= maxBody) text += decoder.decode();
+      if (text.length <= maxBody) text += decoder.decode();
     }
-    request(base, {
-      status: res.status, responseHeaders: [...res.headers], binary, tag: tagOf(name => res.headers.get(name)),
-      ...(binary ? { size } : textFields(text, size)),
-    });
+    request(base, { ...fields, ...textFields(text, text.length > maxBody && length ? length : size) });
+  }
+  function record(base, res) {
+    const get = name => res.headers.get(name);
+    const length = Number(get('content-length')) || 0;
+    const fields = { status: res.status, responseHeaders: [...res.headers], tag: tagOf(get) };
+    // Binary bodies are not stored, so not read: no tee, no pulling whole downloads.
+    if (isBinary(get('content-type'))) return request(base, { ...fields, binary: true, size: length });
+    readText(base, fields, res.clone().body, length).catch(() => {});
   }
 
   const originalFetch = win.fetch;
@@ -497,14 +515,16 @@ function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit 
       // A new promise, so a failure the page leaves uncaught is still reported as unhandled.
       return pending.then(res => {
         try {
-          readBody(base, res, mode === 'off' ? null : res.clone().body).catch(() => {});
+          if (mode !== 'off') record(base, res);
         } catch { /* as above */ }
         return res;
       }, err => {
-        request(base, { error: String(err?.message ?? err) });
+        try { request(base, { error: String(err?.message ?? err) }); } catch { /* as above */ }
         throw err;
       });
     };
+    const ourFetch = win.fetch;
+    restores.push(() => { if (win.fetch === ourFetch) win.fetch = originalFetch; });
   }
 
   // ---- XMLHttpRequest ----
@@ -551,6 +571,9 @@ function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit 
       }
       return send.apply(this, arguments);
     };
+    const ours = { open: proto.open, send: proto.send, setRequestHeader: proto.setRequestHeader };
+    const originals = { open, send, setRequestHeader };
+    restores.push(() => { for (const name in ours) if (proto[name] === ours[name]) proto[name] = originals[name]; });
   }
 
   // ---- console ----
@@ -560,7 +583,7 @@ function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit 
     try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
   };
   const logEntry = (level, args) => {
-    try { emit({ kind: 'console', entry: { at: Date.now(), level, text: args.map(format).join(' ') } }); } catch { /* as above */ }
+    try { emit({ kind: 'console', entry: { at: Date.now(), level, text: args.map(format).join(' ').slice(0, maxBody) } }); } catch { /* as above */ }
   };
   const con = win.console;
   for (const level of REC_LEVELS) {
@@ -570,9 +593,16 @@ function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit 
       if (mode !== 'off') logEntry(level, args);
       return original.apply(this, args);
     };
+    restores.push(() => { con[level] = original; });
   }
-  win.addEventListener?.('error', event => { if (mode !== 'off') logEntry('error', [event.error ?? event.message]); });
-  win.addEventListener?.('unhandledrejection', event => { if (mode !== 'off') logEntry('error', ['Uncaught (in promise)', event.reason]); });
+  const onError = event => logEntry('error', [event.error ?? event.message]);
+  const onRejection = event => logEntry('error', ['Uncaught (in promise)', event.reason]);
+  win.addEventListener?.('error', onError);
+  win.addEventListener?.('unhandledrejection', onRejection);
+  restores.push(() => {
+    win.removeEventListener?.('error', onError);
+    win.removeEventListener?.('unhandledrejection', onRejection);
+  });
 
   // ---- Storage ----
   const storage = win.Storage?.prototype;
@@ -584,16 +614,21 @@ function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit 
       if (mode !== 'off') emit({ kind: 'storageWrite', at: Date.now() });
       return result;
     };
+    restores.push(() => { storage[name] = original; });
   }
 
   const recorder = {
     setRecording(on) {
-      mode = on ? 'live' : 'off';
+      if (mode === 'off') return;
+      if (!on) return turnOff();
+      mode = 'live';
       const queued = buffer;
       buffer = [];
-      if (on) queued.forEach(emit);
+      bufferChars = 0;
+      queued.forEach(q => emit(q.item));
     },
   };
+  win.setTimeout(() => { if (mode === 'buffer') turnOff(); }, REC_WAIT_MS);
   win.__fetchwingRecord = recorder;
   return recorder;
 }
