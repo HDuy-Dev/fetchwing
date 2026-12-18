@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBatcher, needsSnapshot, readStorage } from '../src/lib/recorder-logic.js';
+import { createBatcher, needsSnapshot, readStorage, saysStop } from '../src/lib/recorder-logic.js';
 
 function fakeTimers() {
   const timers = new Map();
@@ -71,4 +71,9 @@ test('readStorage survives blocked storage and bad cookie encoding', () => {
   const win = { document: { cookie: 'c=%E0; d=a=b' } };
   Object.defineProperty(win, 'localStorage', { get() { throw new Error('SecurityError'); } });
   assert.deepEqual(readStorage(win), { local: {}, session: {}, cookies: [['c', '%E0'], ['d', 'a=b']] });
+});
+
+test('saysStop only for the background telling the recorder to stop', () => {
+  assert.equal(saysStop({ stop: true }), true);
+  for (const reply of [undefined, null, {}, { ok: false, error: 'unknown_message' }, { stop: 'yes' }, { ok: true }]) assert.equal(saysStop(reply), false);
 });

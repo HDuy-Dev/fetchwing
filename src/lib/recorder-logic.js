@@ -28,6 +28,10 @@ export function createBatcher({ send, maxItems = 200, maxWaitMs = 1000, setTimer
   };
 }
 
+// The background answers a recChunk with { stop: true } once it has ended the recording
+// (size cap, Stop pressed). Anything else, errors included, means keep going.
+export const saysStop = reply => reply?.stop === true;
+
 export function needsSnapshot(e) {
   if (e?.type !== INCREMENTAL) return false;
   return (e.data?.source === SOURCE_MOUSE && e.data.type === MOUSE_CLICK) || e.data?.source === SOURCE_INPUT;

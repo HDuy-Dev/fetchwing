@@ -2,15 +2,17 @@
 // src/content/recorder.js by `npm run vendor`. The bridge (src/content/mock-bridge.js)
 // tells it whether this tab is recording and forwards the page hooks' items.
 import { record } from 'rrweb';
-import { createBatcher, needsSnapshot, readStorage } from '../src/lib/recorder-logic.js';
+import { createBatcher, needsSnapshot, readStorage, saysStop } from '../src/lib/recorder-logic.js';
 
 const SNAPSHOT_GAP_MS = 500;
 
 function start() {
   let stopRecord = null;
+  let stopped = false;
   let lastSnapshot = 0;
   let snapshotTimer = null;
   const stop = () => {
+    stopped = true;
     try { stopRecord?.(); } catch { /* already gone */ }
     stopRecord = null;
     clearTimeout(snapshotTimer);
@@ -19,8 +21,9 @@ function start() {
   };
   const batcher = createBatcher({
     send: chunks => {
+      if (stopped) return;
       try {
-        chrome.runtime.sendMessage({ type: 'recChunk', chunks })?.catch(() => {});
+        chrome.runtime.sendMessage({ type: 'recChunk', chunks })?.then(reply => { if (saysStop(reply)) stop(); }, () => {});
       } catch {
         stop(); // extension reloaded: nothing will receive the chunks
       }
@@ -28,7 +31,7 @@ function start() {
   });
   // At most one per SNAPSHOT_GAP_MS, but the last change in a burst is still captured.
   function snapshot() {
-    if (snapshotTimer) return;
+    if (snapshotTimer || stopped) return;
     const wait = lastSnapshot + SNAPSHOT_GAP_MS - Date.now();
     if (wait > 0) {
       snapshotTimer = setTimeout(() => { snapshotTimer = null; snapshot(); }, wait);
@@ -49,6 +52,7 @@ function start() {
   snapshot();
   stopRecord = record({
     emit(event) {
+      if (stopped) return;
       batcher.add({ kind: 'rrweb', events: [event] });
       if (needsSnapshot(event)) snapshot();
     },
