@@ -49,8 +49,20 @@ export async function decodeRecording(blob) {
   return rec;
 }
 
+// How many items of a list sorted by `at` happened at or before t (binary search: called per frame).
+export function countUpTo(list, t) {
+  let lo = 0, hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid].at <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+// Lists must be sorted by `at`, as packRecording leaves them.
 export function stateAt(recording, t) {
-  const upTo = list => list.filter(x => x.at <= t);
+  const upTo = list => list.slice(0, countUpTo(list, t));
   return {
     requests: upTo(recording.requests),
     console: upTo(recording.console),
@@ -73,4 +85,30 @@ export function markers(recording) {
   for (const c of recording.console) if (c.level === 'error') out.push({ at: c.at, kind: 'error', label: c.text });
   for (const g of recording.gaps) out.push({ at: g.at, kind: 'gap', label: `Left to ${g.url}` });
   return out.sort(byAt);
+}
+
+// Same wording as formatSize (src/panel/response-view.js), which lib code cannot import.
+const bytesLabel = n => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(2)} MB`);
+const msLabel = ms => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+const pathOf = url => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
+
+export function requestRows(requests) {
+  return requests.map(r => ({
+    id: r.id,
+    at: r.at,
+    method: r.method,
+    path: pathOf(r.url),
+    status: r.error || !r.status ? '(failed)' : String(r.status),
+    timeLabel: msLabel(Math.max(0, (r.endAt ?? r.at) - r.at)),
+    sizeLabel: r.error ? '' : bytesLabel(r.size || 0),
+    tag: r.tag ?? null,
+    failed: Boolean(r.error) || !r.status || r.status >= 400,
+  }));
+}
+
+export function fileName(meta) {
+  const slug = String(meta.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'recording';
+  const d = new Date(meta.startedAt);
+  const two = n => String(n).padStart(2, '0');
+  return `${slug}-${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}-${two(d.getUTCHours())}${two(d.getUTCMinutes())}.fwrec`;
 }
