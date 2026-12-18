@@ -88,7 +88,7 @@ export function markers(recording) {
 }
 
 // Same wording as formatSize (src/panel/response-view.js), which lib code cannot import.
-const bytesLabel = n => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(2)} MB`);
+export const bytesLabel = n => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(2)} MB`);
 const msLabel = ms => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
 const pathOf = url => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
 

@@ -6,7 +6,7 @@ document.documentElement.dataset.mode = resolveMode(mode);
 
 import { Replayer, EventType, IncrementalSource } from '../vendor/rrweb-replay.js';
 import { openRecordingStore, saveRecording } from '../lib/recording-store.js';
-import { packRecording, encodeRecording, decodeRecording, markers, fileName } from '../lib/recording.js';
+import { packRecording, encodeRecording, decodeRecording, markers, fileName, bytesLabel } from '../lib/recording.js';
 import { el, icon, iconButton, toast, openDialog, hasFiles } from '../panel/ui.js';
 import { createInspector } from './inspector.js';
 
@@ -54,7 +54,8 @@ function renderList() {
     return el('li', { class: 'rec-item' },
       el('button', { type: 'button', class: 'rec-pick', 'aria-current': m.id === currentId ? 'true' : null, onclick: () => { if (m.id !== currentId) select(m.id); } },
         el('span', { class: 'rec-name' }, m.name),
-        el('span', { class: 'hint' }, `${new Date(m.startedAt).toLocaleString()} · ${d === undefined ? 'Unfinished' : clock(d)}`),
+        // bytes is set when a recording ends; imported files may lack it.
+        el('span', { class: 'hint' }, `${new Date(m.startedAt).toLocaleString()} · ${d === undefined ? 'Unfinished' : clock(d)}${Number.isFinite(m.bytes) ? ` · ${bytesLabel(m.bytes)}` : ''}`),
         el('span', { class: 'hint rec-origin' }, m.origin)),
       iconButton('trash', 'Delete recording', () => confirmDelete(m)));
   }));
