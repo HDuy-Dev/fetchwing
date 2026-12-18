@@ -193,7 +193,8 @@ test('mock-main is in sync', () => {
   const main = readFileSync(new URL('../src/content/mock-main.js', import.meta.url), 'utf8');
   const runtime = readFileSync(new URL('../src/lib/mock-runtime.js', import.meta.url), 'utf8');
   const override = readFileSync(new URL('../src/lib/override.js', import.meta.url), 'utf8');
-  assert.equal(main, buildMockMain(runtime, override), 'run `npm run sync`');
+  const record = readFileSync(new URL('../src/lib/record-runtime.js', import.meta.url), 'utf8');
+  assert.equal(main, buildMockMain(runtime, override, record), 'run `npm run sync`');
 });
 
 const hits = posted => posted.filter(p => p.type === 'hit');
