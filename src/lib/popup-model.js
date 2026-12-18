@@ -6,6 +6,8 @@ import { deriveActiveMocks } from './mocks.js';
 import { envVars, resolveVars } from './vars.js';
 
 const isWebOrigin = origin => /^https?:\/\//.test(origin ?? '');
+// Pages Chrome never lets extensions touch.
+const isStore = url => /^https:\/\/(chromewebstore\.google\.com\/|chrome\.google\.com\/webstore)/.test(url ?? '');
 
 // 'none': just toggle. 'add': register the site first. 'grant': ask for host access first.
 export function siteStep({ origin, mockSites, hasAccess }) {
@@ -166,15 +168,14 @@ export function matchRanges(text, query) {
   return merged;
 }
 
-// The record bar: what the popup offers for the current tab. hasAccess is accepted for the
-// caller's convenience; the permission prompt itself runs in the click handler.
+// The record bar: what the popup offers for the current tab.
 export function recordBar(session, tab, now, hasAccess) {
   const seconds = session ? Math.max(0, Math.floor((now - session.startedAt) / 1000)) : 0;
-  const bar = { mode: 'idle', elapsed: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, allowSite: false, stopReason: session?.stopReason ?? null };
+  const bar = { mode: 'idle', elapsed: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, allowSite: false, needsGrant: !hasAccess, stopReason: session?.stopReason ?? null };
   if (session && session.tabId !== tab?.id) return { ...bar, mode: 'other-tab' };
   if (session) {
     const origin = isWebOrigin(tab.url) ? new URL(tab.url).origin : null;
     return { ...bar, mode: 'recording', allowSite: Boolean(origin) && !session.origins.includes(origin) };
   }
-  return { ...bar, mode: isWebOrigin(tab?.url) ? 'idle' : 'unsupported' };
+  return { ...bar, mode: isWebOrigin(tab?.url) && !isStore(tab.url) ? 'idle' : 'unsupported' };
 }

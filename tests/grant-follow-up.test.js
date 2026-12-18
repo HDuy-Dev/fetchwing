@@ -48,3 +48,22 @@ test('grantPath carries what to do after access is granted', () => {
   assert.equal(grantPath('http://a.test:3000', 'm1'), 'src/grant/grant.html?origin=http%3A%2F%2Fa.test%3A3000&site=1&mock=m1');
   assert.equal(grantPath('http://a.test'), 'src/grant/grant.html?origin=http%3A%2F%2Fa.test&site=1');
 });
+
+test('grantPath for recording carries the tab and url, not the mock-site flag', () => {
+  const p = new URLSearchParams(grantPath('http://a.test', null, { record: { tabId: 7, url: 'http://a.test/x' } }).split('?')[1]);
+  assert.deepEqual([p.get('rec'), p.get('tab'), p.get('url'), p.get('site')], ['start', '7', 'http://a.test/x', null]);
+  const q = new URLSearchParams(grantPath('http://a.test', null, { addOrigin: true }).split('?')[1]);
+  assert.deepEqual([q.get('rec'), q.get('site')], ['origin', null]);
+});
+
+test('record mode starts the recording', async () => {
+  const { send, sent } = fakeSend();
+  assert.equal(await completeGrant({ send, origin: 'http://a.test', rec: 'start', tabId: 7, url: 'http://a.test/x' }), null);
+  assert.deepEqual(sent, [{ type: 'startRecording', tabId: 7, url: 'http://a.test/x' }]);
+});
+
+test('addOrigin mode adds the site to the recording', async () => {
+  const { send, sent } = fakeSend();
+  assert.equal(await completeGrant({ send, origin: 'http://a.test', rec: 'origin' }), null);
+  assert.deepEqual(sent, [{ type: 'recAddOrigin', origin: 'http://a.test' }]);
+});

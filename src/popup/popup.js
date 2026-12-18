@@ -370,16 +370,19 @@ async function refreshRec() {
   paintRec();
 }
 
+// The permission prompt usually closes this popup, so without access the grant window asks and finishes the job.
+const openGrant = (origin, opts) => chrome.windows.create({ url: chrome.runtime.getURL(grantPath(origin, null, opts)), type: 'popup', width: 440, height: 260 });
+
 $('recStart').append(icon('recordOff'), 'Record');
 $('recStart').addEventListener('click', async () => {
   clearErrors();
   const { tab: t } = rec;
-  const origin = new URL(t.url).origin;
-  // No contains() check first: awaiting it would lose the click's user gesture.
-  if (!(await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false))) return showError($('topError'), 'Allow access to this site to record it.');
-  const res = await send({ type: 'startRecording', tabId: t.id, url: t.url });
-  if (!res.ok) return showError($('topError'), res.error ?? UNREACHABLE);
-  window.close();
+  if (!recordBar(rec.session, t, Date.now(), rec.access).needsGrant) {
+    const res = await send({ type: 'startRecording', tabId: t.id, url: t.url });
+    if (!res.ok) return showError($('topError'), res.error ?? UNREACHABLE);
+    return window.close();
+  }
+  await openGrant(new URL(t.url).origin, { record: { tabId: t.id, url: t.url } });
 });
 $('recStop').append(icon('stop'), 'Stop');
 $('recStop').addEventListener('click', async () => {
@@ -389,14 +392,17 @@ $('recStop').addEventListener('click', async () => {
 });
 $('recAllow').addEventListener('click', async () => {
   const origin = new URL(rec.tab.url).origin;
-  if (!(await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false))) return showError($('topError'), 'Allow access to this site to record it.');
-  const res = await send({ type: 'recAddOrigin', origin });
-  if (!res.ok) showError($('topError'), res.error ?? UNREACHABLE);
-  await refreshRec();
+  if (rec.access) {
+    const res = await send({ type: 'recAddOrigin', origin });
+    if (!res.ok) showError($('topError'), res.error ?? UNREACHABLE);
+    return refreshRec();
+  }
+  await openGrant(origin, { addOrigin: true });
 });
 $('openRecordings').append(icon('play'));
 $('openRecordings').addEventListener('click', () => { chrome.tabs.create({ url: chrome.runtime.getURL('src/recordings/viewer.html') }); window.close(); });
-setInterval(paintRec, 1000);
+// Only a running recording has a clock to update.
+setInterval(() => { if (rec.session) paintRec(); }, 1000);
 refreshRec();
 
 $('mark').append(icon('logo'));

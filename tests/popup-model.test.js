@@ -265,3 +265,9 @@ test('recordBar: other-tab when the recording is on a different tab', () => {
   const session = { tabId: 2, origins: ['https://app.test'], startedAt: 0, stopReason: null };
   assert.equal(recordBar(session, { id: 1, url: 'https://app.test/' }, 0, true).mode, 'other-tab');
 });
+
+test('recordBar: the Web Store is unsupported', () => {
+  for (const url of ['https://chromewebstore.google.com/detail/x', 'https://chrome.google.com/webstore/detail/x']) {
+    assert.equal(recordBar(null, { id: 1, url }, 0, true).mode, 'unsupported');
+  }
+});
