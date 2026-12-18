@@ -170,13 +170,18 @@ export function matchRanges(text, query) {
 
 // The record bar: what the popup offers for the current tab.
 // ended: the last recording to end ({ stopReason }), so the popup can say why it stopped.
+const SAVED_MS = 10 * 60 * 1000;
+
+// Modes: idle, starting (page reloading, not answered yet), recording, other-tab, unsupported.
+// saved: the recording that just ended, offered for opening for a while.
 export function recordBar(session, tab, now, hasAccess, ended = null) {
   const seconds = session ? Math.max(0, Math.floor((now - session.startedAt) / 1000)) : 0;
-  const bar = { mode: 'idle', elapsed: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, allowSite: false, needsGrant: !hasAccess, stopReason: session ? null : ended?.stopReason ?? null };
+  const saved = !session && ended && now - ended.at < SAVED_MS ? ended : null;
+  const bar = { mode: 'idle', elapsed: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, allowSite: false, needsGrant: !hasAccess, stopReason: session ? null : ended?.stopReason ?? null, saved };
   if (session && session.tabId !== tab?.id) return { ...bar, mode: 'other-tab' };
   if (session) {
     const origin = isWebOrigin(tab.url) ? new URL(tab.url).origin : null;
-    return { ...bar, mode: 'recording', allowSite: Boolean(origin) && !session.origins.includes(origin) };
+    return { ...bar, mode: session.live ? 'recording' : 'starting', allowSite: Boolean(session.live && origin) && !session.origins.includes(origin) };
   }
   return { ...bar, mode: isWebOrigin(tab?.url) && !isStore(tab.url) ? 'idle' : 'unsupported' };
 }

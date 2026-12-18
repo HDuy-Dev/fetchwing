@@ -344,46 +344,73 @@ function clearSearch() {
 }
 
 // Recording controls. The permission request must run inside the click handler (user gesture).
-let rec = { session: null, ended: null, tab: null, access: false };
+// pending: access was just granted here and the background is starting the recording.
+let rec = { session: null, ended: null, tab: null, access: false, pending: false };
+
 
 function paintRec() {
   const bar = recordBar(rec.session, rec.tab, Date.now(), rec.access, rec.ended);
+  const starting = bar.mode === 'starting' || (rec.pending && bar.mode === 'idle');
+  const state = starting ? 'starting' : bar.mode === 'idle' && bar.saved ? 'saved' : bar.mode;
+  const saved = bar.saved;
   const text = {
-    idle: 'The page reloads, then everything you do is recorded.',
+    idle: 'Record this tab. The page reloads first.',
+    starting: 'Starting… the page is reloading',
     recording: `Recording ${bar.elapsed}`,
+    saved: saved?.stopReason === 'size' ? 'Stopped at the size limit. Recording saved.'
+      : saved?.stopReason === 'tab-closed' ? 'Tab closed. Recording saved.' : 'Recording saved.',
     'other-tab': 'Recording another tab',
     unsupported: 'Can\'t record this page',
-  }[bar.mode];
-  $('recText').textContent = bar.stopReason === 'size' && bar.mode === 'idle' ? 'Stopped: the recording reached its size limit.' : text;
-  $('recStart').hidden = bar.mode !== 'idle' && bar.mode !== 'unsupported';
-  $('recStart').disabled = bar.mode === 'unsupported';
-  $('recStart').title = bar.mode === 'unsupported' ? 'Can\'t record this page' : '';
-  $('recStop').hidden = bar.mode !== 'recording' && bar.mode !== 'other-tab';
+  }[state];
+  $('recBar').dataset.state = state;
+  $('recText').textContent = text;
+  $('recText').hidden = state === 'unsupported';
+  $('recStart').hidden = !['idle', 'saved', 'unsupported'].includes(state);
+  $('recStart').disabled = state === 'unsupported';
+  $('recStart').title = state === 'unsupported' ? 'Can\'t record this page' : '';
+  $('recStart').lastChild.textContent = state === 'saved' ? 'Record again' : 'Record';
+  $('recOpen').hidden = state !== 'saved';
+  $('recStop').hidden = !['starting', 'recording', 'other-tab'].includes(state);
   $('recAllow').hidden = !bar.allowSite;
-  $('recText').hidden = bar.mode === 'unsupported';
 }
 
 async function refreshRec() {
   const [{ session, ended }, [active]] = await Promise.all([send({ type: 'recordingState' }), chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])]);
   const origin = (() => { try { return new URL(active.url).origin; } catch { return null; } })();
-  rec = { session: session ?? null, ended: ended ?? null, tab: active ? { id: active.id, url: active.url } : null, access: await hasAccess(origin) };
+  rec = { ...rec, session: session ?? null, ended: ended ?? null, tab: active ? { id: active.id, url: active.url } : null, access: await hasAccess(origin) };
+  if (session) rec.pending = false;
   paintRec();
 }
 
-// The permission prompt usually closes this popup, so without access the grant window asks and finishes the job.
-const openGrant = (origin, opts) => chrome.windows.create({ url: chrome.runtime.getURL(grantPath(origin, null, opts)), type: 'popup', width: 440, height: 260 });
+// Chrome's permission prompt often closes this popup before the request resolves. So the wish is
+// left in pendingRecord first, and the background finishes it when the grant lands (permissions.onAdded).
+async function requestThenLeave(origin, pending) {
+  chrome.storage.session.set({ pendingRecord: { ...pending, origin, at: Date.now() } });
+  const granted = await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false);
+  if (!granted) {
+    chrome.storage.session.remove('pendingRecord');
+    showError($('topError'), 'Allow access to this site to record it.');
+  }
+  return granted;
+}
 
-$('recStart').append(icon('recordOff'), 'Record');
+$('recStart').append(icon('recordOff'), document.createTextNode('Record'));
 $('recStart').addEventListener('click', async () => {
   clearErrors();
   const { tab: t } = rec;
   if (!t) return; // state not loaded yet
-  if (!recordBar(rec.session, t, Date.now(), rec.access).needsGrant) {
+  const origin = new URL(t.url).origin;
+  if (rec.access) {
+    rec.pending = true;
+    paintRec();
     const res = await send({ type: 'startRecording', tabId: t.id, url: t.url });
-    if (!res.ok) return showError($('topError'), res.error ?? UNREACHABLE);
-    return window.close();
+    if (!res.ok) { rec.pending = false; paintRec(); return showError($('topError'), res.error ?? UNREACHABLE); }
+    return refreshRec();
   }
-  await openGrant(new URL(t.url).origin, { record: { tabId: t.id, url: t.url } });
+  if (await requestThenLeave(origin, { kind: 'start', tabId: t.id, url: t.url })) {
+    rec.pending = true;
+    paintRec();
+  }
 });
 $('recStop').append(icon('stop'), 'Stop');
 $('recStop').addEventListener('click', async () => {
@@ -391,14 +418,24 @@ $('recStop').addEventListener('click', async () => {
   if (!res.ok) showError($('topError'), res.error ?? UNREACHABLE);
   await refreshRec();
 });
+$('recOpen').addEventListener('click', () => {
+  const id = rec.ended?.id;
+  chrome.tabs.create({ url: chrome.runtime.getURL(`src/recordings/viewer.html${id ? `?id=${encodeURIComponent(id)}` : ''}`) });
+  window.close();
+});
 $('recAllow').addEventListener('click', async () => {
+  clearErrors();
   const origin = new URL(rec.tab.url).origin;
   if (rec.access) {
     const res = await send({ type: 'recAddOrigin', origin });
     if (!res.ok) showError($('topError'), res.error ?? UNREACHABLE);
     return refreshRec();
   }
-  await openGrant(origin, { addOrigin: true });
+  await requestThenLeave(origin, { kind: 'addOrigin' });
+});
+// The background moves a recording from starting to live to ended; follow it while open.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && (changes.recording || changes.recordingEnded)) refreshRec();
 });
 $('openRecordings').append(icon('play'));
 $('openRecordings').addEventListener('click', () => { chrome.tabs.create({ url: chrome.runtime.getURL('src/recordings/viewer.html') }); window.close(); });

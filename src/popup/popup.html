@@ -17,8 +17,10 @@
     <button type="button" class="btn icon" id="openApp" title="Open Fetchwing" aria-label="Open Fetchwing in a tab"></button>
   </header>
   <div class="error top" id="topError" role="alert" hidden></div>
-  <div class="recbar" id="recBar">
-    <span id="recText"></span>
+  <div class="recbar" id="recBar" data-state="idle">
+    <span class="rec-dot" aria-hidden="true"></span>
+    <span id="recText" role="status" aria-live="polite"></span>
+    <button type="button" class="btn push" id="recOpen" hidden>Open</button>
     <button type="button" class="btn push" id="recAllow" hidden>Allow this site</button>
     <button type="button" class="btn" id="recStop" hidden></button>
     <button type="button" class="btn" id="recStart"></button>

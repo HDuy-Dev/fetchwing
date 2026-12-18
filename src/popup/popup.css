@@ -22,6 +22,14 @@ h1 { margin: 0; font-size: 13px; font-weight: 700; }
 .recbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider); font-size: 12px; }
 .recbar #recText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .recbar .btn.push { margin-left: 0; }
+.rec-dot { display: none; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--muted); }
+.recbar[data-state="starting"] .rec-dot, .recbar[data-state="recording"] .rec-dot, .recbar[data-state="saved"] .rec-dot { display: block; }
+.recbar[data-state="recording"] .rec-dot { background: var(--err); animation: rec-pulse 1.2s ease-in-out infinite; }
+.recbar[data-state="starting"] .rec-dot { animation: rec-pulse .6s ease-in-out infinite; }
+.recbar[data-state="saved"] .rec-dot { background: var(--get); }
+.recbar[data-state="recording"] #recText { color: var(--err); font-weight: 600; font-variant-numeric: tabular-nums; }
+@keyframes rec-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none !important; } }
 .banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider); background: var(--mock-soft); font-size: 12px; overflow-wrap: anywhere; }
 
 body > :not(main) { flex-shrink: 0; }

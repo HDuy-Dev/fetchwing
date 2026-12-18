@@ -253,7 +253,7 @@ test('recordBar: idle on https, unsupported on chrome://', () => {
 });
 
 test('recordBar: recording shows elapsed time and offers new origins', () => {
-  const session = { tabId: 1, origins: ['https://app.test'], startedAt: 1000, stopReason: null };
+  const session = { tabId: 1, origins: ['https://app.test'], startedAt: 1000, stopReason: null, live: true };
   const same = recordBar(session, { id: 1, url: 'https://app.test/a' }, 66000, true);
   assert.equal(same.mode, 'recording');
   assert.equal(same.elapsed, '1:05');
@@ -282,4 +282,20 @@ test('recordBar: a size stop shows when idle, not once a new recording runs', ()
   const session = { id: 'r2', tabId: 1, origins: ['https://app.test'], startedAt: 8, stopReason: null };
   assert.equal(recordBar(session, tab, 10, true, ended).stopReason, null);
   assert.equal(recordBar(null, tab, 10, true).stopReason, null);
+});
+
+test('recordBar: starting until the reloaded page answers, then recording', () => {
+  const tab = { id: 1, url: 'https://app.test/x' };
+  const session = { id: 'r1', tabId: 1, origins: ['https://app.test'], startedAt: 0, stopReason: null, live: false };
+  assert.equal(recordBar(session, tab, 500, true).mode, 'starting');
+  assert.equal(recordBar({ ...session, live: true }, tab, 500, true).mode, 'recording');
+});
+
+test('recordBar: a recording that just ended offers to open it, for 10 minutes', () => {
+  const tab = { id: 1, url: 'https://app.test/x' };
+  const ended = { id: 'r1', tabId: 1, origins: ['https://app.test'], stopReason: null, at: 1000 };
+  assert.equal(recordBar(null, tab, 1000 + 60_000, true, ended).saved.id, 'r1');
+  assert.equal(recordBar(null, tab, 1000 + 10 * 60_000, true, ended).saved, null);
+  const session = { id: 'r2', tabId: 1, origins: ['https://app.test'], startedAt: 2000, stopReason: null, live: true };
+  assert.equal(recordBar(session, tab, 3000, true, ended).saved, null);
 });

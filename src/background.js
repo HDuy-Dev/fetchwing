@@ -20,6 +20,9 @@ import { packRecording } from './lib/recording.js';
 const SCRIPT_IDS = ['fw-bridge', 'fw-main', 'fw-rec'];
 const BADGE_COLOR = '#d9480f';
 const REC_BADGE_COLOR = '#c92a2a';
+const STARTING_BADGE_COLOR = '#868e96';
+const SAVED_BADGE_COLOR = '#2f9e44';
+const PENDING_RECORD_MS = 2 * 60 * 1000;
 let nextRuleId = 1000;
 const inFlight = new Map(); // send key (msg.key ?? requestId) -> AbortController
 
@@ -152,6 +155,8 @@ async function setTabBadge(tabId, text, color) {
   } catch { /* tab already closed */ }
 }
 const setRecBadge = tabId => setTabBadge(tabId, 'REC', REC_BADGE_COLOR);
+// Until the reloaded page says hello, the recording has not really started.
+const setSessionBadge = session => (session.live ? setRecBadge(session.tabId) : setTabBadge(session.tabId, '…', STARTING_BADGE_COLOR));
 
 // Call inside enqueue. stopReason null means the user pressed Stop.
 async function endRecording(session, stopReason) {
@@ -160,7 +165,10 @@ async function endRecording(session, stopReason) {
   await chrome.storage.session.set({ recordingEnded: endedRecord(session, stopReason, at) });
   await chrome.storage.session.remove('recording');
   await syncContentScripts();
-  await setTabBadge(session.tabId, null, BADGE_COLOR);
+  if (stopReason === 'size') return setTabBadge(session.tabId, 'FULL', REC_BADGE_COLOR);
+  await setTabBadge(session.tabId, '✓', SAVED_BADGE_COLOR);
+  // shortcut: the timer dies with the service worker, leaving ✓ until the tab navigates; fine for a done mark.
+  setTimeout(async () => { if ((await getSession())?.tabId !== session.tabId) await setTabBadge(session.tabId, null, BADGE_COLOR); }, 4000);
 }
 
 // Call inside enqueue. Applies an event to the stored session and stores its chunks.
@@ -185,9 +193,54 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     const session = await getSession();
     if (session?.tabId !== tabId) return;
     // Chrome clears tab-specific badge values when the tab navigates.
-    if (changeInfo.status === 'loading') await setRecBadge(tabId);
+    if (changeInfo.status === 'loading') await setSessionBadge(session);
     if (changeInfo.url) await applyRecordingEvent(session, { type: 'navigated', url: changeInfo.url, at: Date.now() });
   });
+});
+
+// Needs host permission on the tab's origin.
+async function startRecording(tabId, url) {
+  const origin = originOf(url);
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  // Content script match patterns only take http(s) here.
+  if (!/^https?:/.test(origin) || !tab) return { ok: false, error: 'Cannot record this tab' };
+  const startedAt = Date.now();
+  const id = crypto.randomUUID();
+  // One step, so two quick Starts never both create a recording.
+  await enqueue(async () => {
+    const old = await getSession();
+    if (old) await endRecording(old, null);
+    await recordings.create({ id, name: `${tab.title || origin} ${new Date(startedAt).toLocaleString()}`, origin, startedAt, endedAt: null, stopReason: null });
+    await chrome.storage.session.set({ recording: { id, tabId, origins: [origin], startedAt, bytes: 0, stopReason: null, live: false } });
+    await syncContentScripts();
+  });
+  await setTabBadge(tabId, '…', STARTING_BADGE_COLOR);
+  await chrome.tabs.reload(tabId);
+  return { ok: true, id };
+}
+
+async function addRecordingOrigin(rawOrigin) {
+  const origin = originOf(rawOrigin);
+  if (!/^https?:/.test(origin)) return { ok: false, error: 'Invalid site' };
+  const ok = await enqueue(async () => {
+    const session = await getSession();
+    if (!session) return false;
+    await applyRecordingEvent(session, { type: 'addOrigin', origin });
+    await syncContentScripts();
+    return true;
+  });
+  return ok ? { ok: true } : { ok: false, error: 'Not recording' };
+}
+
+// The permission prompt usually closes the popup before its request resolves, so the popup
+// leaves what it wanted in pendingRecord and the grant itself finishes the job here.
+chrome.permissions.onAdded.addListener(async ({ origins = [] }) => {
+  const { pendingRecord: pending } = await chrome.storage.session.get('pendingRecord');
+  if (!pending || !origins.includes(`${pending.origin}/*`)) return;
+  await chrome.storage.session.remove('pendingRecord');
+  if (Date.now() - pending.at > PENDING_RECORD_MS) return;
+  if (pending.kind === 'start') await startRecording(pending.tabId, pending.url);
+  else if (pending.kind === 'addOrigin') await addRecordingOrigin(pending.origin);
 });
 
 chrome.tabs.onRemoved.addListener(tabId => {
@@ -341,26 +394,8 @@ async function handle(msg, sender) {
     case 'clearData':
       await clearData();
       return { ok: true };
-    // The popup asks for host permission on the tab's origin before sending this.
-    case 'startRecording': {
-      const origin = originOf(msg.url);
-      const tab = await chrome.tabs.get(msg.tabId).catch(() => null);
-      // Content script match patterns only take http(s) here.
-      if (!/^https?:/.test(origin) || !tab) return { ok: false, error: 'Cannot record this tab' };
-      const startedAt = Date.now();
-      const id = crypto.randomUUID();
-      // One step, so two quick Starts never both create a recording.
-      await enqueue(async () => {
-        const old = await getSession();
-        if (old) await endRecording(old, null);
-        await recordings.create({ id, name: `${tab.title || origin} ${new Date(startedAt).toLocaleString()}`, origin, startedAt, endedAt: null, stopReason: null });
-        await chrome.storage.session.set({ recording: { id, tabId: msg.tabId, origins: [origin], startedAt, bytes: 0, stopReason: null } });
-        await syncContentScripts();
-      });
-      await setRecBadge(msg.tabId);
-      await chrome.tabs.reload(msg.tabId);
-      return { ok: true, id };
-    }
+    case 'startRecording':
+      return startRecording(msg.tabId, msg.url);
     case 'stopRecording':
       await stopRecording();
       return { ok: true };
@@ -368,7 +403,16 @@ async function handle(msg, sender) {
       return { session: await getSession(), ended: await getEnded() };
     case 'recHello': {
       const session = await getSession();
-      return isRecordingSender(session, sender) ? { recording: true, id: session.id } : { recording: false };
+      if (!isRecordingSender(session, sender)) return { recording: false };
+      if (!session.live) {
+        await enqueue(async () => {
+          const current = await getSession();
+          if (current?.id !== session.id || current.live) return;
+          await chrome.storage.session.set({ recording: { ...current, live: true } });
+          await setRecBadge(current.tabId);
+        });
+      }
+      return { recording: true, id: session.id };
     }
     case 'recChunk': {
       // Arrival time, not queue time: a slow step ahead must not push a chunk out of the grace window.
@@ -383,18 +427,8 @@ async function handle(msg, sender) {
         return chunkReply(target, next.stop);
       });
     }
-    case 'recAddOrigin': {
-      const origin = originOf(msg.origin);
-      if (!/^https?:/.test(origin)) return { ok: false, error: 'Invalid site' };
-      const ok = await enqueue(async () => {
-        const session = await getSession();
-        if (!session) return false;
-        await applyRecordingEvent(session, { type: 'addOrigin', origin });
-        await syncContentScripts();
-        return true;
-      });
-      return ok ? { ok: true } : { ok: false, error: 'Not recording' };
-    }
+    case 'recAddOrigin':
+      return addRecordingOrigin(msg.origin);
     case 'listRecordings':
       return { ok: true, recordings: await recordings.list() };
     case 'loadRecording': {
