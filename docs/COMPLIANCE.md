@@ -33,7 +33,7 @@ What was checked before publishing, and how each point is met. This is a practic
 
 ## Chrome Web Store Program Policies
 
-**Single purpose:** An API client inside Chrome DevTools: send HTTP requests, inspect the ones the page makes, keep them in collections and flows, and change the responses web pages receive while developing. Sync to the user's own Google Drive is optional.
+**Single purpose:** An API client inside Chrome DevTools: send HTTP requests, inspect the ones the page makes, keep them in collections and flows, and change the responses web pages receive while developing. Recording a tab so the user can replay and debug it later, and sync to the user's own Google Drive, are optional.
 
 Permission justifications (paste into the Privacy practices tab):
 
@@ -47,14 +47,16 @@ Permission justifications (paste into the Privacy practices tab):
 | `identity` | Lets the user sign in with Google to sync their workspace to their own Google Drive. |
 | `alarms` | Runs a sync every 5 minutes while signed in, so edits from another computer arrive. |
 | `activeTab` | When the user clicks the toolbar icon, reads the current tab's address so a mock can be turned on for that site. |
-| Optional host `http://*/*`, `https://*/*` | Requested one site at a time, only when the user sends a request to that site turns a mock on for it or overrides one of its responses. Never requested at install. |
+| Optional host `http://*/*`, `https://*/*` | Requested one site at a time, only when the user sends a request to that site turns a mock on for it or overrides one of its responses. Never requested at install. Recording a tab uses the same access: Record asks for the site if it is missing. |
 | Host `www.googleapis.com` | Google Drive API: find, create, read and write the user's "Fetchwing data" file. |
 | Host `openidconnect.googleapis.com` | Read the signed-in account's email address to display it. |
 | Host `oauth2.googleapis.com` | Revoke the Google token when the user signs out. |
 
+Recordings (1.2.0) add no permission: the recorder is injected with `scripting` into the top frame of a tab the user chose to record, on a site the user granted. Recordings are stored in IndexedDB on the device, are not synced or backed up, and leave only in a file the user exports.
+
 Remote code: none. All JavaScript ships in the package. The only `eval` is in the manifest sandbox page (`src/sandbox/script.html`), which runs the scripts the user types (after a response, or in a flow logic block); it has no extension APIs and its CSP blocks all network access.
 
-Data disclosure (Privacy practices tab): **Personally identifiable information** (email address) and **Website content** (the requests, mock responses, flows and screenshots the user creates, and the traffic of the inspected page that the user chooses to save). They are stored only in the user's browser and the user's own Google Drive, never sent to the developer, never sold, and used only for the single purpose. Tick the three Limited Use certifications.
+Data disclosure (Privacy practices tab): **Personally identifiable information** (email address) and **Website content** (the requests, mock responses, flows, screenshots and tab recordings the user creates, and the traffic of the inspected page that the user chooses to save). They are stored only in the user's browser and the user's own Google Drive, never sent to the developer, never sold, and used only for the single purpose. Tick the three Limited Use certifications.
 
 ## Before each release
 

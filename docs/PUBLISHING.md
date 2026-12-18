@@ -60,8 +60,8 @@ The extension is live: <https://chromewebstore.google.com/detail/nldlolapofkggdn
 2. Bump `version` in `manifest.json` and `package.json`, then `npm test` and `npm run build`.
 3. Developer Dashboard → Fetchwing → **Package → Upload new package** → `dist/fetchwing-<version>.zip`.
 4. **Store listing:** replace the detailed description (English and Vietnamese), the screenshots and both promo tiles.
-5. **Privacy practices:** update the single purpose and justifications from `docs/COMPLIANCE.md` (1.1.0 adds `unlimitedStorage`, `activeTab` and a sandbox page).
-6. Submit for review. Installed users update automatically; 1.1.0 adds no permission warning.
+5. **Privacy practices:** update the single purpose and justifications from `docs/COMPLIANCE.md` (1.2.0 adds no permission; add recordings to the single purpose and to the Website content disclosure).
+6. Submit for review. Installed users update automatically; 1.2.0 adds no permission warning.
 
 ## Store listing text
 
@@ -72,7 +72,10 @@ Name and short description come from `_locales/{en,vi}/messages.json`, so they c
 ```text
 See what your page requests, change what it gets back, and replay any call, all without leaving Chrome DevTools.
 
-★ NEW IN 1.1
+★ NEW IN 1.2
+• Recordings: click Record in the toolbar popup, use the page, then replay it with its requests, console, storage and DOM. Export it as a file to share
+
+★ ALSO IN 1.1
 • Network⁺: every request your page makes, ready to open, save, mock or copy as cURL
 • Response overrides: click a value in a JSON response and your page reads yours. The request still hits the real server
 • Flows: chain requests on a canvas, pass values from one response to the next, run branches in parallel and inspect every step
@@ -95,6 +98,14 @@ MOCK API RESPONSES
 • Start from a real response with one click, then edit it, even JSON nested in strings
 • The toolbar badge counts what is on; pause everything in one click
 
+RECORD AND REPLAY
+• Record and Stop from the toolbar popup, no DevTools needed; the badge shows REC
+• Keeps the page (DOM replay), fetch and XHR requests with bodies, console output and errors, and local storage, session storage and cookies
+• Password fields are masked; only the top frame is recorded; a recording stops at 200 MB
+• Viewer: replay with clicks highlighted, a timeline with markers, and API, Application, Elements and Console tabs that follow the replay
+• Export and import .fwrec files, optionally without secret headers and cookies
+• Recordings stay in this browser: no sync, no backup, no upload
+
 SYNC (OPTIONAL)
 • Keep your workspace in your own Google Drive and use it on other computers
 • Only asks for your email and access to the files it creates (drive.file)
@@ -114,7 +125,10 @@ Dashboard: **Store listing → language → Vietnamese**. Reuse the same screens
 ```text
 Xem trang của bạn đang gọi gì, đổi dữ liệu nó nhận về và gửi lại bất kỳ request nào, ngay trong Chrome DevTools.
 
-★ MỚI TRONG BẢN 1.1
+★ MỚI TRONG BẢN 1.2
+• Ghi hình: bấm Record trên popup, dùng trang như bình thường, rồi phát lại cùng request, console, storage và DOM. Xuất ra file để chia sẻ
+
+★ CÓ TỪ BẢN 1.1
 • Network⁺: mọi request trang đang gọi, mở, lưu, mock hoặc copy thành cURL ngay tại chỗ
 • Sửa response: bấm vào một giá trị trong JSON, trang sẽ đọc giá trị của bạn. Request vẫn tới server thật
 • Flow: nối các request trên canvas, truyền giá trị từ response này sang request sau, chạy nhánh song song và soi từng bước
@@ -136,6 +150,14 @@ MOCK API RESPONSE
 • Hoạt động với fetch và XMLHttpRequest, vẫn chạy khi đã đóng DevTools
 • Tạo nhanh từ response thật chỉ với một cú bấm, sửa được cả JSON nằm trong chuỗi
 • Biểu tượng trên thanh công cụ đếm số đang bật; tạm dừng tất cả bằng một cú bấm
+
+GHI VÀ PHÁT LẠI
+• Record và Stop ngay trên popup, không cần mở DevTools; biểu tượng hiện REC khi đang ghi
+• Lưu lại trang (phát lại DOM), request fetch và XHR kèm body, console, lỗi chưa bắt, cùng local storage, session storage và cookie
+• Ô mật khẩu được che; chỉ ghi khung trên cùng; bản ghi tự dừng ở 200 MB
+• Trình xem: phát lại với thao tác bấm được tô sáng, timeline có đánh dấu, và các tab API, Application, Elements, Console chạy theo thời điểm phát lại
+• Xuất và nhập file .fwrec, có thể bỏ header bí mật và cookie
+• Bản ghi chỉ nằm trong trình duyệt này: không đồng bộ, không sao lưu, không tải lên
 
 ĐỒNG BỘ (TÙY CHỌN)
 • Lưu workspace trong Google Drive của chính bạn và dùng trên máy khác

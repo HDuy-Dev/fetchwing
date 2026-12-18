@@ -47,6 +47,7 @@
     <tr><td>Requests and responses made by the page you inspect (Network⁺)</td><td>Kept in memory while DevTools is open and discarded after. Stored only if you save, mock or override one</td><td>To list and inspect them</td></tr>
     <tr><td>Response overrides and JSON pasted into Compare</td><td>Your browser only (not synced)</td><td>To change the values your page reads, and to compare them</td></tr>
     <tr><td>Flow run results</td><td>Your browser's session storage, cleared when the browser closes</td><td>To show each step of a run</td></tr>
+    <tr><td>Recordings you make: the page's content (DOM), the requests the page makes with their headers and bodies, console output and uncaught errors, and the page's local storage, session storage and cookies it can read. Password fields are masked</td><td>Your browser's IndexedDB only. Not synced to Google Drive and not included in the backup file</td><td>To replay and inspect the recording. Data leaves your browser only when you export a <code>.fwrec</code> file</td></tr>
     <tr><td>Values of variables marked secret</td><td>Your browser's extension storage only; they are uploaded as empty values</td><td>To use them in your requests</td></tr>
     <tr><td>Your Google account email address</td><td>Your browser's extension storage</td><td>To show which account is signed in, and to ask before syncing into a different account</td></tr>
     <tr><td>A temporary Google access token (about 1 hour)</td><td>Your browser's session storage, cleared when the browser closes</td><td>To read and write your Drive file</td></tr>
@@ -63,6 +64,9 @@
   <p>Fetchwing asks for access to a site the first time you send a request to it, turn on a mock for it or override one of its responses. It never asks for all sites at install. You can remove access in <code>chrome://extensions</code>.</p>
   <p>On the sites where you run mocks or overrides, Fetchwing adds a small script to the page so that the page's own <code>fetch</code> and <code>XMLHttpRequest</code> calls receive your mock responses. Scripts on those pages can read the list of mocks that are on: method, URL, status, headers and body, and for overrides the values you changed. Do not put real secrets in mock responses for sites you do not trust.</p>
 
+  <h2>Recordings</h2>
+  <p>Recording starts only when you click <em>Record</em> in the toolbar popup and ends when you click <em>Stop</em>, close the tab or the recording reaches 200 MB. Only the top frame of that tab is recorded. A recording can contain anything shown on or sent by the page, such as personal data, tokens and cookies, so treat it like the page itself. Password fields are masked. Recordings stay in this browser, are never sent to the developer or to Google Drive, and are removed by <strong>Clear data on this device</strong> or by deleting them in the viewer. A <code>.fwrec</code> file you export contains the recording; you can leave out secret headers and cookies when you export, but the page content and bodies stay, so share it only with people you trust.</p>
+
   <h2>Scripts and backup files</h2>
   <p>Scripts you write run on your device in an isolated sandbox with no access to the web pages you visit or to extension APIs. A full backup file you export contains everything including <strong>secret values</strong>; keep it private.</p>
 
@@ -73,7 +77,7 @@
 
   <h2>Deleting your data</h2>
   <ul>
-    <li><strong>Settings → Data → Clear data on this device</strong> signs you out and removes everything Fetchwing stored in this browser.</li>
+    <li><strong>Settings → Data → Clear data on this device</strong> signs you out and removes everything Fetchwing stored in this browser, including recordings.</li>
     <li>Sign out in Fetchwing (the cloud button) to stop syncing. Delete the files Fetchwing created in Google Drive (<code>Fetchwing data</code> and any flow images) to remove the synced copy.</li>
     <li>Remove the extension to delete everything stored in your browser.</li>
     <li>Revoke Fetchwing's Google access at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>

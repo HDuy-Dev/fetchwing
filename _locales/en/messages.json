@@ -6,6 +6,6 @@
     "message": "Fetchwing"
   },
   "extDescription": {
-    "message": "REST API client in DevTools: paste cURL, send requests, watch page traffic, mock or override responses, chain flows, compare JSON."
+    "message": "REST API client in DevTools: paste cURL, send requests, mock or override responses, chain flows, record and replay browser sessions."
   }
 }

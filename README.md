@@ -18,6 +18,7 @@ A lightweight API client that lives in Chrome DevTools. Paste a cURL command, se
 - **Flows.** Chain saved requests into a diagram, pass values from one response into later requests, run branches in parallel, and inspect every step. Open a flow in its own tab for more room.
 - **Compare.** Paste two JSON responses to see them side by side, with rows lined up and differences highlighted. Key order is ignored, arrays match by `id`, and you can ignore noisy keys, show only differences or copy a value's path. Drafts stay on this device only; *Open in tab* gives more room.
 - **Google Drive sync (optional).** Sign in to keep your workspace in one file in your own Drive and use it on other computers. The last edit wins per request, folder or environment.
+- **Recordings.** Click *Record* in the toolbar popup (no DevTools needed) and use the page; click *Stop* when done. Fetchwing keeps the page itself (a DOM replay), its fetch and XHR requests with bodies, console output and errors, and local storage, session storage and cookies the page can see. Password fields are masked, and only the top frame is recorded. The viewer (popup → *Recordings*) replays a recording with clicks and inputs highlighted, a timeline with markers, and API, Application, Elements and Console tabs that follow the replay time. Export one as a `.fwrec` file (optionally without secret headers and cookies) and import it on another computer. Recordings stay in this browser and are not synced to Drive or included in the backup.
 - **Settings.** Request timeout, a full backup file (it includes secret values, not flow screenshots) and clearing the data on this device.
 - Dark and light themes, or follow DevTools. Narrow and short DevTools layouts are supported.
 
@@ -30,7 +31,7 @@ Fetchwing asks for access to a site the first time you send to it or turn a mock
 
 ## Privacy
 
-There is no server, no analytics and no tracking. Data stays in your browser, plus your own Google Drive if you sign in. Read the [privacy policy](https://hduy-dev.github.io/fetchwing/privacy.html).
+There is no server, no analytics and no tracking. Data stays in your browser, plus your own Google Drive if you sign in (recordings never go to Drive). Read the [privacy policy](https://hduy-dev.github.io/fetchwing/privacy.html).
 
 ## Development
 
