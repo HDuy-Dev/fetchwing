@@ -589,11 +589,13 @@ function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit 
   for (const level of REC_LEVELS) {
     const original = con?.[level];
     if (typeof original !== 'function') continue;
-    con[level] = function (...args) {
+    const ours = function (...args) {
       if (mode !== 'off') logEntry(level, args);
       return original.apply(this, args);
     };
-    restores.push(() => { con[level] = original; });
+    con[level] = ours;
+    // Page code (error trackers) may have wrapped ours: keep its wrapper.
+    restores.push(() => { if (con[level] === ours) con[level] = original; });
   }
   const onError = event => logEntry('error', [event.error ?? event.message]);
   const onRejection = event => logEntry('error', ['Uncaught (in promise)', event.reason]);
@@ -609,12 +611,13 @@ function installRecordHooks(win, post, { maxBody = RECORD_MAX_BODY, bufferLimit 
   for (const name of ['setItem', 'removeItem', 'clear']) {
     const original = storage?.[name];
     if (typeof original !== 'function') continue;
-    storage[name] = function () {
+    const ours = function () {
       const result = original.apply(this, arguments);
       if (mode !== 'off') emit({ kind: 'storageWrite', at: Date.now() });
       return result;
     };
-    restores.push(() => { storage[name] = original; });
+    storage[name] = ours;
+    restores.push(() => { if (storage[name] === ours) storage[name] = original; });
   }
 
   const recorder = {

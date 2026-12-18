@@ -215,6 +215,34 @@ test('fetch is not restored when the page wrapped it again', () => {
   assert.equal(win.fetch, pageFetch);
 });
 
+test('console and Storage are not restored when the page wrapped them again', () => {
+  const { win, post } = fakeWindow();
+  const rec = installRecordHooks(win, post);
+  const ourLog = win.console.log;
+  const ourSet = win.Storage.prototype.setItem;
+  const pageLog = (...args) => ourLog(...args);
+  const pageSet = function (...args) { return ourSet.apply(this, args); };
+  win.console.log = pageLog;
+  win.Storage.prototype.setItem = pageSet;
+  rec.setRecording(false);
+  assert.equal(win.console.log, pageLog);
+  assert.equal(win.Storage.prototype.setItem, pageSet);
+});
+
+test('setRecording(false) while live turns off and restores, as from buffer', () => {
+  const { win, post, posted } = fakeWindow();
+  const before = { log: win.console.log, setItem: win.Storage.prototype.setItem, fetch: win.fetch, send: win.XMLHttpRequest.prototype.send };
+  const rec = installRecordHooks(win, post);
+  rec.setRecording(true);
+  win.console.log('while live');
+  assert.equal(posted.length, 1);
+  rec.setRecording(false);
+  assert.deepEqual([win.console.log, win.Storage.prototype.setItem, win.fetch, win.XMLHttpRequest.prototype.send], [before.log, before.setItem, before.fetch, before.send]);
+  rec.setRecording(true);
+  win.console.log('after');
+  assert.equal(posted.length, 1, 'off is final');
+});
+
 test('setRecording(true) after off does nothing', () => {
   const { win, post, posted } = fakeWindow();
   const rec = installRecordHooks(win, post);
