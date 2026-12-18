@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Popup redesign A (refined)</title>
+<style>
+:root { --bg:#0b1018; --surface:#121a28; --surface-2:#182236; --hover:#1f2c43; --divider:#243049; --control:#5b6b82; --text:#e8edf5; --muted:#9fabbf; --accent:#2dd4bf; --accent-soft:rgba(45,212,191,.12); --get:#4ade80; --post:#fbbf24; --put:#60a5fa; --mock:#fb7185; --mock-soft:rgba(251,113,133,.12); --err:#f87171; --err-soft:rgba(248,113,113,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px; background: var(--bg); color: var(--text); font: 13px/1.45 Inter, -apple-system, "Segoe UI", sans-serif; }
+h2 { margin: 0 0 4px; font-size: 16px; } .lead { margin: 0 0 22px; color: var(--muted); }
+.grid { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.opt { width: 480px; } .cap { margin: 10px 2px 0; color: var(--muted); font-size: 12px; } .cap b { color: var(--text); }
+svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+.pop { height: 460px; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--divider); border-radius: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.45); }
+/* header: brand + one global action only */
+.head { display: flex; align-items: center; gap: 9px; padding: 12px 14px 10px; }
+.mark { width: 24px; height: 24px; border-radius: 7px; background: linear-gradient(135deg,#2dd4bf,#0f766e); display: grid; place-items: center; color: #fff; }
+.head h1 { margin: 0; font-size: 14px; letter-spacing: -.01em; } .ver { color: var(--muted); font-size: 11px; }
+.sp { margin-left: auto; }
+.ibtn { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--divider); background: transparent; color: var(--muted); }
+
+/* segmented tabs */
+.seg { display: grid; grid-template-columns: repeat(3,1fr); gap: 3px; margin: 0 14px 12px; padding: 3px; background: var(--bg); border-radius: 10px; border: 1px solid var(--divider); }
+.seg div { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: 7px; color: var(--muted); font-weight: 600; }
+.seg div.on { background: var(--surface-2); color: var(--text); box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 1px 3px rgba(0,0,0,.4); }
+.seg .n { min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--hover); color: var(--muted); font-size: 11px; text-align: center; }
+.seg .on .n { background: var(--accent-soft); color: var(--accent); }
+.live { width: 7px; height: 7px; border-radius: 50%; background: var(--err); animation: p 1.2s ease-in-out infinite; } @keyframes p { 50% { opacity: .25; } }
+
+/* section header: title + what it does + its own action */
+.sec { display: flex; align-items: center; gap: 10px; padding: 0 14px 10px; }
+.sec .t { min-width: 0; } .sec b { display: block; font-size: 13px; } .sec small { color: var(--muted); font-size: 12px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--control); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 600; white-space: nowrap; }
+.btn.ghost { border-color: var(--divider); background: transparent; color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #07201d; }
+.btn.danger { background: var(--err); border-color: var(--err); color: #2a0707; }
+.btn.lg { height: 40px; padding: 0 22px; border-radius: 10px; font-size: 14px; }
+.env { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; color: var(--muted); font-size: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--divider); color: var(--text); font-weight: 600; }
+.chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+.search { display: flex; align-items: center; gap: 8px; margin: 0 14px 8px; height: 34px; padding: 0 10px; border-radius: 9px; background: var(--bg); border: 1px solid var(--divider); color: var(--muted); }
+.list { flex: 1; overflow: hidden; padding: 0 8px; }
+.row { display: flex; align-items: center; gap: 10px; padding: 9px 8px; border-radius: 9px; }
+.row:hover { background: var(--surface-2); }
+.m { width: 38px; padding: 2px 0; text-align: center; border-radius: 5px; font-size: 10.5px; font-weight: 800; letter-spacing: .02em; background: rgba(255,255,255,.05); }
+.GET { color: var(--get); } .POST { color: var(--post); } .PUT { color: var(--put); }
+.info { flex: 1; min-width: 0; } .info b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .info small { color: var(--muted); font-size: 11.5px; }
+.st { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; } .st.bad { color: var(--err); }
+.sw { width: 32px; height: 18px; border-radius: 99px; background: var(--control); position: relative; flex-shrink: 0; }
+.sw::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#fff; transition: left .15s; }
+.sw.on { background: var(--mock); } .sw.on::after { left: 16px; }
+.ov { margin: 0 6px; padding: 9px 8px; display: flex; gap: 10px; align-items: center; border-radius: 9px; } .ov:hover { background: var(--surface-2); }
+.diff { color: var(--muted); font-size: 11.5px; font-family: ui-monospace, Menlo, monospace; } .diff s { color: var(--err); } .diff u { color: var(--get); text-decoration: none; }
+
+.foot { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--divider); color: var(--muted); font-size: 12px; }
+.foot .ok { display: inline-flex; align-items: center; gap: 6px; } .foot .ok i { width: 6px; height: 6px; border-radius: 50%; background: var(--get); }
+.warn { margin: 0 14px 10px; padding: 8px 10px; border-radius: 9px; background: var(--mock-soft); font-size: 12px; display: flex; align-items: center; gap: 8px; }
+
+/* record tab */
+.hero { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px 28px; text-align: center; color: var(--muted); }
+.hero .ring { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--err-soft); color: var(--err); }
+.hero .ring svg { width: 26px; height: 26px; }
+.hero b { color: var(--text); font-size: 15px; } .hero .time { font-size: 30px; font-weight: 700; color: var(--err); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.recs { margin: 0 14px 12px; border: 1px solid var(--divider); border-radius: 10px; }
+.recs .r { display: flex; align-items: center; gap: 10px; padding: 9px 12px; } .recs .r + .r { border-top: 1px solid var(--divider); }
+.recs small { color: var(--muted); } .recs .link { margin-left: auto; color: var(--accent); font-weight: 600; }
+.empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; padding: 20px 36px; color: var(--muted); }
+.empty b { color: var(--text); font-size: 14px; }
+</style>
+</head>
+<body>
+<h2>Popup redesign A: three tabs (refined)</h2>
+<p class="lead">Header holds only the brand and "Open Fetchwing". Each tab explains itself in one line and owns its action. Five states below.</p>
+
+<svg style="display:none"><defs>
+<symbol id="pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
+<symbol id="ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+<symbol id="rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+<symbol id="mock" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h6"/></symbol>
+<symbol id="edit" viewBox="0 0 24 24"><path d="M4 20h4l11-11-4-4L4 16z"/></symbol>
+<symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+<symbol id="logo" viewBox="0 0 24 24"><path d="M4 16c4 0 6-8 16-8M8 18c3 0 5-4 10-5"/></symbol>
+<symbol id="alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"/></symbol>
+</defs></svg>
+
+<div class="grid">
+
+<!-- 1 MOCKS with data -->
+<section class="opt"><div class="pop">
+  <div class="head"><span class="mark"><svg><use href="#logo"/></svg></span><h1>Fetchwing</h1><span class="ver">v1.2.0</span><span class="ibtn sp" title="Open Fetchwing"><svg><use href="#ext"/></svg></span></div>
+  <div class="seg"><div class="on"><svg><use href="#mock"/></svg>Mocks <span class="n">3</span></div><div><svg><use href="#edit"/></svg>Overrides <span class="n">2</span></div><div><svg><use href="#rec"/></svg>Record</div></div>
+  <div class="sec"><div class="t"><b>2 mocks on</b><small>Fake responses for matching requests</small></div><span class="btn ghost sp"><svg><use href="#pause"/></svg>Pause all</span></div>
+  <div class="env">Environment <span class="chip"><i></i>Local ▾</span></div>
+  <div class="search"><svg><use href="#search"/></svg>Search mocks</div>
+  <div class="list">
+    <div class="row"><span class="m GET">GET</span><div class="info"><b>List users</b><small>api.example.com/v1/users</small></div><span class="st">200</span><span class="sw on"></span></div>
+    <div class="row"><span class="m POST">POST</span><div class="info"><b>Create order</b><small>api.example.com/v1/orders</small></div><span class="st bad">500</span><span class="sw on"></span></div>
+    <div class="row"><span class="m PUT">PUT</span><div class="info"><b>Update profile</b><small>api.example.com/v1/me</small></div><span class="st">204</span><span class="sw"></span></div>
+  </div>
+  <div class="foot"><span class="ok"><i></i>Active on this site</span></div>
+</div><p class="cap"><b>1. Mocks</b> with items. "Pause all" and Env are here only.</p></section>
+
+<!-- 2 MOCKS empty -->
+<section class="opt"><div class="pop">
+  <div class="head"><span class="mark"><svg><use href="#logo"/></svg></span><h1>Fetchwing</h1><span class="ver">v1.2.0</span><span class="ibtn sp"><svg><use href="#ext"/></svg></span></div>
+  <div class="seg"><div class="on"><svg><use href="#mock"/></svg>Mocks <span class="n">0</span></div><div><svg><use href="#edit"/></svg>Overrides <span class="n">0</span></div><div><svg><use href="#rec"/></svg>Record</div></div>
+  <div class="empty"><b>No mocks yet</b><span>Paste a cURL command in Fetchwing, or save a request from Network⁺ in DevTools.</span><span class="btn primary"><svg><use href="#ext"/></svg>Open Fetchwing</span></div>
+  <div class="foot">Environment <span class="chip"><i></i>Local ▾</span></div>
+</div><p class="cap"><b>2. Mocks</b> empty. One clear next step, no Record button competing.</p></section>
+
+<!-- 3 OVERRIDES -->
+<section class="opt"><div class="pop">
+  <div class="head"><span class="mark"><svg><use href="#logo"/></svg></span><h1>Fetchwing</h1><span class="ver">v1.2.0</span><span class="ibtn sp"><svg><use href="#ext"/></svg></span></div>
+  <div class="seg"><div><svg><use href="#mock"/></svg>Mocks <span class="n">3</span></div><div class="on"><svg><use href="#edit"/></svg>Overrides <span class="n">2</span></div><div><svg><use href="#rec"/></svg>Record</div></div>
+  <div class="sec"><div class="t"><b>2 overrides</b><small>Edited values in real responses</small></div><span class="btn ghost sp"><svg><use href="#trash"/></svg>Remove all</span></div>
+  <div class="list">
+    <div class="ov"><span class="m GET">GET</span><div class="info"><b>api.example.com/v1/users</b><span class="diff">data[0].role: <s>"user"</s> → <u>"admin"</u></span></div><span class="ibtn"><svg><use href="#trash"/></svg></span></div>
+    <div class="ov"><span class="m POST">POST</span><div class="info"><b>api.example.com/v1/orders</b><span class="diff">total: <s>120</s> → <u>0</u></span></div><span class="ibtn"><svg><use href="#trash"/></svg></span></div>
+  </div>
+  <div class="foot"><span class="ok"><i></i>Active on this site</span></div>
+</div><p class="cap"><b>3. Overrides.</b> Shows old → new values. "Remove all" lives here only. The tab shows even with 0 items, so the layout never jumps.</p></section>
+
+<!-- 4 RECORD idle -->
+<section class="opt"><div class="pop">
+  <div class="head"><span class="mark"><svg><use href="#logo"/></svg></span><h1>Fetchwing</h1><span class="ver">v1.2.0</span><span class="ibtn sp"><svg><use href="#ext"/></svg></span></div>
+  <div class="seg"><div><svg><use href="#mock"/></svg>Mocks <span class="n">3</span></div><div><svg><use href="#edit"/></svg>Overrides <span class="n">2</span></div><div class="on"><svg><use href="#rec"/></svg>Record</div></div>
+  <div class="hero"><span class="ring"><svg><use href="#rec"/></svg></span><b>Record this tab</b><span>The page reloads first, then every request and response is captured.</span><span class="btn danger lg"><svg><use href="#rec"/></svg>Record</span></div>
+  <div class="recs"><div class="r"><div><b>Checkout flow</b><br><small>12 requests · 2 min ago</small></div><span class="link">Open</span></div><div class="r"><span><svg><use href="#play"/></svg></span><b>All recordings</b><span class="link">View</span></div></div>
+</div><p class="cap"><b>4. Record</b> idle. One big button, last recording and the full list below.</p></section>
+
+<!-- 5 RECORD live -->
+<section class="opt"><div class="pop">
+  <div class="head"><span class="mark"><svg><use href="#logo"/></svg></span><h1>Fetchwing</h1><span class="ver">v1.2.0</span><span class="ibtn sp"><svg><use href="#ext"/></svg></span></div>
+  <div class="seg"><div><svg><use href="#mock"/></svg>Mocks <span class="n">3</span></div><div><svg><use href="#edit"/></svg>Overrides <span class="n">2</span></div><div class="on"><span class="live"></span>Record</div></div>
+  <div class="hero"><span class="time">00:42</span><b>Recording this tab</b><span>34 requests captured</span><span class="btn lg" style="border-color:var(--err);color:var(--err)"><svg><use href="#stop"/></svg>Stop and save</span></div>
+</div><p class="cap"><b>5. Recording.</b> The red dot on the tab stays visible from any tab.</p></section>
+
+</div>
+</body>
+</html>

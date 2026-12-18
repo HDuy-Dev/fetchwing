@@ -162,76 +162,71 @@ function paintEnv(view) {
   select.value = view.activeEnvId ?? '';
 }
 
+const TABS = ['requests', 'overrides', 'record'];
+
 function paint(view) {
   lastView = view;
-  const tabbed = view.overrideCount > 0 || Object.keys(removed).length > 0;
   // Open on Overrides when they are the only thing running.
   tab ??= view.overrideCount && !view.rows.some(r => r.enabled) ? 'overrides' : 'requests';
-  if (!tabbed) tab = 'requests';
+  const listed = tab !== 'record';
 
-  const count = $('count');
-  count.textContent = [
-    view.liveCount ? `${plural(view.liveCount, 'mock')} on` : '',
+  $('mockTitle').textContent = [
+    view.liveCount ? `${plural(view.liveCount, 'mock')} on` : 'Mocks',
     view.idleCount ? `${view.idleCount} not running` : '',
   ].filter(Boolean).join(' · ');
-  count.classList.toggle('on', view.liveCount + view.idleCount > 0);
-  // One header slot: the button belongs to the tab being shown.
-  $('pauseAll').hidden = tab !== 'requests';
-  $('removeOverrides').hidden = tab !== 'overrides';
+  $('overrideTitle').textContent = view.overrideCount ? plural(view.overrideCount, 'override') : 'Overrides';
   $('pauseAll').disabled = !(view.liveCount + view.idleCount);
   $('removeOverrides').disabled = !view.overrideCount;
 
-  $('banner').hidden = !view.showBanner;
+  $('banner').hidden = !view.showBanner || !listed;
   $('bannerWhat').textContent = view.liveCount ? 'Mocks are not running on' : 'Overrides are not applied on';
   $('bannerSite').textContent = (context.tabOrigin ?? '').replace(/^https?:\/\//, '');
-  $('duplicates').hidden = !view.duplicates.length;
   const warning = view.duplicates.length
     ? `${view.duplicates.length} mocks now answer the same request: ${view.duplicates.join(', ')}. Keep only one on.` : '';
+  $('duplicates').hidden = !warning || tab !== 'requests';
   // An alert is read out again whenever its text is set.
   if ($('duplicates').textContent !== warning) $('duplicates').textContent = warning;
 
   const all = { requests: view.rows, overrides: view.overrideRows };
   const found = { requests: filterRows(view.rows, query), overrides: filterRows(view.overrideRows, query) };
-  $('tabs').hidden = !tabbed;
-  for (const name of ['requests', 'overrides']) {
+  for (const name of TABS) {
     const button = $(`tab-${name}`);
     button.setAttribute('aria-selected', String(name === tab));
     button.tabIndex = name === tab ? 0 : -1;
-    button.querySelector('b').textContent = String(all[name].length);
-    const panel = $(`panel-${name}`);
-    panel.hidden = name !== tab;
-    // A lone panel has no tab to be named by.
-    if (tabbed) { panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', button.id); }
-    else { panel.removeAttribute('role'); panel.removeAttribute('aria-labelledby'); }
+    if (all[name]) button.querySelector('b').textContent = String(all[name].length);
+    $(`panel-${name}`).hidden = name !== tab;
   }
   paintMocks(view, new Set(found.requests.map(r => r.id)));
   paintOverrides(found.overrides);
 
-  const total = all[tab].length;
-  const shown = found[tab].length;
+  const total = listed ? all[tab].length : 0;
+  const shown = listed ? found[tab].length : 0;
   const searching = Boolean(query.trim());
   $('empty').hidden = view.rows.length > 0;
   $('noOverrides').hidden = view.overrideRows.length > 0;
   $('searchBox').hidden = !total;
-  $('search').placeholder = `Search ${tab}`;
-  $('search').setAttribute('aria-label', `Search ${tab}`);
+  // One shared box, shown under the header of whichever list is open.
+  if (listed) { const list = $(tab === 'requests' ? 'list' : 'overrideList'); if (list.previousElementSibling !== $('searchBox')) list.before($('searchBox')); }
+  const label = tab === 'requests' ? 'mocks' : 'overrides';
+  $('search').placeholder = `Search ${label}`;
+  $('search').setAttribute('aria-label', `Search ${label}`);
   // Focus the box the first time it appears, whichever refresh gets there first.
   if (!searchFocused && total) { searchFocused = true; $('search').focus(); }
   $('clearSearch').hidden = !query;
   $('noMatch').hidden = !total || shown > 0;
-  $('noMatchTitle').textContent = `No ${tab} match “${query.trim()}”`;
+  $('noMatchTitle').textContent = `No ${label} match “${query.trim()}”`;
   const other = tab === 'requests' ? 'overrides' : 'requests';
-  $('noMatchHint').textContent = tabbed && found[other].length
-    ? `${found[other].length} in ${other === 'requests' ? 'Requests' : 'Overrides'}.`
+  $('noMatchHint').textContent = found[other].length
+    ? `${found[other].length} in ${other === 'requests' ? 'Mocks' : 'Overrides'}.`
     : tab === 'requests' ? 'Search looks in names, URLs, methods and folders.' : 'Search looks in methods, URLs and changed fields.';
 
   const lost = Object.keys(removed).length;
-  $('undoBar').hidden = !lost;
+  $('undoBar').hidden = !lost || tab !== 'overrides';
   $('undoText').textContent = lost === 1 ? 'Override removed' : `${lost} overrides removed`;
 
-  $('footer').hidden = false;
+  $('footer').hidden = !listed;
   // Only the result count is live, and only when it changes, so screen readers aren't re-read the footer.
-  const resultText = searching && total ? `${shown} of ${total} ${tab}` : '';
+  const resultText = searching && total ? `${shown} of ${total} ${label}` : '';
   if ($('resultCount').textContent !== resultText) $('resultCount').textContent = resultText;
   $('siteState').textContent = view.siteActive ? `${resultText ? '· ' : ''}Active on this site` : '';
   paintEnv(view);
@@ -353,18 +348,19 @@ function paintRec() {
   const starting = bar.mode === 'starting' || (rec.pending && bar.mode === 'idle');
   const state = starting ? 'starting' : bar.mode === 'idle' && bar.saved ? 'saved' : bar.mode;
   const saved = bar.saved;
-  const text = {
-    idle: 'Record this tab. The page reloads first.',
-    starting: 'Starting… the page is reloading',
-    recording: `Recording ${bar.elapsed}`,
-    saved: saved?.stopReason === 'size' ? 'Stopped at the size limit. Recording saved.'
-      : saved?.stopReason === 'tab-closed' ? 'Tab closed. Recording saved.' : 'Recording saved.',
-    'other-tab': 'Recording another tab',
-    unsupported: 'Can\'t record this page',
+  const copy = {
+    idle: ['Record this tab', 'The page reloads first, then every request is captured.'],
+    starting: ['Starting…', 'The page is reloading'],
+    recording: ['Recording this tab', bar.elapsed],
+    saved: ['Recording saved', saved?.stopReason === 'size' ? 'Stopped at the size limit.'
+      : saved?.stopReason === 'tab-closed' ? 'The tab was closed.' : ''],
+    'other-tab': ['Recording another tab', 'Stop it to record this one.'],
+    unsupported: ['Can\'t record this page', 'Open a regular web page first.'],
   }[state];
   $('recBar').dataset.state = state;
-  $('recText').textContent = text;
-  $('recText').hidden = state === 'unsupported';
+  document.body.toggleAttribute('data-recording', state === 'recording' || state === 'starting');
+  $('recTitle').textContent = copy[0];
+  $('recText').textContent = copy[1];
   $('recStart').hidden = !['idle', 'saved', 'unsupported'].includes(state);
   $('recStart').disabled = state === 'unsupported';
   $('recStart').title = state === 'unsupported' ? 'Can\'t record this page' : '';
@@ -412,7 +408,7 @@ $('recStart').addEventListener('click', async () => {
     paintRec();
   }
 });
-$('recStop').append(icon('stop'), 'Stop');
+$('recStop').append(icon('stop'), 'Stop and save');
 $('recStop').addEventListener('click', async () => {
   const res = await send({ type: 'stopRecording' });
   if (!res.ok) showError($('topError'), res.error ?? UNREACHABLE);
@@ -437,7 +433,7 @@ $('recAllow').addEventListener('click', async () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && (changes.recording || changes.recordingEnded)) refreshRec();
 });
-$('openRecordings').append(icon('play'));
+$('recListIcon').replaceWith(icon('play'));
 $('openRecordings').addEventListener('click', () => { chrome.tabs.create({ url: chrome.runtime.getURL('src/recordings/viewer.html') }); window.close(); });
 // Only a running recording has a clock to update.
 setInterval(() => { if (rec.session) paintRec(); }, 1000);
@@ -458,7 +454,7 @@ $('searchBox').addEventListener('mousedown', e => {
   if (e.target === e.currentTarget || e.target.closest('svg')) { e.preventDefault(); $('search').focus(); }
 });
 $('noMatchClear').addEventListener('click', clearSearch);
-$('pauseAll').append(icon('pause'), 'Pause mocks');
+$('pauseAll').append(icon('pause'), 'Pause all');
 $('pauseAll').addEventListener('click', e => runFromHeader(e.currentTarget, () => mutate({ type: 'disableAllMocks' })));
 $('removeOverrides').append(icon('trash'), 'Remove all');
 $('removeOverrides').addEventListener('click', () => removeOverrides(Object.keys(context.overrides ?? {})));
@@ -479,9 +475,11 @@ function selectTab(name) {
   tab = name;
   if (lastView) paint(lastView);
 }
+for (const node of $('tabs').querySelectorAll('.ti')) node.replaceChildren(icon(node.dataset.icon));
 for (const button of $('tabs').querySelectorAll('.tab')) button.addEventListener('click', () => selectTab(button.dataset.tab));
 $('tabs').addEventListener('keydown', e => {
-  const next = { ArrowLeft: tab === 'requests' ? 'overrides' : 'requests', ArrowRight: tab === 'requests' ? 'overrides' : 'requests', Home: 'requests', End: 'overrides' }[e.key];
+  const at = TABS.indexOf(tab);
+  const next = { ArrowLeft: TABS[(at + 2) % 3], ArrowRight: TABS[(at + 1) % 3], Home: TABS[0], End: TABS[2] }[e.key];
   if (!next) return;
   e.preventDefault();
   selectTab(next);

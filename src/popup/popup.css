@@ -8,36 +8,20 @@
 body { display: flex; flex-direction: column; width: 480px; max-height: 600px; margin: 0; background: var(--surface); color: var(--text); font: 13px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-header { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; border-bottom: 1px solid var(--divider); }
+header { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 14px 4px; }
 h1 { margin: 0; font-size: 13px; font-weight: 700; }
 .mark { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #2dd4bf, #0f766e); display: grid; place-items: center; color: #ffffff; }
 .version { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.count.on { color: var(--mock); font-weight: 600; }
 .btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--control); background: var(--surface-2); color: var(--text); font: inherit; white-space: nowrap; cursor: pointer; }
 .btn:hover:not(:disabled) { background: var(--hover); }
 .btn:disabled { opacity: .5; cursor: default; }
 .push { margin-left: auto; }
 .btn.icon { width: 30px; padding: 0; justify-content: center; }
-.recbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider); font-size: 12px; }
-.recbar #recText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.recbar .btn.push { margin-left: 0; }
-.rec-dot { display: none; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--muted); }
-.recbar[data-state="starting"] .rec-dot, .recbar[data-state="recording"] .rec-dot, .recbar[data-state="saved"] .rec-dot { display: block; }
-.recbar[data-state="recording"] .rec-dot { background: var(--err); animation: rec-pulse 1.2s ease-in-out infinite; }
-.recbar[data-state="starting"] .rec-dot { animation: rec-pulse .6s ease-in-out infinite; }
-.recbar[data-state="saved"] .rec-dot { background: var(--get); }
-.recbar[data-state="recording"] #recText { color: var(--err); font-weight: 600; font-variant-numeric: tabular-nums; }
-@keyframes rec-pulse { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .rec-dot { animation: none !important; } }
 .banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider); background: var(--mock-soft); font-size: 12px; overflow-wrap: anywhere; }
 
 body > :not(main) { flex-shrink: 0; }
 main, .panel { display: flex; flex-direction: column; min-height: 0; }
-.tabs { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--divider); }
-.tab { height: 36px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
-.tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); }
-.tab b { margin-left: 4px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
 .ov .info .name, .ov .info .url { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .ov .info .name { font: 600 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .ov .edit:hover { color: var(--err); border-color: var(--err); }
@@ -90,8 +74,49 @@ mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: in
 .nomatch { padding: 28px 24px 24px; text-align: center; color: var(--muted); }
 .nomatch p { margin: 0 0 12px; }
 .nomatch .title { margin-bottom: 4px; color: var(--text); font-weight: 700; overflow-wrap: anywhere; }
-footer { display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--divider); background: var(--bg); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+footer { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--divider); background: var(--bg); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .empty .btn { margin-top: 12px; }
 .env { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .env select { max-width: 200px; height: 28px; padding: 0 6px; border: 1px solid var(--control); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Three feature tabs: each owns its own section header and action. */
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 4px 14px 10px; padding: 3px; border: 1px solid var(--divider); border-radius: 10px; background: var(--bg); }
+.tab { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { background: var(--surface-2); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.tab b { min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--hover); color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tab[aria-selected="true"] b { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.ti { display: grid; place-items: center; }
+body[data-recording] #recIcon { color: var(--err); animation: rec-pulse 1.2s ease-in-out infinite; }
+.sec { display: flex; align-items: center; gap: 10px; padding: 0 14px 8px; }
+.sec .t { min-width: 0; }
+.sec b { display: block; font-size: 13px; }
+.sec small { color: var(--muted); font-size: 12px; }
+.sec .btn { margin-left: auto; }
+.envrow { padding: 0 14px 6px; color: var(--muted); font-size: 12px; }
+.env { margin-left: 0; }
+.btn.primary { border-color: var(--accent); background: var(--accent); color: #07201d; font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+.btn.danger { border-color: var(--err); background: var(--err); color: #2a0707; font-weight: 700; }
+.btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--err) 85%, #fff); }
+.btn.lg { height: 40px; padding: 0 22px; border-radius: 10px; font-size: 14px; font-weight: 700; }
+#panel-record { min-height: 300px; }
+.hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px 28px; text-align: center; color: var(--muted); }
+.hero p { margin: 0; }
+.hero .title { color: var(--text); font-size: 15px; font-weight: 700; }
+.ring { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--err-soft); }
+.rec-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--err); }
+.hero[data-state="saved"] .rec-dot { background: var(--get); }
+.hero[data-state="saved"] .ring { background: color-mix(in srgb, var(--get) 14%, transparent); }
+.hero[data-state="unsupported"] .ring, .hero[data-state="other-tab"] .ring { background: var(--surface-2); }
+.hero[data-state="unsupported"] .rec-dot, .hero[data-state="other-tab"] .rec-dot { background: var(--muted); }
+.hero[data-state="starting"] .rec-dot, .hero[data-state="recording"] .rec-dot { animation: rec-pulse 1.2s ease-in-out infinite; }
+.hero[data-state="recording"] #recText { color: var(--err); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hero #recText:empty { display: none; }
+@keyframes rec-pulse { 50% { opacity: .25; } }
+.linkrow { display: flex; align-items: center; gap: 8px; margin: 0 14px 12px; padding: 10px 12px; border: 1px solid var(--divider); border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.linkrow:hover { background: var(--hover); }
+.linkrow .go { margin-left: auto; color: var(--accent); }
+.linkrow:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .rec-dot, #recIcon { animation: none !important; } }
