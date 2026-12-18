@@ -1,7 +1,12 @@
+import { stringPairs } from './recording.js';
+
 // Pure rules for the background's recording session. Session (chrome.storage.session key
 // `recording`): { id, tabId, origins: [origin], startedAt, bytes, stopReason: null }.
+// The last one to end stays under `recordingEnded`: { id, tabId, origins, stopReason, at }.
 
 export const MAX_RECORDING_BYTES = 200 * 1024 * 1024;
+// The recorder batches up to 1 s and requests report on completion, so chunks still arrive after Stop.
+export const TAIL_GRACE_MS = 3000;
 
 const BRIDGE = 'src/content/mock-bridge.js';
 const pattern = origin => `${origin}/*`;
@@ -17,7 +22,7 @@ export function scriptRegistrations(mockSites, session) {
   const bridgeOnly = all.filter(o => !rec.includes(o));
   if (bridgeOnly.length) out.unshift({ id: 'fw-bridge', js: [BRIDGE], matches: bridgeOnly.map(pattern), runAt: 'document_start', allFrames: true });
   // allFrames so iframes still get the bridge; recorder.js does nothing outside the top frame.
-  if (rec.length) out.push({ id: 'fw-rec', js: ['src/content/recorder.js', BRIDGE], matches: rec.map(pattern), runAt: 'document_start', allFrames: true });
+  if (rec.length) out.push({ id: 'fw-rec', js: ['src/content/recorder.js', BRIDGE], matches: rec.map(pattern), runAt: 'document_start', allFrames: true, persistAcrossSessions: false });
   return out;
 }
 
@@ -47,12 +52,32 @@ export function nextSession(session, event) {
 export const isRecordingSender = (session, sender) => Boolean(session)
   && sender?.tab?.id === session.tabId && sender.frameId === 0 && session.origins.includes(originOf(sender.url));
 
+export const endedRecord = ({ id, tabId, origins }, stopReason, at) => ({ id, tabId, origins, stopReason, at });
+
+// Where a recChunk goes: 'live' (the running recording), 'tail' (the one that just ended: store it,
+// then tell the recorder to stop) or null (drop it). The id keeps an old page's late flush out of a new recording.
+export function chunkTarget(session, ended, id, sender, now) {
+  if (!id) return null;
+  if (session?.id === id && isRecordingSender(session, sender)) return 'live';
+  // A size stop is a hard cap: nothing more goes in.
+  if (ended?.id === id && ended.stopReason !== 'size' && now - ended.at < TAIL_GRACE_MS && isRecordingSender(ended, sender)) return 'tail';
+  return null;
+}
+
+const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const timed = x => isObj(x) && Number.isFinite(x.at);
+
 // Inverse of packRecording, for storing an imported recording.
+// Imported files are untrusted: an item without the time the viewer sorts by rejects the file.
 export function chunksOf(rec) {
-  const list = key => (Array.isArray(rec[key]) ? rec[key] : []);
+  const list = (key, ok = timed) => {
+    const items = Array.isArray(rec[key]) ? rec[key] : [];
+    if (!items.every(ok)) throw new Error('Not a Fetchwing recording');
+    return items;
+  };
   return [
-    { kind: 'rrweb', events: list('events') },
-    ...list('requests').map(request => ({ kind: 'request', request })),
+    { kind: 'rrweb', events: list('events', e => isObj(e) && Number.isFinite(e.timestamp)) },
+    ...list('requests').map(r => ({ kind: 'request', request: { ...r, requestHeaders: stringPairs(r.requestHeaders), responseHeaders: stringPairs(r.responseHeaders) } })),
     ...list('console').map(entry => ({ kind: 'console', entry })),
     ...list('storage').map(snapshot => ({ kind: 'storage', snapshot })),
     ...list('gaps').map(gap => ({ kind: 'gap', gap })),

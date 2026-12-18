@@ -169,9 +169,10 @@ export function matchRanges(text, query) {
 }
 
 // The record bar: what the popup offers for the current tab.
-export function recordBar(session, tab, now, hasAccess) {
+// ended: the last recording to end ({ stopReason }), so the popup can say why it stopped.
+export function recordBar(session, tab, now, hasAccess, ended = null) {
   const seconds = session ? Math.max(0, Math.floor((now - session.startedAt) / 1000)) : 0;
-  const bar = { mode: 'idle', elapsed: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, allowSite: false, needsGrant: !hasAccess, stopReason: session?.stopReason ?? null };
+  const bar = { mode: 'idle', elapsed: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, allowSite: false, needsGrant: !hasAccess, stopReason: session ? null : ended?.stopReason ?? null };
   if (session && session.tabId !== tab?.id) return { ...bar, mode: 'other-tab' };
   if (session) {
     const origin = isWebOrigin(tab.url) ? new URL(tab.url).origin : null;

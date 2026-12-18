@@ -64,10 +64,11 @@ export function openRecordingStore(idb = indexedDB) {
 // twice never mixes chunks. A failed write leaves nothing behind. Returns the new id.
 export async function saveRecording(store, rec) {
   if (!rec?.meta || typeof rec.meta !== 'object' || typeof rec.meta.startedAt !== 'number') throw new Error('Not a Fetchwing recording');
+  const chunks = chunksOf(rec);
   const id = crypto.randomUUID();
   try {
     await store.create({ ...rec.meta, id });
-    await store.append(id, chunksOf(rec));
+    await store.append(id, chunks);
   } catch (err) {
     await store.remove(id).catch(() => {});
     throw err;

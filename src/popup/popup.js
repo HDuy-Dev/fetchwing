@@ -344,10 +344,10 @@ function clearSearch() {
 }
 
 // Recording controls. The permission request must run inside the click handler (user gesture).
-let rec = { session: null, tab: null, access: false };
+let rec = { session: null, ended: null, tab: null, access: false };
 
 function paintRec() {
-  const bar = recordBar(rec.session, rec.tab, Date.now(), rec.access);
+  const bar = recordBar(rec.session, rec.tab, Date.now(), rec.access, rec.ended);
   const text = {
     idle: 'The page reloads, then everything you do is recorded.',
     recording: `Recording ${bar.elapsed}`,
@@ -364,9 +364,9 @@ function paintRec() {
 }
 
 async function refreshRec() {
-  const [{ session }, [active]] = await Promise.all([send({ type: 'recordingState' }), chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])]);
+  const [{ session, ended }, [active]] = await Promise.all([send({ type: 'recordingState' }), chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])]);
   const origin = (() => { try { return new URL(active.url).origin; } catch { return null; } })();
-  rec = { session: session ?? null, tab: active ? { id: active.id, url: active.url } : null, access: await hasAccess(origin) };
+  rec = { session: session ?? null, ended: ended ?? null, tab: active ? { id: active.id, url: active.url } : null, access: await hasAccess(origin) };
   paintRec();
 }
 
@@ -377,6 +377,7 @@ $('recStart').append(icon('recordOff'), 'Record');
 $('recStart').addEventListener('click', async () => {
   clearErrors();
   const { tab: t } = rec;
+  if (!t) return; // state not loaded yet
   if (!recordBar(rec.session, t, Date.now(), rec.access).needsGrant) {
     const res = await send({ type: 'startRecording', tabId: t.id, url: t.url });
     if (!res.ok) return showError($('topError'), res.error ?? UNREACHABLE);

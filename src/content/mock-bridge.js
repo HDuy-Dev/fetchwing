@@ -34,10 +34,12 @@
   const postRecording = () => {
     if (recording !== null) window.postMessage({ source: 'fetchwing-bridge', type: 'recording', on: recording }, '*');
   };
-  const setRecording = on => {
+  // id: the recording the background named; the recorder sends it with every chunk.
+  const setRecording = (on, id = null) => {
     recording = on;
     window.__fetchwingRecordingOn = on; // for a recorder.js that loads after this
-    window.dispatchEvent(new CustomEvent('fetchwing-recording', { detail: { on } }));
+    window.__fetchwingRecordingId = id;
+    window.dispatchEvent(new CustomEvent('fetchwing-recording', { detail: { on, id } }));
     postRecording();
   };
   // The page hooks switch off for good if not told soon, so ask at once.
@@ -46,9 +48,12 @@
     const off = () => setRecording(false);
     try {
       chrome.runtime.sendMessage({ type: 'recHello', url: location.href, title: document.title })
-        .then(reply => setRecording(reply?.recording === true), off);
+        .then(reply => (reply?.recording === true ? setRecording(true, reply.id) : off()), off);
     } catch { off(); /* extension reloaded */ }
   }
+
+  // The recorder was told to stop (Stop, size cap): switch the page hooks off too.
+  window.addEventListener('fetchwing-rec-stop', () => { if (recording) setRecording(false); });
 
   // The page runtime may start after our first post; resend when it says so.
   window.addEventListener('message', event => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scriptRegistrations, nextSession, isRecordingSender, chunksOf, MAX_RECORDING_BYTES } from '../src/lib/recording-session.js';
+import { scriptRegistrations, nextSession, isRecordingSender, chunksOf, chunkTarget, endedRecord, MAX_RECORDING_BYTES, TAIL_GRACE_MS } from '../src/lib/recording-session.js';
 import { packRecording } from '../src/lib/recording.js';
 
 const session = { id: 'r1', tabId: 7, origins: ['https://a.test'], startedAt: 100, bytes: 0, stopReason: null };
@@ -23,6 +23,8 @@ test('recording adds its origins to bridge/main and registers fw-rec for them on
   assert.deepEqual(regs['fw-bridge'].matches, ['https://m.test/*']);
   assert.deepEqual(regs['fw-rec'].matches, ['https://a.test/*']);
   assert.equal(regs['fw-rec'].runAt, 'document_start');
+  // Nothing is registered permanently.
+  assert.equal(regs['fw-rec'].persistAcrossSessions, false);
 });
 
 test('fw-rec loads recorder.js before mock-bridge.js, in every frame', () => {
@@ -93,7 +95,7 @@ test('only the recording tab top frame on a recorded origin counts as the record
 test('chunksOf turns a packed recording back into chunks', () => {
   const chunks = [
     { kind: 'rrweb', events: [{ timestamp: 1 }, { timestamp: 2 }] },
-    { kind: 'request', request: { at: 3 } },
+    { kind: 'request', request: { at: 3, requestHeaders: [['a', '1']], responseHeaders: [] } },
     { kind: 'console', entry: { at: 4 } },
     { kind: 'storage', snapshot: { at: 5 } },
     { kind: 'gap', gap: { at: 6, url: 'u' } },
@@ -102,4 +104,38 @@ test('chunksOf turns a packed recording back into chunks', () => {
   const rec = packRecording({ id: 'r1' }, chunks);
   assert.deepEqual(packRecording({ id: 'r1' }, chunksOf(rec)), rec);
   assert.deepEqual(chunksOf({}), [{ kind: 'rrweb', events: [] }]);
+});
+
+test('chunksOf rejects malformed imported items instead of failing later', () => {
+  for (const bad of [{ events: [null] }, { events: [{ timestamp: 'x' }] }, { requests: [null] }, { requests: [{ at: 'no' }] }, { console: [{}] }]) {
+    assert.throws(() => chunksOf(bad), /Not a Fetchwing recording/);
+  }
+  const chunks = chunksOf({ events: [{ timestamp: 1 }], requests: [{ at: 2, requestHeaders: 'x' }] });
+  assert.deepEqual(chunks[1], { kind: 'request', request: { at: 2, requestHeaders: [], responseHeaders: [] } }, 'headers become lists');
+  assert.doesNotThrow(() => packRecording({ id: 'x' }, chunks));
+});
+
+test('endedRecord keeps what the tail check and the popup need', () => {
+  assert.deepEqual(endedRecord(session, 'size', 900), { id: 'r1', tabId: 7, origins: ['https://a.test'], stopReason: 'size', at: 900 });
+});
+
+test('chunkTarget: live only for the running id from the recording sender', () => {
+  const top = { tab: { id: 7 }, frameId: 0, url: 'https://a.test/x' };
+  assert.equal(chunkTarget(session, null, 'r1', top, 0), 'live');
+  assert.equal(chunkTarget(session, null, 'old', top, 0), null, 'an old page flush stays out of a new recording');
+  assert.equal(chunkTarget(session, null, undefined, top, 0), null);
+  assert.equal(chunkTarget(session, null, 'r1', { ...top, frameId: 1 }, 0), null);
+});
+
+test('chunkTarget: tail of the ended recording within the grace window only', () => {
+  const top = { tab: { id: 7 }, frameId: 0, url: 'https://a.test/x' };
+  const ended = endedRecord(session, null, 1000);
+  assert.equal(TAIL_GRACE_MS, 3000);
+  assert.equal(chunkTarget(null, ended, 'r1', top, 1000 + 2999), 'tail');
+  assert.equal(chunkTarget(null, ended, 'r1', top, 1000 + 3000), null);
+  assert.equal(chunkTarget(null, ended, 'r2', top, 1001), null);
+  assert.equal(chunkTarget(null, ended, 'r1', { ...top, tab: { id: 8 } }, 1001), null);
+  const next = { ...session, id: 'r2' };
+  assert.equal(chunkTarget(next, ended, 'r1', top, 1001), 'tail', 'a quick restart still keeps the old tail in the old recording');
+  assert.equal(chunkTarget(null, endedRecord(session, 'size', 1000), 'r1', top, 1001), null, 'size is a hard stop');
 });

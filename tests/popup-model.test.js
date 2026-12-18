@@ -271,3 +271,15 @@ test('recordBar: the Web Store is unsupported', () => {
     assert.equal(recordBar(null, { id: 1, url }, 0, true).mode, 'unsupported');
   }
 });
+
+test('recordBar: a size stop shows when idle, not once a new recording runs', () => {
+  const tab = { id: 1, url: 'https://app.test/x' };
+  const ended = { id: 'r1', tabId: 1, origins: ['https://app.test'], stopReason: 'size', at: 5 };
+  const idle = recordBar(null, tab, 10, true, ended);
+  assert.equal(idle.mode, 'idle');
+  assert.equal(idle.stopReason, 'size');
+  assert.equal(recordBar(null, tab, 10, true, { ...ended, stopReason: null }).stopReason, null);
+  const session = { id: 'r2', tabId: 1, origins: ['https://app.test'], startedAt: 8, stopReason: null };
+  assert.equal(recordBar(session, tab, 10, true, ended).stopReason, null);
+  assert.equal(recordBar(null, tab, 10, true).stopReason, null);
+});

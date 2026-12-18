@@ -100,6 +100,12 @@ test('saveRecording rejects a meta without a numeric startedAt and writes nothin
   }
 });
 
+test('saveRecording rejects malformed items with the import message and writes nothing', async () => {
+  const store = fakeStore();
+  await assert.rejects(saveRecording(store, { meta: { startedAt: 1 }, requests: [null] }), /^Error: Not a Fetchwing recording$/);
+  assert.deepEqual(store.calls, []);
+});
+
 test('saveRecording removes a half-written recording when a write fails', async () => {
   const store = fakeStore({ failAppend: true });
   await assert.rejects(saveRecording(store, { meta: { startedAt: 1 } }), /quota/);

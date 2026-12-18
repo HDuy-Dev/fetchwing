@@ -10,11 +10,11 @@ function loadBridge({ iframe = false, helloThrows = false } = {}) {
   let changeListener;
   let answerHello;
   const posted = [];
-  const listeners = [];
+  const listeners = {};
   const events = [];
   const window = {
     postMessage: data => posted.push(data),
-    addEventListener: (type, fn) => listeners.push(fn),
+    addEventListener: (type, fn) => (listeners[type] ||= []).push(fn),
     dispatchEvent: e => events.push({ type: e.type, detail: e.detail }),
   };
   window.top = iframe ? {} : window;
@@ -39,11 +39,12 @@ function loadBridge({ iframe = false, helloThrows = false } = {}) {
   const location = { href: 'https://a.test/page' };
   const document = { title: 'Page' };
   vm.runInNewContext(source, { window, chrome, CustomEvent, location, document });
-  const sendReady = () => listeners.forEach(fn => fn({ source: window, data: { source: 'fetchwing-main', type: 'ready' } }));
-  const dispatch = event => listeners.forEach(fn => fn({ source: window, ...event }));
+  const fire = (type, event) => (listeners[type] || []).forEach(fn => fn(event));
+  const sendReady = () => fire('message', { source: window, data: { source: 'fetchwing-main', type: 'ready' } });
+  const dispatch = event => fire('message', { source: window, ...event });
   const change = changes => changeListener(changes, 'local');
   return {
-    posted, forwarded, runtime, dispatch, sendReady, change, resolveStorage: value => resolveGet(value),
+    posted, forwarded, runtime, dispatch, fire, sendReady, change, resolveStorage: value => resolveGet(value),
     window, events, hellos, answerHello: reply => answerHello.resolve(reply), failHello: err => answerHello.reject(err),
   };
 }
@@ -99,11 +100,12 @@ const recEvents = (b, type) => b.events.filter(e => e.type === type);
 test('bridge asks the background once at load and relays recording on', async () => {
   const b = loadBridge();
   assert.deepEqual(JSON.parse(JSON.stringify(b.hellos)), [{ type: 'recHello', url: 'https://a.test/page', title: 'Page' }]);
-  b.answerHello({ recording: true });
+  b.answerHello({ recording: true, id: 'r1' });
   await tick();
   assert.deepEqual(recPosts(b), [true]);
-  assert.deepEqual(JSON.parse(JSON.stringify(recEvents(b, 'fetchwing-recording'))), [{ type: 'fetchwing-recording', detail: { on: true } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(recEvents(b, 'fetchwing-recording'))), [{ type: 'fetchwing-recording', detail: { on: true, id: 'r1' } }]);
   assert.equal(b.window.__fetchwingRecordingOn, true);
+  assert.equal(b.window.__fetchwingRecordingId, 'r1', 'for a recorder that loads after the answer');
   b.sendReady();
   assert.deepEqual(recPosts(b), [true, true], 'resent when the page runtime starts late');
   b.dispatch({ data: recItem });
@@ -141,4 +143,16 @@ test('iframes get recording off without asking', () => {
   assert.deepEqual(recPosts(b), [false]);
   b.dispatch({ data: recItem });
   assert.deepEqual(recEvents(b, 'fetchwing-rec'), []);
+});
+
+test('when the recorder stops, the bridge turns the page hooks off', async () => {
+  const b = loadBridge();
+  b.answerHello({ recording: true, id: 'r1' });
+  await tick();
+  b.fire('fetchwing-rec-stop', {});
+  assert.deepEqual(recPosts(b), [true, false]);
+  b.dispatch({ data: recItem });
+  assert.deepEqual(recEvents(b, 'fetchwing-rec'), [], 'nothing forwarded after stop');
+  b.fire('fetchwing-rec-stop', {});
+  assert.deepEqual(recPosts(b), [true, false], 'only once');
 });
