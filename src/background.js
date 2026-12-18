@@ -13,8 +13,13 @@ import { createImageSync } from './lib/image-sync.js';
 import { openImageStore } from './lib/image-store.js';
 import { createSyncer } from './lib/sync.js';
 import { openEditorTab } from './lib/editor-window.js';
+import { scriptRegistrations, nextSession, isRecordingSender, chunksOf } from './lib/recording-session.js';
+import { openRecordingStore } from './lib/recording-store.js';
+import { packRecording } from './lib/recording.js';
 
-const SCRIPT_IDS = ['fw-bridge', 'fw-main'];
+const SCRIPT_IDS = ['fw-bridge', 'fw-main', 'fw-rec'];
+const BADGE_COLOR = '#d9480f';
+const REC_BADGE_COLOR = '#c92a2a';
 let nextRuleId = 1000;
 const inFlight = new Map(); // send key (msg.key ?? requestId) -> AbortController
 
@@ -45,7 +50,7 @@ async function publishMocks(ws) {
   await chrome.storage.local.set({ activeMocks });
   const on = activeMocks.length + Object.keys(await getOverrides()).length;
   await chrome.action.setBadgeText({ text: on ? String(on) : '' });
-  await chrome.action.setBadgeBackgroundColor({ color: '#d9480f' });
+  await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
 }
 
 // ---------- Drive sync ----------
@@ -117,16 +122,72 @@ async function getMockSites() {
   return mockSites || [];
 }
 
-async function syncContentScripts(origins) {
+async function syncContentScripts() {
   const registered = await chrome.scripting.getRegisteredContentScripts({ ids: SCRIPT_IDS });
   if (registered.length) await chrome.scripting.unregisterContentScripts({ ids: registered.map(s => s.id) });
-  if (!origins.length) return;
-  const matches = origins.map(o => `${o}/*`);
-  await chrome.scripting.registerContentScripts([
-    { id: 'fw-bridge', js: ['src/content/mock-bridge.js'], matches, runAt: 'document_start', allFrames: true },
-    { id: 'fw-main', js: ['src/content/mock-main.js'], matches, runAt: 'document_start', allFrames: true, world: 'MAIN' },
-  ]);
+  const regs = scriptRegistrations(await getMockSites(), await getSession());
+  if (regs.length) await chrome.scripting.registerContentScripts(regs);
 }
+
+// ---------- Recording ----------
+
+const recordings = openRecordingStore();
+
+async function getSession() {
+  const { recording } = await chrome.storage.session.get('recording');
+  return recording || null;
+}
+
+// null text falls back to the global (mock count) badge.
+async function setTabBadge(tabId, text, color) {
+  try {
+    await chrome.action.setBadgeText({ tabId, text });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color });
+  } catch { /* tab already closed */ }
+}
+const setRecBadge = tabId => setTabBadge(tabId, 'REC', REC_BADGE_COLOR);
+
+// Call inside enqueue. stopReason null means the user pressed Stop.
+async function endRecording(session, stopReason) {
+  await recordings.finish(session.id, { endedAt: Date.now(), stopReason });
+  await chrome.storage.session.remove('recording');
+  await syncContentScripts();
+  await setTabBadge(session.tabId, null, BADGE_COLOR);
+}
+
+// Call inside enqueue. Applies an event to the stored session and stores its chunks.
+async function applyRecordingEvent(session, event) {
+  const next = nextSession(session, event);
+  if (next.chunks.length) await recordings.append(session.id, next.chunks);
+  if (next.stop) await endRecording(next.session, next.stop);
+  else await chrome.storage.session.set({ recording: next.session });
+  return next;
+}
+
+async function stopRecording() {
+  await enqueue(async () => {
+    const session = await getSession();
+    if (session) await endRecording(session, null);
+  });
+}
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (!changeInfo.url && changeInfo.status !== 'loading') return;
+  enqueue(async () => {
+    const session = await getSession();
+    if (session?.tabId !== tabId) return;
+    // Chrome clears tab-specific badge values when the tab navigates.
+    if (changeInfo.status === 'loading') await setRecBadge(tabId);
+    if (changeInfo.url) await applyRecordingEvent(session, { type: 'navigated', url: changeInfo.url, at: Date.now() });
+  });
+});
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  enqueue(async () => {
+    const session = await getSession();
+    if (session?.tabId === tabId) await applyRecordingEvent(session, { type: 'tabClosed' });
+  });
+});
 
 // Pages already open don't get registered scripts until reloaded.
 async function injectIntoOpenTabs(origin) {
@@ -145,20 +206,22 @@ function originOf(url) {
 // Signs out first, so nothing cleared here is deleted from the Drive file too.
 async function clearData() {
   clearTimeout(syncTimer);
+  await stopRecording();
   if (syncEnabled) await syncer.signOut();
   const fresh = emptyWorkspace();
   await enqueue(async () => {
     const images = openImageStore();
     for (const record of await images.all()) await images.remove(record.id);
+    await recordings.clear();
     await chrome.storage.session.clear();
     await chrome.storage.local.clear();
     await chrome.storage.local.set({ workspace: fresh, mockSites: [], overrides: {} });
   });
   await publishMocks(fresh);
-  await syncContentScripts([]);
+  await syncContentScripts();
 }
 
-async function handle(msg) {
+async function handle(msg, sender) {
   switch (msg?.type) {
     case 'getWorkspace': {
       const [workspace, mockSites] = await Promise.all([readWorkspace(), getMockSites()]);
@@ -249,7 +312,7 @@ async function handle(msg) {
         await chrome.storage.local.set({ mockSites: next });
         return next;
       });
-      await syncContentScripts(sites);
+      await syncContentScripts();
       await injectIntoOpenTabs(origin);
       return { ok: true, mockSites: sites };
     }
@@ -270,20 +333,83 @@ async function handle(msg) {
     case 'clearData':
       await clearData();
       return { ok: true };
+    // The popup asks for host permission on the tab's origin before sending this.
+    case 'startRecording': {
+      const origin = originOf(msg.url);
+      const tab = await chrome.tabs.get(msg.tabId).catch(() => null);
+      // Content script match patterns only take http(s) here.
+      if (!/^https?:/.test(origin) || !tab) return { ok: false, error: 'Cannot record this tab' };
+      await stopRecording();
+      const startedAt = Date.now();
+      const id = crypto.randomUUID();
+      await enqueue(async () => {
+        await recordings.create({ id, name: `${tab.title || origin} ${new Date(startedAt).toLocaleString()}`, origin, startedAt, endedAt: null, stopReason: null });
+        await chrome.storage.session.set({ recording: { id, tabId: msg.tabId, origins: [origin], startedAt, bytes: 0, stopReason: null } });
+        await syncContentScripts();
+      });
+      await setRecBadge(msg.tabId);
+      await chrome.tabs.reload(msg.tabId);
+      return { ok: true, id };
+    }
+    case 'stopRecording':
+      await stopRecording();
+      return { ok: true };
+    case 'recordingState':
+      return { session: await getSession() };
+    case 'recHello':
+      return { recording: isRecordingSender(await getSession(), sender) };
+    case 'recChunk':
+      return enqueue(async () => {
+        const session = await getSession();
+        if (!isRecordingSender(session, sender) || !Array.isArray(msg.chunks)) return { stop: true };
+        const next = await applyRecordingEvent(session, { type: 'chunks', chunks: msg.chunks, size: JSON.stringify(msg.chunks).length });
+        return next.stop ? { stop: true } : { ok: true };
+      });
+    case 'recAddOrigin': {
+      const origin = originOf(msg.origin);
+      if (!/^https?:/.test(origin)) return { ok: false, error: 'Invalid site' };
+      const ok = await enqueue(async () => {
+        const session = await getSession();
+        if (!session) return false;
+        await applyRecordingEvent(session, { type: 'addOrigin', origin });
+        await syncContentScripts();
+        return true;
+      });
+      return ok ? { ok: true } : { ok: false, error: 'Not recording' };
+    }
+    case 'listRecordings':
+      return { ok: true, recordings: await recordings.list() };
+    case 'loadRecording': {
+      const found = await recordings.load(msg.id);
+      return found ? { ok: true, recording: packRecording(found.meta, found.chunks) } : { ok: false, error: 'Recording not found' };
+    }
+    case 'deleteRecording':
+      if ((await getSession())?.id === msg.id) await stopRecording();
+      await recordings.remove(msg.id);
+      return { ok: true };
+    case 'saveImportedRecording': {
+      const rec = msg.recording;
+      if (!rec?.meta || typeof rec.meta !== 'object') return { ok: false, error: 'Not a Fetchwing recording' };
+      // A new id, so importing the same file twice never mixes chunks.
+      const id = crypto.randomUUID();
+      await recordings.create({ ...rec.meta, id });
+      await recordings.append(id, chunksOf(rec));
+      return { ok: true, id };
+    }
     default:
       return { ok: false, error: 'unknown_message' };
   }
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  handle(msg).then(sendResponse, err => sendResponse({ ok: false, error: String(err?.message || err) }));
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  handle(msg, sender).then(sendResponse, err => sendResponse({ ok: false, error: String(err?.message || err) }));
   return true;
 });
 
 async function startup() {
   const ws = await readWorkspace();
   await publishMocks(ws);
-  await syncContentScripts(await getMockSites());
+  await syncContentScripts();
   if (syncEnabled) {
     await chrome.alarms.create(SYNC_ALARM, { periodInMinutes: 5 });
     syncer.round();

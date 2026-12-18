@@ -1,0 +1,105 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { scriptRegistrations, nextSession, isRecordingSender, chunksOf, MAX_RECORDING_BYTES } from '../src/lib/recording-session.js';
+import { packRecording } from '../src/lib/recording.js';
+
+const session = { id: 'r1', tabId: 7, origins: ['https://a.test'], startedAt: 100, bytes: 0, stopReason: null };
+const byId = regs => Object.fromEntries(regs.map(r => [r.id, r]));
+
+test('no session: only mock sites get bridge and main', () => {
+  const regs = byId(scriptRegistrations(['https://m.test'], null));
+  assert.deepEqual(Object.keys(regs).sort(), ['fw-bridge', 'fw-main']);
+  assert.deepEqual(regs['fw-bridge'].matches, ['https://m.test/*']);
+  assert.deepEqual(regs['fw-main'].matches, ['https://m.test/*']);
+  assert.equal(regs['fw-main'].world, 'MAIN');
+  assert.deepEqual(scriptRegistrations([], null), []);
+});
+
+test('recording adds its origins to bridge/main and registers fw-rec for them only', () => {
+  const regs = byId(scriptRegistrations(['https://m.test', 'https://a.test'], session));
+  assert.deepEqual(regs['fw-main'].matches, ['https://m.test/*', 'https://a.test/*']);
+  assert.equal(regs['fw-main'].allFrames, true);
+  // fw-rec carries the bridge for recording origins, so the two registrations never overlap
+  assert.deepEqual(regs['fw-bridge'].matches, ['https://m.test/*']);
+  assert.deepEqual(regs['fw-rec'].matches, ['https://a.test/*']);
+  assert.equal(regs['fw-rec'].runAt, 'document_start');
+});
+
+test('fw-rec loads recorder.js before mock-bridge.js, in every frame', () => {
+  const regs = byId(scriptRegistrations([], session));
+  assert.equal(regs['fw-bridge'], undefined);
+  // Order within one js array is guaranteed; the recorder must listen before the bridge forwards items.
+  assert.deepEqual(regs['fw-rec'].js, ['src/content/recorder.js', 'src/content/mock-bridge.js']);
+  // The bridge must still reach iframes; recorder.js itself only acts in the top frame.
+  assert.equal(regs['fw-rec'].allFrames, true);
+});
+
+test('chunks add up bytes; crossing MAX_RECORDING_BYTES stops with size', () => {
+  const chunks = [{ kind: 'console', entry: { at: 1, level: 'log', text: 'x' } }];
+  const a = nextSession(session, { type: 'chunks', chunks, size: 10 });
+  assert.equal(a.session.bytes, 10);
+  assert.deepEqual(a.chunks, chunks);
+  assert.equal(a.stop, null);
+  const b = nextSession({ ...session, bytes: MAX_RECORDING_BYTES - 5 }, { type: 'chunks', chunks, size: 10 });
+  assert.equal(b.stop, 'size');
+  assert.equal(b.session.stopReason, 'size');
+  assert.deepEqual(b.chunks, []);
+  assert.equal(MAX_RECORDING_BYTES, 200 * 1024 * 1024);
+});
+
+test('navigating to an origin without access adds a gap chunk', () => {
+  const r = nextSession(session, { type: 'navigated', url: 'https://b.test/page', at: 500 });
+  assert.deepEqual(r.chunks, [{ kind: 'gap', gap: { at: 500, url: 'https://b.test/page' } }]);
+  assert.equal(r.stop, null);
+});
+
+test('navigating within recorded origins adds nothing', () => {
+  const r = nextSession(session, { type: 'navigated', url: 'https://a.test/other', at: 500 });
+  assert.deepEqual(r.chunks, []);
+  assert.deepEqual(r.session, session);
+});
+
+test('addOrigin lets later pages of that origin record', () => {
+  const { session: s } = nextSession(session, { type: 'addOrigin', origin: 'https://b.test' });
+  assert.deepEqual(s.origins, ['https://a.test', 'https://b.test']);
+  assert.deepEqual(nextSession(s, { type: 'addOrigin', origin: 'https://b.test' }).session.origins, s.origins);
+  assert.deepEqual(nextSession(s, { type: 'navigated', url: 'https://b.test/x', at: 1 }).chunks, []);
+  assert.deepEqual(byId(scriptRegistrations([], s))['fw-rec'].matches, ['https://a.test/*', 'https://b.test/*']);
+});
+
+test('tab closed stops with tab-closed', () => {
+  const r = nextSession(session, { type: 'tabClosed' });
+  assert.equal(r.stop, 'tab-closed');
+  assert.equal(r.session.stopReason, 'tab-closed');
+});
+
+test('session survives a restart: nextSession is pure on the stored session', () => {
+  const stored = JSON.parse(JSON.stringify(session));
+  const event = { type: 'navigated', url: 'https://b.test/', at: 9 };
+  assert.deepEqual(nextSession(stored, event), nextSession(session, event));
+  assert.deepEqual(stored, session);
+});
+
+test('only the recording tab top frame on a recorded origin counts as the recorder', () => {
+  const top = { tab: { id: 7 }, frameId: 0, url: 'https://a.test/x' };
+  assert.equal(isRecordingSender(session, top), true);
+  assert.equal(isRecordingSender(null, top), false);
+  assert.equal(isRecordingSender(session, { ...top, frameId: 3 }), false);
+  assert.equal(isRecordingSender(session, { ...top, tab: { id: 8 } }), false);
+  assert.equal(isRecordingSender(session, { ...top, url: 'https://b.test/' }), false);
+  assert.equal(isRecordingSender(session, { frameId: 0, url: 'https://a.test/' }), false);
+});
+
+test('chunksOf turns a packed recording back into chunks', () => {
+  const chunks = [
+    { kind: 'rrweb', events: [{ timestamp: 1 }, { timestamp: 2 }] },
+    { kind: 'request', request: { at: 3 } },
+    { kind: 'console', entry: { at: 4 } },
+    { kind: 'storage', snapshot: { at: 5 } },
+    { kind: 'gap', gap: { at: 6, url: 'u' } },
+    { kind: 'segment', segment: { at: 7 } },
+  ];
+  const rec = packRecording({ id: 'r1' }, chunks);
+  assert.deepEqual(packRecording({ id: 'r1' }, chunksOf(rec)), rec);
+  assert.deepEqual(chunksOf({}), [{ kind: 'rrweb', events: [] }]);
+});

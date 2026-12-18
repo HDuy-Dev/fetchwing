@@ -1,0 +1,59 @@
+// Recordings in IndexedDB: `meta` holds one record per recording (keyPath id), `chunks`
+// holds { recordingId, chunk } in arrival order (autoIncrement, index recordingId).
+const DB_NAME = 'fetchwing-recordings';
+const META = 'meta';
+const CHUNKS = 'chunks';
+
+export function openRecordingStore(idb = indexedDB) {
+  let dbPromise;
+  const open = () => dbPromise ||= new Promise((resolve, reject) => {
+    const req = idb.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore(META, { keyPath: 'id' });
+      req.result.createObjectStore(CHUNKS, { autoIncrement: true }).createIndex('recordingId', 'recordingId');
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => { dbPromise = null; };
+      db.onversionchange = () => { db.close(); dbPromise = null; };
+      resolve(db);
+    };
+    req.onerror = () => { dbPromise = null; reject(req.error); };
+  });
+  // Requests made in fn have their results once the transaction completes.
+  const run = async (mode, fn) => {
+    const db = await open();
+    const tx = db.transaction([META, CHUNKS], mode);
+    const done = new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    fn(tx.objectStore(META), tx.objectStore(CHUNKS));
+    await done;
+  };
+  return {
+    create: meta => run('readwrite', m => m.put(meta)),
+    append: (id, chunks) => run('readwrite', (_, c) => { for (const chunk of chunks) c.add({ recordingId: id, chunk }); }),
+    finish: (id, patch) => run('readwrite', m => {
+      const req = m.get(id);
+      req.onsuccess = () => { if (req.result) m.put({ ...req.result, ...patch }); };
+    }),
+    async list() {
+      let req;
+      await run('readonly', m => { req = m.getAll(); });
+      return req.result.sort((a, b) => b.startedAt - a.startedAt);
+    },
+    async load(id) {
+      let meta, chunks;
+      await run('readonly', (m, c) => { meta = m.get(id); chunks = c.index('recordingId').getAll(id); });
+      return meta.result ? { meta: meta.result, chunks: chunks.result.map(r => r.chunk) } : null;
+    },
+    remove: id => run('readwrite', (m, c) => {
+      m.delete(id);
+      const keys = c.index('recordingId').getAllKeys(id);
+      keys.onsuccess = () => { for (const k of keys.result) c.delete(k); };
+    }),
+    clear: () => run('readwrite', (m, c) => { m.clear(); c.clear(); }),
+  };
+}
