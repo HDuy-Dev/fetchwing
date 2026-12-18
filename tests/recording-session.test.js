@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scriptRegistrations, nextSession, isRecordingSender, chunksOf, chunkTarget, endedRecord, MAX_RECORDING_BYTES, TAIL_GRACE_MS } from '../src/lib/recording-session.js';
+import { scriptRegistrations, nextSession, isRecordingSender, chunksOf, chunkTarget, chunkReply, endedRecord, MAX_RECORDING_BYTES, TAIL_GRACE_MS } from '../src/lib/recording-session.js';
 import { packRecording } from '../src/lib/recording.js';
 
 const session = { id: 'r1', tabId: 7, origins: ['https://a.test'], startedAt: 100, bytes: 0, stopReason: null };
@@ -138,4 +138,11 @@ test('chunkTarget: tail of the ended recording within the grace window only', ()
   const next = { ...session, id: 'r2' };
   assert.equal(chunkTarget(next, ended, 'r1', top, 1001), 'tail', 'a quick restart still keeps the old tail in the old recording');
   assert.equal(chunkTarget(null, endedRecord(session, 'size', 1000), 'r1', top, 1001), null, 'size is a hard stop');
+});
+
+test('chunkReply: the tail keeps the recorder going; outside the window it stops', () => {
+  assert.deepEqual(chunkReply('tail'), { ok: true }, 'a request finishing 1-3 s after Stop still lands');
+  assert.deepEqual(chunkReply('live'), { ok: true });
+  assert.deepEqual(chunkReply('live', true), { stop: true }, 'size cap reached');
+  assert.deepEqual(chunkReply(null), { stop: true });
 });

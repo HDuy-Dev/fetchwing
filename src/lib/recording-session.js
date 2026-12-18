@@ -64,6 +64,10 @@ export function chunkTarget(session, ended, id, sender, now) {
   return null;
 }
 
+// The tail keeps the recorder sending until the grace window closes; the first chunk after it gets the stop.
+export const chunkReply = (target, liveStopped = false) =>
+  target === 'tail' || (target === 'live' && !liveStopped) ? { ok: true } : { stop: true };
+
 const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const timed = x => isObj(x) && Number.isFinite(x.at);
 

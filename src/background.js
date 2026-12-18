@@ -13,7 +13,7 @@ import { createImageSync } from './lib/image-sync.js';
 import { openImageStore } from './lib/image-store.js';
 import { createSyncer } from './lib/sync.js';
 import { openEditorTab } from './lib/editor-window.js';
-import { scriptRegistrations, nextSession, isRecordingSender, chunkTarget, endedRecord } from './lib/recording-session.js';
+import { scriptRegistrations, nextSession, isRecordingSender, chunkTarget, chunkReply, endedRecord } from './lib/recording-session.js';
 import { openRecordingStore } from './lib/recording-store.js';
 import { packRecording } from './lib/recording.js';
 
@@ -370,16 +370,19 @@ async function handle(msg, sender) {
       const session = await getSession();
       return isRecordingSender(session, sender) ? { recording: true, id: session.id } : { recording: false };
     }
-    case 'recChunk':
+    case 'recChunk': {
+      // Arrival time, not queue time: a slow step ahead must not push a chunk out of the grace window.
+      const arrived = Date.now();
       return enqueue(async () => {
         if (!Array.isArray(msg.chunks)) return { stop: true };
         const [session, ended] = await Promise.all([getSession(), getEnded()]);
-        const target = chunkTarget(session, ended, msg.id, sender, Date.now());
+        const target = chunkTarget(session, ended, msg.id, sender, arrived);
         if (target === 'tail') await recordings.append(ended.id, msg.chunks);
-        if (target !== 'live') return { stop: true };
+        if (target !== 'live') return chunkReply(target);
         const next = await applyRecordingEvent(session, { type: 'chunks', chunks: msg.chunks, size: JSON.stringify(msg.chunks).length });
-        return next.stop ? { stop: true } : { ok: true };
+        return chunkReply(target, next.stop);
       });
+    }
     case 'recAddOrigin': {
       const origin = originOf(msg.origin);
       if (!/^https?:/.test(origin)) return { ok: false, error: 'Invalid site' };
