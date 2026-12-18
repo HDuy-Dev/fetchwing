@@ -5,9 +5,8 @@ try { mode = JSON.parse(localStorage.getItem('fw.mode')); } catch {}
 document.documentElement.dataset.mode = resolveMode(mode);
 
 import { Replayer, EventType, IncrementalSource } from '../vendor/rrweb-replay.js';
-import { openRecordingStore } from '../lib/recording-store.js';
+import { openRecordingStore, saveRecording } from '../lib/recording-store.js';
 import { packRecording, encodeRecording, decodeRecording, markers, fileName } from '../lib/recording.js';
-import { chunksOf } from '../lib/recording-session.js';
 import { el, icon, iconButton, toast, openDialog, hasFiles } from '../panel/ui.js';
 import { createInspector } from './inspector.js';
 
@@ -37,6 +36,8 @@ const durations = new Map(); // id -> ms, for unfinished recordings once loaded
 const inspector = createInspector({
   onSeek: at => seek(at - start),
   getDocument: () => replayer?.iframe.contentDocument,
+  // rrweb adds its own style element to the replay; only nodes from the recording are in its mirror.
+  isRecorded: node => replayer?.getMirror().getId(node) !== -1,
 });
 
 const clock = ms => {
@@ -84,23 +85,14 @@ function confirmDelete(m) {
 
 // ---------- import / export ----------
 
+const NOT_A_RECORDING = 'Not a Fetchwing recording';
+
 async function importFile(file) {
-  let imported;
+  let id;
   try {
-    imported = await decodeRecording(file);
-    if (!imported?.meta || typeof imported.meta !== 'object') throw new Error();
-  } catch {
-    toast('Not a Fetchwing recording');
-    return;
-  }
-  // A new id, so importing the same file twice never mixes chunks (as saveImportedRecording does).
-  const id = crypto.randomUUID();
-  try {
-    await store.create({ ...imported.meta, id });
-    await store.append(id, chunksOf(imported));
+    id = await saveRecording(store, await decodeRecording(file));
   } catch (err) {
-    await store.remove(id).catch(() => {});
-    toast(`Import failed: ${err?.message || err}`);
+    toast(err?.message === NOT_A_RECORDING ? NOT_A_RECORDING : `Import failed: ${err?.message || err}`);
     return;
   }
   await refreshList(id);
@@ -142,10 +134,17 @@ $('exportBtn').addEventListener('click', () => {
     el('label', { class: 'check' }, secrets, 'Leave out secret headers and cookies'),
     el('div', { class: 'actions' },
       el('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
-      el('button', { type: 'button', class: 'btn-primary', onclick: async () => {
-        const blob = await encodeRecording(rec, { blankSecrets: secrets.checked });
-        download(blob, fileName(rec.meta));
-        close();
+      el('button', { type: 'button', class: 'btn-primary', onclick: async e => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          download(await encodeRecording(rec, { blankSecrets: secrets.checked }), fileName(rec.meta));
+          close();
+        } catch (err) {
+          toast(`Export failed: ${err?.message || err}`);
+        } finally {
+          btn.disabled = false;
+        }
       } }, 'Export'))));
 });
 
@@ -194,7 +193,7 @@ function setupReplay() {
     replayer = new Replayer(rec.events, { root: stage, mouseTail: true, UNSAFE_replayCanvas: false, speed });
     ({ startTime: start, totalTime: total } = replayer.getMetaData());
     replayer.on('resize', dims => { size = dims; fit(); });
-    replayer.on('finish', () => { setPlaying(false); tick(); inspector.refreshDom(); });
+    replayer.on('finish', () => { setPlaying(false); tick(total); inspector.refreshDom(); });
     replayer.on('event-cast', highlight);
   } catch (err) {
     // The lists still work without a replay, from the recording's start.
@@ -231,8 +230,7 @@ new ResizeObserver(fit).observe(stage);
 
 const current = () => (replayer ? Math.min(total, replayer.getCurrentTime()) : pos);
 
-function tick() {
-  const off = current();
+function tick(off = current()) {
   scrubber.value = String(off);
   $('clock').textContent = `${clock(off)} / ${clock(total)}`;
   // At the end show everything, including what came after the last page event.
@@ -309,5 +307,5 @@ function highlight(e) {
 }
 
 // The store has no change events: re-read the list when the page comes back into view.
-addEventListener('focus', () => refreshList());
+addEventListener('focus', () => refreshList().catch(err => toast(String(err?.message || err))));
 refreshList(new URLSearchParams(location.search).get('id')).catch(err => toast(String(err?.message || err)));

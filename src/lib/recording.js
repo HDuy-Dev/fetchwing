@@ -98,11 +98,11 @@ export function requestRows(requests) {
     at: r.at,
     method: r.method,
     path: pathOf(r.url),
-    status: r.error || !r.status ? '(failed)' : String(r.status),
+    status: r.error ? '(failed)' : r.status ? String(r.status) : '—',
     timeLabel: msLabel(Math.max(0, (r.endAt ?? r.at) - r.at)),
     sizeLabel: r.error ? '' : bytesLabel(r.size || 0),
     tag: r.tag ?? null,
-    failed: Boolean(r.error) || !r.status || r.status >= 400,
+    failed: Boolean(r.error) || r.status >= 400,
   }));
 }
 
@@ -112,3 +112,22 @@ export function fileName(meta) {
   const two = n => String(n).padStart(2, '0');
   return `${slug}-${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}-${two(d.getUTCHours())}${two(d.getUTCMinutes())}.fwrec`;
 }
+
+// Items and gaps (both sorted by `at`) in one time-ordered list; a gap is `{ gap }`. Appending
+// timeline() of the newly due slices to the old timeline keeps the order: whatever just came
+// due is later than everything already shown.
+export function timeline(items, gaps) {
+  const out = [];
+  let g = 0;
+  for (const item of items) {
+    while (g < gaps.length && gaps[g].at < item.at) out.push({ gap: gaps[g++] });
+    out.push(item);
+  }
+  while (g < gaps.length) out.push({ gap: gaps[g++] });
+  return out;
+}
+
+// [name, value] pairs from an imported file, dropping anything that is not two strings.
+export const stringPairs = list => (Array.isArray(list)
+  ? list.filter(p => Array.isArray(p) && p.length === 2 && typeof p[0] === 'string' && typeof p[1] === 'string')
+  : []);

@@ -13,7 +13,7 @@ import { createImageSync } from './lib/image-sync.js';
 import { openImageStore } from './lib/image-store.js';
 import { createSyncer } from './lib/sync.js';
 import { openEditorTab } from './lib/editor-window.js';
-import { scriptRegistrations, nextSession, isRecordingSender, chunksOf } from './lib/recording-session.js';
+import { scriptRegistrations, nextSession, isRecordingSender } from './lib/recording-session.js';
 import { openRecordingStore } from './lib/recording-store.js';
 import { packRecording } from './lib/recording.js';
 
@@ -387,15 +387,6 @@ async function handle(msg, sender) {
       if ((await getSession())?.id === msg.id) await stopRecording();
       await recordings.remove(msg.id);
       return { ok: true };
-    case 'saveImportedRecording': {
-      const rec = msg.recording;
-      if (!rec?.meta || typeof rec.meta !== 'object') return { ok: false, error: 'Not a Fetchwing recording' };
-      // A new id, so importing the same file twice never mixes chunks.
-      const id = crypto.randomUUID();
-      await recordings.create({ ...rec.meta, id });
-      await recordings.append(id, chunksOf(rec));
-      return { ok: true, id };
-    }
     default:
       return { ok: false, error: 'unknown_message' };
   }
