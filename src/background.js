@@ -210,7 +210,8 @@ async function startRecording(tabId, url) {
   await enqueue(async () => {
     const old = await getSession();
     if (old) await endRecording(old, null);
-    await recordings.create({ id, name: `${tab.title || origin} ${new Date(startedAt).toLocaleString()}`, origin, startedAt, endedAt: null, stopReason: null });
+    await recordings.create({ id, name: `${tab.title || origin} ${new Date(startedAt).toLocaleString()}`, origin, startedAt, endedAt: null, stopReason: null,
+      env: { url: tab.url, userAgent: navigator.userAgent, language: navigator.language, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, viewport: [tab.width, tab.height] } });
     await chrome.storage.session.set({ recording: { id, tabId, origins: [origin], startedAt, bytes: 0, stopReason: null, live: false } });
     await syncContentScripts();
   });

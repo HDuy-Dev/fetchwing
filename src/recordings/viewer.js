@@ -1,17 +1,19 @@
 import { resolveMode } from '../lib/theme.js';
 // Same theme as the panel (shared extension origin), else dark.
-let mode = null;
-try { mode = JSON.parse(localStorage.getItem('fw.mode')); } catch {}
-document.documentElement.dataset.mode = resolveMode(mode);
+let savedMode = null;
+try { savedMode = JSON.parse(localStorage.getItem('fw.mode')); } catch {}
+document.documentElement.dataset.mode = resolveMode(savedMode);
 
-import { Replayer, EventType, IncrementalSource } from '../vendor/rrweb-replay.js';
+import { Replayer } from '../vendor/rrweb-replay.js';
 import { openRecordingStore, saveRecording } from '../lib/recording-store.js';
-import { packRecording, encodeRecording, decodeRecording, markers, fileName, bytesLabel } from '../lib/recording.js';
+import { packRecording, encodeRecording, decodeRecording, markers, summarize, describeAgent, interactionSteps, fileName, bytesLabel } from '../lib/recording.js';
 import { el, icon, iconButton, toast, openDialog, hasFiles } from '../panel/ui.js';
 import { createInspector } from './inspector.js';
+import { setupLayout } from './layout.js';
 
-const MOUSE_CLICK = 2; // rrweb MouseInteractions.Click, not exported by the bundle
-const HIGHLIGHT_MS = 800;
+const LEAD_MS = 150; // the replay stops this long before a click or input, so the cue is up before it happens
+const FIRE_MS = 500;
+const WAITS = ['1500', '2500', '4000'];
 
 const $ = id => document.getElementById(id);
 const store = openRecordingStore();
@@ -31,14 +33,18 @@ let speed = 1;
 let playing = false;
 let quiet = false; // true while rrweb applies the events before a seek point
 let loadToken = 0;
+let steps = []; // recorded clicks and inputs, with off = ms from the replay's start
+let mode = 'auto'; // auto: announce, wait, act | manual: the user clicks the marked target
+let nextStep = 0; // auto: next step to announce; manual: the step waiting for the user
+let hold = null; // { timer, left } while the replay waits on an announced step
+let cue = null; // { box, count } the marked target
+let scale = 1;
+let renaming = null; // id of the recording whose name is being edited
 const durations = new Map(); // id -> ms, for unfinished recordings once loaded
 
-const inspector = createInspector({
-  onSeek: at => seek(at - start),
-  getDocument: () => replayer?.iframe.contentDocument,
-  // rrweb adds its own style element to the replay; only nodes from the recording are in its mirror.
-  isRecorded: node => replayer?.getMirror().getId(node) !== -1,
-});
+const layout = setupLayout();
+const inspector = createInspector({ onSeek: at => seek(at - start), onUnfold: layout.unfoldInspector });
+$('importBtn').append(icon('import'));
 
 const clock = ms => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -48,22 +54,115 @@ const durationOf = m => (m.endedAt ? m.endedAt - m.startedAt : durations.get(m.i
 
 // ---------- list ----------
 
+const meta = m => {
+  const d = durationOf(m);
+  // bytes is set when a recording ends; imported files may lack it.
+  return `${new Date(m.startedAt).toLocaleString()} · ${d === undefined ? 'Unfinished' : clock(d)}${Number.isFinite(m.bytes) ? ` · ${bytesLabel(m.bytes)}` : ''}`;
+};
+const initials = name => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+
 function renderList() {
   $('recList').replaceChildren(...metas.map(m => {
-    const d = durationOf(m);
-    return el('li', { class: 'rec-item' },
-      el('button', { type: 'button', class: 'rec-pick', 'aria-current': m.id === currentId ? 'true' : null, onclick: () => { if (m.id !== currentId) select(m.id); } },
-        el('span', { class: 'rec-name' }, m.name),
-        // bytes is set when a recording ends; imported files may lack it.
-        el('span', { class: 'hint' }, `${new Date(m.startedAt).toLocaleString()} · ${d === undefined ? 'Unfinished' : clock(d)}${Number.isFinite(m.bytes) ? ` · ${bytesLabel(m.bytes)}` : ''}`),
-        el('span', { class: 'hint rec-origin' }, m.origin)),
-      iconButton('trash', 'Delete recording', () => confirmDelete(m)));
+    if (m.id === renaming) return renameRow(m);
+    const pick = el('button', { type: 'button', class: 'rec-pick', title: `${m.name}\n${meta(m)} · ${m.origin}`, 'aria-current': m.id === currentId ? 'true' : null,
+      onclick: () => { if (m.id !== currentId) select(m.id); },
+      ondblclick: () => startRename(m.id),
+      onkeydown: e => { if (e.key === 'F2') { e.preventDefault(); startRename(m.id); } } },
+    el('span', { class: 'rec-name' }, m.name),
+    el('span', { class: 'hint' }, meta(m)),
+    el('span', { class: 'hint rec-origin' }, m.origin));
+    const more = el('button', { type: 'button', class: 'ibtn rec-more', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Actions for ${m.name}`, title: 'More actions',
+      onclick: () => openMenu(more, m) }, icon('dots'));
+    return el('li', { class: 'rec-item' }, pick, more);
   }));
+  $('sideRail').replaceChildren(
+    el('button', { type: 'button', class: 'tile', 'aria-label': 'Import recording (.fwrec)', 'data-tip': 'Import recording (.fwrec)', onclick: () => $('importFile').click() }, icon('import')),
+    el('hr'),
+    ...metas.map(m => el('button', { type: 'button', class: 'tile', 'aria-label': m.name, 'aria-current': String(m.id === currentId), 'data-tip': `${m.name}\n${meta(m)}`,
+      onclick: () => { if (m.id !== currentId) select(m.id); } }, initials(m.name))));
   $('emptyHint').hidden = metas.length > 0;
 }
 
+// ---------- rename ----------
+
+function renameRow(m) {
+  const input = el('input', { value: m.name, 'aria-label': 'Recording name', maxlength: '120' });
+  let done = false;
+  const finish = save => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    renaming = null;
+    if (save && name && name !== m.name) rename(m, name); else renderList();
+    $('recList').querySelector('.rec-pick[aria-current="true"]')?.focus();
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
+  input.addEventListener('blur', () => finish(true));
+  queueMicrotask(() => { input.focus(); input.select(); });
+  return el('li', { class: 'rec-item' }, el('div', { class: 'rec-rename' }, input, el('span', { class: 'hint' }, 'Enter to save · Esc to cancel')));
+}
+
+function startRename(id) {
+  renaming = id;
+  renderList();
+}
+
+async function rename(m, name) {
+  try {
+    await store.finish(m.id, { name });
+  } catch (err) {
+    toast(`Rename failed: ${err?.message || err}`);
+    renderList();
+    return;
+  }
+  m.name = name;
+  if (rec?.meta.id === m.id) rec.meta.name = name;
+  if (m.id === currentId) $('recName').textContent = name;
+  renderList();
+}
+
+// ---------- the ⋯ menu ----------
+
+let menu = null;
+function closeMenu(focusBack) {
+  if (!menu) return;
+  const { box, button } = menu;
+  menu = null;
+  box.remove();
+  button.setAttribute('aria-expanded', 'false');
+  if (focusBack) button.focus();
+}
+
+function openMenu(button, m) {
+  const same = menu?.button === button;
+  closeMenu(false);
+  if (same) return;
+  const item = (name, label, run, cls = '') => el('button', { type: 'button', role: 'menuitem', class: cls, onclick: () => { closeMenu(name !== 'export'); run(); } }, icon(name === 'rename' ? 'edit' : name === 'delete' ? 'trash' : 'export'), label);
+  const box = el('div', { class: 'menu', role: 'menu', 'aria-label': 'Recording actions' },
+    item('rename', 'Rename', () => startRename(m.id)),
+    item('export', 'Export…', () => exportRecording(m)),
+    el('div', { class: 'sep' }),
+    item('delete', 'Delete…', () => confirmDelete(m), 'danger'));
+  box.addEventListener('keydown', e => {
+    const items = [...box.querySelectorAll('button')];
+    const k = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(k + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+    else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(true); }
+  });
+  document.body.append(box);
+  button.setAttribute('aria-expanded', 'true');
+  const r = button.getBoundingClientRect();
+  box.style.top = `${Math.max(8, Math.min(r.bottom + 4, innerHeight - box.offsetHeight - 8))}px`;
+  box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8))}px`;
+  menu = { box, button };
+  box.querySelector('button').focus();
+}
+document.addEventListener('pointerdown', e => { if (menu && !menu.box.contains(e.target) && !menu.button.contains(e.target)) closeMenu(false); });
+
 async function refreshList(preferId) {
-  metas = await store.list();
+  const list = await store.list();
+  if (renaming) return; // a refresh would drop the field being typed in
+  metas = list;
   renderList();
   const want = metas.some(m => m.id === preferId) ? preferId : metas.some(m => m.id === currentId) ? currentId : metas[0]?.id ?? null;
   if (want !== currentId) await select(want);
@@ -127,8 +226,7 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-$('exportBtn').addEventListener('click', () => {
-  if (!rec) return;
+function exportRecording(m) {
   const secrets = el('input', { type: 'checkbox' });
   openDialog((box, close) => box.append(
     el('h2', {}, 'Export recording'),
@@ -139,7 +237,10 @@ $('exportBtn').addEventListener('click', () => {
         const btn = e.currentTarget;
         btn.disabled = true;
         try {
-          download(await encodeRecording(rec, { blankSecrets: secrets.checked }), fileName(rec.meta));
+          const found = await store.load(m.id);
+          if (!found) throw new Error('Recording not found');
+          const packed = packRecording(found.meta, found.chunks);
+          download(await encodeRecording(packed, { blankSecrets: secrets.checked }), fileName(packed.meta));
           close();
         } catch (err) {
           toast(`Export failed: ${err?.message || err}`);
@@ -147,7 +248,7 @@ $('exportBtn').addEventListener('click', () => {
           btn.disabled = false;
         }
       } }, 'Export'))));
-});
+}
 
 // ---------- replay ----------
 
@@ -174,10 +275,14 @@ async function select(id) {
   $('sizeBanner').hidden = meta.stopReason !== 'size';
   inspector.setRecording(rec);
   setupReplay();
+  drawSummary();
 }
 
 function teardown() {
   setPlaying(false);
+  endHold();
+  hideCue();
+  steps = [];
   replayer?.destroy();
   replayer = null;
   rec = null;
@@ -191,11 +296,11 @@ function setupReplay() {
   pos = 0;
   try {
     if (rec.events.length < 2) throw new Error('Nothing to replay: no page was recorded');
-    replayer = new Replayer(rec.events, { root: stage, mouseTail: true, UNSAFE_replayCanvas: false, speed });
+    // pauseAnimation off: frozen CSS animations would leave a fading-in modal invisible while paused or seeking
+    replayer = new Replayer(rec.events, { root: stage, mouseTail: false, pauseAnimation: false, UNSAFE_replayCanvas: false, speed });
     ({ startTime: start, totalTime: total } = replayer.getMetaData());
     replayer.on('resize', dims => { size = dims; fit(); });
-    replayer.on('finish', () => { setPlaying(false); tick(total); inspector.refreshDom(); });
-    replayer.on('event-cast', highlight);
+    replayer.on('finish', () => { setPlaying(false); tick(total); });
   } catch (err) {
     // The lists still work without a replay, from the recording's start.
     replayer?.destroy();
@@ -209,7 +314,23 @@ function setupReplay() {
   scrubber.disabled = !replayer;
   scrubber.max = String(total);
   drawMarks();
+  steps = replayer ? interactionSteps(rec.events).map(st => ({ ...st, off: st.at - start })) : [];
+  $('modeBar').hidden = !steps.length;
+  setMode('auto');
   seek(0);
+}
+
+function drawSummary() {
+  const { env } = rec.meta;
+  const sum = summarize(rec);
+  const chip = (n, label, at) => el('button', { type: 'button', class: `sum-btn${n ? ' sum-bad' : ''}`, disabled: !n || !replayer, title: n ? 'Jump to the first one' : '',
+    onclick: () => seek(at - start) }, `${n} ${label}`);
+  const bits = env ? [describeAgent(env.userAgent), env.viewport?.every(Boolean) ? `${env.viewport[0]}×${env.viewport[1]}` : '', env.timeZone, env.language, env.url].filter(Boolean) : [];
+  $('recSum').replaceChildren(
+    chip(sum.errors, sum.errors === 1 ? 'console error' : 'console errors', sum.firstError),
+    chip(sum.failed, sum.failed === 1 ? 'failed request' : 'failed requests', sum.firstFailed),
+    ...(bits.length ? [el('span', { class: 'hint', title: env.userAgent }, bits.join(' · '))] : []),
+  );
 }
 
 function drawMarks() {
@@ -221,7 +342,7 @@ function drawMarks() {
 
 function fit() {
   if (!replayer || !size.width) return;
-  const s = Math.min(stage.clientWidth / size.width, stage.clientHeight / size.height, 1);
+  const s = scale = Math.min(stage.clientWidth / size.width, stage.clientHeight / size.height, 1);
   Object.assign(replayer.wrapper.style, {
     transform: `scale(${s})`,
     left: `${Math.max(0, (stage.clientWidth - size.width * s) / 2)}px`,
@@ -240,6 +361,7 @@ function tick(off = current()) {
 
 function frame() {
   tick();
+  if (playing && !hold && mode === 'auto' && nextStep < steps.length && current() >= steps[nextStep].off - LEAD_MS) announce();
   if (playing) requestAnimationFrame(frame);
 }
 
@@ -252,31 +374,33 @@ function setPlaying(on) {
 }
 
 function seek(offset) {
+  endHold();
   const off = Math.min(total, Math.max(0, offset));
   if (replayer) {
     quiet = true;
     try { if (playing) replayer.play(off); else replayer.pause(off); } finally { quiet = false; }
   } else pos = off;
+  nextStep = firstStepFrom(off);
   tick();
-  if (!playing) requestAnimationFrame(() => inspector.refreshDom());
 }
 
 playBtn.addEventListener('click', () => {
   if (!replayer) return;
   if (playing) {
+    endHold();
     replayer.pause();
     setPlaying(false);
     tick();
-    inspector.refreshDom();
     return;
   }
   const off = current() >= total ? 0 : current();
+  nextStep = firstStepFrom(off);
   quiet = true;
   try { replayer.play(off); } finally { quiet = false; }
   setPlaying(true);
 });
 
-scrubber.addEventListener('input', () => seek(Number(scrubber.value)));
+scrubber.addEventListener('input', () => (mode === 'manual' ? goStep(firstStepFrom(Number(scrubber.value))) : seek(Number(scrubber.value))));
 
 for (const btn of document.querySelectorAll('[data-speed]')) {
   btn.addEventListener('click', () => {
@@ -286,27 +410,133 @@ for (const btn of document.querySelectorAll('[data-speed]')) {
   });
 }
 
-// A box over the replay (not a style on the page's node, which later mutations would overwrite).
-function flash(className, rect) {
-  const box = el('div', { class: className, style: `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px` });
+// ---------- guided replay: the marked target, auto and manual ----------
+
+const firstStepFrom = off => { const i = steps.findIndex(st => st.off - LEAD_MS >= off); return i < 0 ? steps.length : i; };
+const nodeOf = st => { const n = replayer?.getMirror().getNode(st.id); return n?.nodeType === Node.ELEMENT_NODE ? n : null; };
+
+function describe(node) {
+  const t = (node.getAttribute('aria-label') || node.textContent || node.value || node.getAttribute('placeholder') || node.getAttribute('name') || node.localName).trim().replace(/\s+/g, ' ');
+  return t.length > 24 ? `${t.slice(0, 23)}…` : t;
+}
+
+// The ring and its label sit in the page's own coordinates, over the replay (not on the page's node,
+// which later mutations would overwrite). The label goes where there is room.
+function showCue(node, text, kind) {
+  hideCue();
+  const r = node.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const count = el('span', { class: 'cue-count' });
+  const box = el('div', { class: `cue ${kind}${r.bottom + 56 > size.height ? ' above' : ''}`, style: `left:${r.left - 3}px;top:${r.top - 3}px;width:${r.width + 6}px;height:${r.height + 6}px` },
+    el('div', { class: 'cue-tag' }, el('span', {}, text), count));
   replayer.wrapper.append(box);
-  setTimeout(() => box.remove(), HIGHLIGHT_MS);
+  cue = { box, count };
+  // The page may still be moving (smooth scroll, a modal sliding in): follow the element until the cue goes.
+  const follow = () => {
+    if (cue?.box !== box) return;
+    const n = node.getBoundingClientRect();
+    if (n.width && n.height) Object.assign(box.style, { left: `${n.left - 3}px`, top: `${n.top - 3}px`, width: `${n.width + 6}px`, height: `${n.height + 6}px` });
+    requestAnimationFrame(follow);
+  };
+  requestAnimationFrame(follow);
 }
 
-function outline(id) {
-  const node = replayer.getMirror().getNode(id);
-  if (node?.nodeType === Node.ELEMENT_NODE) flash('target-outline', node.getBoundingClientRect());
+function hideCue() {
+  cue?.box.remove();
+  cue = null;
 }
 
-function highlight(e) {
-  if (quiet || !playing || e.type !== EventType.IncrementalSnapshot) return;
-  const d = e.data;
-  if (d.source === IncrementalSource.MouseInteraction && d.type === MOUSE_CLICK) {
-    if (typeof d.x === 'number') flash('click-pulse', { left: d.x, top: d.y, width: 0, height: 0 });
-    outline(d.id);
-  } else if (d.source === IncrementalSource.Input) outline(d.id);
+function stepText(st, node) {
+  if (st.kind === 'click') return `Click "${describe(node)}"`;
+  return node.type === 'password' || !st.text ? 'Type in this field' : `Type "${st.text.length > 24 ? `${st.text.slice(0, 23)}…` : st.text}"`;
 }
+
+function endHold() {
+  if (!hold) return;
+  clearInterval(hold.timer);
+  hold = null;
+  $('skipBtn').hidden = true;
+}
+
+// Auto: stop just before the step, mark its target, count down, then let the replay do it.
+function announce() {
+  const st = steps[nextStep];
+  const node = nodeOf(st);
+  replayer.pause();
+  if (node) showCue(node, stepText(st, node), 'wait');
+  if (!cue) { nextStep++; resume(); return; } // target gone or not visible: nothing to mark, never stall
+  hold = { left: Number($('wait').value) / 1000 };
+  cue.count.textContent = String(hold.left);
+  $('skipBtn').hidden = false;
+  hold.timer = setInterval(() => {
+    hold.left--;
+    if (cue) cue.count.textContent = String(hold.left);
+    if (hold.left <= 0) go();
+  }, 1000);
+}
+
+function go() {
+  endHold();
+  cue?.box.classList.add('fire');
+  const box = cue?.box;
+  setTimeout(() => { if (cue?.box === box) hideCue(); }, FIRE_MS);
+  nextStep++;
+  resume();
+}
+
+function resume() {
+  quiet = true;
+  try { replayer.play(current()); } finally { quiet = false; }
+}
+
+$('skipBtn').addEventListener('click', () => hold && go());
+
+// Manual: the replay waits just before step i, which is the only target that responds.
+function goStep(i) {
+  nextStep = i;
+  hideCue();
+  if (i >= steps.length) { seek(total); $('stepNote').textContent = 'All steps done'; return; }
+  seek(Math.max(0, steps[i].off - LEAD_MS));
+  nextStep = i;
+  $('stepNote').textContent = `Step ${i + 1} of ${steps.length}`;
+  setTimeout(() => { // after rrweb has drawn the page
+    const node = nodeOf(steps[i]);
+    if (node && mode === 'manual' && nextStep === i) showCue(node, steps[i].kind === 'input' ? 'Click here: it fills itself' : stepText(steps[i], node), 'manual');
+  }, 60);
+}
+
+function setMode(next) {
+  mode = next;
+  endHold();
+  hideCue();
+  setPlaying(false);
+  replayer?.pause();
+  for (const b of document.querySelectorAll('#modeBar [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  const manual = mode === 'manual';
+  playBtn.hidden = $('speed').hidden = $('waitLbl').hidden = manual;
+  $('stage').classList.toggle('try', manual);
+  $('stepNote').textContent = '';
+  if (manual && replayer) goStep(firstStepFrom(current()));
+  else nextStep = firstStepFrom(current());
+}
+
+for (const b of document.querySelectorAll('#modeBar [data-mode]')) b.addEventListener('click', () => { if (b.dataset.mode !== mode) setMode(b.dataset.mode); });
+try { const w = localStorage.getItem('fw.rec.wait'); if (WAITS.includes(w)) $('wait').value = w; } catch {}
+$('wait').addEventListener('change', () => { try { localStorage.setItem('fw.rec.wait', $('wait').value); } catch {} });
+
+// A click on the replay in manual mode: on the marked target it runs the step, anywhere else the target blinks.
+$('stage').addEventListener('click', e => {
+  if (mode !== 'manual' || !replayer || nextStep >= steps.length) return;
+  const node = nodeOf(steps[nextStep]);
+  const w = replayer.wrapper.getBoundingClientRect();
+  const x = (e.clientX - w.left) / scale;
+  const y = (e.clientY - w.top) / scale;
+  const r = node?.getBoundingClientRect();
+  if (r && x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) { goStep(nextStep + 1); return; }
+  if (cue) { cue.box.classList.remove('blink'); void cue.box.offsetWidth; cue.box.classList.add('blink'); }
+  toast('Not part of the recording. Try the marked target.');
+});
 
 // The store has no change events: re-read the list when the page comes back into view.
-addEventListener('focus', () => refreshList().catch(err => toast(String(err?.message || err))));
+addEventListener('focus', () => !renaming && refreshList().catch(err => toast(String(err?.message || err))));
 refreshList(new URLSearchParams(location.search).get('id')).catch(err => toast(String(err?.message || err)));

@@ -80,3 +80,32 @@ test('markers lists clicks, inputs, navigations, failed requests and errors', ()
   assert.deepEqual(m.map(x => [x.at, x.kind]), [[10, 'click'], [20, 'input'], [30, 'navigation'], [40, 'request'], [55, 'request'], [60, 'error'], [70, 'gap']]);
   assert.ok(m.every(x => typeof x.label === 'string' && x.label));
 });
+
+test('interactionSteps lists clicks and inputs, merging typing into one field', async () => {
+  const { interactionSteps } = await import('../src/lib/recording.js');
+  const inc = (timestamp, data) => ({ type: 3, timestamp, data });
+  const steps = interactionSteps([
+    { type: 2, timestamp: 1, data: {} },
+    inc(10, { source: 5, id: 8, text: 'W' }),
+    inc(20, { source: 5, id: 8, text: 'WIN' }),
+    inc(30, { source: 2, type: 2, id: 9 }),
+    inc(40, { source: 2, type: 0, id: 9 }),
+    inc(50, { source: 5, id: 8, text: 'X' }),
+  ]);
+  assert.deepEqual(steps, [
+    { kind: 'input', at: 10, id: 8, text: 'WIN' },
+    { kind: 'click', at: 30, id: 9 },
+    { kind: 'input', at: 50, id: 8, text: 'X' },
+  ]);
+});
+
+test('summarize counts console errors and failed requests with their first time', async () => {
+  const { summarize, describeAgent } = await import('../src/lib/recording.js');
+  const rec = packRecording(meta, [
+    req(40, { status: 500 }), req(50, { status: 200 }), req(55, { status: 0, error: 'net::ERR' }),
+    { kind: 'console', entry: { at: 60, level: 'error', text: 'boom' } },
+    { kind: 'console', entry: { at: 65, level: 'log', text: 'fine' } },
+  ]);
+  assert.deepEqual(summarize(rec), { errors: 1, failed: 2, firstError: 60, firstFailed: 40 });
+  assert.equal(describeAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0 Safari/537.36'), 'Chrome 131 on macOS');
+});

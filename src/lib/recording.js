@@ -71,6 +71,23 @@ export function stateAt(recording, t) {
   };
 }
 
+// The clicks and inputs of a recording, in order, for the viewer's guided replay. Consecutive
+// inputs into the same field are one step: it starts at the first keystroke and carries the final text.
+export function interactionSteps(events) {
+  const steps = [];
+  for (const e of events) {
+    if (e.type !== INCREMENTAL) continue;
+    const d = e.data;
+    if (d?.source === SOURCE_MOUSE && d.type === MOUSE_CLICK) steps.push({ kind: 'click', at: e.timestamp, id: d.id });
+    else if (d?.source === SOURCE_INPUT) {
+      const last = steps.at(-1);
+      if (last?.kind === 'input' && last.id === d.id) last.text = d.text;
+      else steps.push({ kind: 'input', at: e.timestamp, id: d.id, text: d.text });
+    }
+  }
+  return steps;
+}
+
 export function markers(recording) {
   const out = [];
   for (const e of recording.events) {
@@ -85,6 +102,20 @@ export function markers(recording) {
   for (const c of recording.console) if (c.level === 'error') out.push({ at: c.at, kind: 'error', label: c.text });
   for (const g of recording.gaps) out.push({ at: g.at, kind: 'gap', label: `Left to ${g.url}` });
   return out.sort(byAt);
+}
+
+// Counts and first occurrences for the viewer's summary strip.
+export function summarize(recording) {
+  const errors = recording.console.filter(c => c.level === 'error');
+  const failed = recording.requests.filter(r => r.status >= 400 || r.error);
+  return { errors: errors.length, failed: failed.length, firstError: errors[0]?.at ?? null, firstFailed: failed[0]?.at ?? null };
+}
+
+// Browser and OS from a user agent string; falls back to the raw string.
+export function describeAgent(ua = '') {
+  const browser = /Edg\/(\d+)/.exec(ua)?.[0].replace('Edg/', 'Edge ') || /Chrome\/(\d+)/.exec(ua)?.[0].replace('/', ' ');
+  const os = /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Android/.test(ua) ? 'Android' : /Linux/.test(ua) ? 'Linux' : '';
+  return [browser, os].filter(Boolean).join(' on ') || ua;
 }
 
 // Same wording as formatSize (src/panel/response-view.js), which lib code cannot import.
