@@ -52,6 +52,15 @@ export function nextSession(session, event) {
 export const isRecordingSender = (session, sender) => Boolean(session)
   && sender?.tab?.id === session.tabId && sender.frameId === 0 && session.origins.includes(originOf(sender.url));
 
+// startRecording from a content script (the countdown) may only start its own tab, from its top frame,
+// for the origin it is on; the URL then comes from Chrome, not the message. Our own pages keep msg.url.
+export function startAllowed(sender, msg) {
+  const pageUrl = sender?.tab ? sender.tab.url ?? sender.url : null;
+  if (!pageUrl || pageUrl.startsWith('chrome-extension://')) return { ok: true, url: msg.url };
+  const ok = sender.tab.id === msg.tabId && sender.frameId === 0 && originOf(pageUrl) !== null && originOf(pageUrl) === originOf(msg.url);
+  return ok ? { ok: true, url: pageUrl } : { ok: false };
+}
+
 export const endedRecord = ({ id, tabId, origins }, stopReason, at) => ({ id, tabId, origins, stopReason, at });
 
 // Where a recChunk goes: 'live' (the running recording), 'tail' (the one that just ended: store it,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scriptRegistrations, nextSession, isRecordingSender, chunksOf, chunkTarget, chunkReply, endedRecord, MAX_RECORDING_BYTES, TAIL_GRACE_MS } from '../src/lib/recording-session.js';
+import { scriptRegistrations, startAllowed, nextSession, isRecordingSender, chunksOf, chunkTarget, chunkReply, endedRecord, MAX_RECORDING_BYTES, TAIL_GRACE_MS } from '../src/lib/recording-session.js';
 import { packRecording } from '../src/lib/recording.js';
 
 const session = { id: 'r1', tabId: 7, origins: ['https://a.test'], startedAt: 100, bytes: 0, stopReason: null };
@@ -152,4 +152,20 @@ test('chunkReply: the tail keeps the recorder going; outside the window it stops
   assert.deepEqual(chunkReply('live'), { ok: true });
   assert.deepEqual(chunkReply('live', true), { stop: true }, 'size cap reached');
   assert.deepEqual(chunkReply(null), { stop: true });
+});
+
+test('startAllowed: a page may only start its own tab, from the top frame, for its own origin', () => {
+  const page = { tab: { id: 7, url: 'https://a.test/x' }, frameId: 0, url: 'https://a.test/x' };
+  const msg = { tabId: 7, url: 'https://a.test/x' };
+  assert.deepEqual(startAllowed(page, msg), { ok: true, url: 'https://a.test/x' });
+  assert.equal(startAllowed(page, { ...msg, tabId: 8 }).ok, false);
+  assert.equal(startAllowed({ ...page, frameId: 2 }, msg).ok, false);
+  assert.equal(startAllowed(page, { ...msg, url: 'https://evil.test/' }).ok, false);
+});
+
+test('startAllowed: the popup and extension pages keep msg.url', () => {
+  const msg = { tabId: 7, url: 'https://a.test/x' };
+  assert.deepEqual(startAllowed({ id: 'ext', url: 'chrome-extension://abc/src/popup/popup.html' }, msg), { ok: true, url: msg.url });
+  const viewer = { tab: { id: 3, url: 'chrome-extension://abc/src/recordings/viewer.html' }, frameId: 0, url: 'chrome-extension://abc/src/recordings/viewer.html' };
+  assert.deepEqual(startAllowed(viewer, msg), { ok: true, url: msg.url });
 });

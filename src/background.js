@@ -13,7 +13,7 @@ import { createImageSync } from './lib/image-sync.js';
 import { openImageStore } from './lib/image-store.js';
 import { createSyncer } from './lib/sync.js';
 import { openEditorTab } from './lib/editor-window.js';
-import { scriptRegistrations, nextSession, isRecordingSender, chunkTarget, chunkReply, endedRecord } from './lib/recording-session.js';
+import { scriptRegistrations, nextSession, isRecordingSender, startAllowed, chunkTarget, chunkReply, endedRecord } from './lib/recording-session.js';
 import { openRecordingStore } from './lib/recording-store.js';
 import { injectCountdown } from './lib/countdown-overlay.js';
 import { packRecording } from './lib/recording.js';
@@ -400,10 +400,11 @@ async function handle(msg, sender) {
     case 'clearData':
       await clearData();
       return { ok: true };
-    case 'startRecording':
-      // From the countdown on the page: it may only start its own tab, from the top frame.
-      if (fromPage(sender) && (sender.tab.id !== msg.tabId || sender.frameId !== 0)) return { ok: false, error: 'Not allowed' };
-      return startRecording(msg.tabId, msg.url);
+    case 'startRecording': {
+      const allowed = startAllowed(sender, msg);
+      if (!allowed.ok) return { ok: false, error: 'Not allowed' };
+      return startRecording(msg.tabId, allowed.url);
+    }
     case 'stopRecording':
       // From the floating bar: only the recording tab's top frame may stop it.
       if (fromPage(sender) && !isRecordingSender(await getSession(), sender)) return { ok: false, error: 'Not allowed' };

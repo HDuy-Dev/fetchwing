@@ -18,7 +18,8 @@
   };
 
   function show(id, startedAt) {
-    if (host) return;
+    if (host?.isConnected) return;
+    hide(); // a host left behind when documentElement was replaced
     host = document.createElement('div');
     host.id = 'fw-rec-host';
     host.style.cssText = 'all: initial; position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 2147483647;';
@@ -62,16 +63,16 @@
     }, 1000);
   }
 
-  // Read the bridge's isolated-world flags, not the event: page scripts can fire the same event.
+  // Only ever shows. The flags can be turned off from the page (a forged fetchwing-rec-stop makes the
+  // bridge report off), so hiding is left to the background: the poll in show() and a confirmed Stop.
   function decide() {
     const id = window.__fetchwingRecordingId;
-    if (window.__fetchwingRecordingOn !== true || !id) return hide();
+    if (window.__fetchwingRecordingOn !== true || !id) return;
     send({ type: 'recordingState' }).then(({ session } = {}) => {
       if (session?.id === id) show(id, session.startedAt);
     }, () => {});
   }
 
-  // No listener for fetchwing-rec-stop: the page could fire it to hide the bar; the poll above sees the end.
   addEventListener('fetchwing-recording', decide);
   if (typeof window.__fetchwingRecordingOn === 'boolean') decide();
 })();
