@@ -17,7 +17,7 @@ const byAt = (a, b) => a.at - b.at;
 const NOT_A_RECORDING = 'Not a Fetchwing recording';
 
 export function packRecording(meta, chunks) {
-  const rec = { version: RECORDING_VERSION, meta, events: [], requests: [], console: [], storage: [], gaps: [], segments: [] };
+  const rec = { version: RECORDING_VERSION, meta, events: [], requests: [], console: [], storage: [], gaps: [], segments: [], videoChunks: [] };
   for (const c of chunks) {
     if (c.kind === 'rrweb') rec.events.push(...c.events);
     else if (c.kind === 'request') rec.requests.push(c.request);
@@ -25,6 +25,7 @@ export function packRecording(meta, chunks) {
     else if (c.kind === 'storage') rec.storage.push(c.snapshot);
     else if (c.kind === 'gap') rec.gaps.push(c.gap);
     else if (c.kind === 'segment') rec.segments.push(c.segment);
+    else if (c.kind === 'video') rec.videoChunks.push(c.blob);
   }
   rec.events.sort((a, b) => a.timestamp - b.timestamp);
   for (const k of ['requests', 'console', 'storage', 'gaps', 'segments']) rec[k].sort(byAt);
