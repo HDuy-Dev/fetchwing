@@ -81,6 +81,11 @@ test('markers lists clicks, inputs, navigations, failed requests and errors', ()
   assert.ok(m.every(x => typeof x.label === 'string' && x.label));
 });
 
+test('markers labels a failed request without a method as GET', () => {
+  const rec = packRecording(meta, [req(40, { status: 500, method: undefined })]);
+  assert.match(markers(rec)[0].label, /^GET /);
+});
+
 test('interactionSteps lists clicks and inputs, merging typing into one field', async () => {
   const { interactionSteps } = await import('../src/lib/recording.js');
   const inc = (timestamp, data) => ({ type: 3, timestamp, data });

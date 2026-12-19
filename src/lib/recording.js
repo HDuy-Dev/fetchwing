@@ -155,7 +155,7 @@ export function markers(recording) {
   }
   for (const s of recording.segments) out.push({ at: s.at, kind: 'navigation', label: s.title || s.url });
   for (const r of recording.requests) {
-    if (r.status >= 400 || r.error) out.push({ at: r.at, kind: 'request', label: `${r.method} ${r.url} ${r.error || r.status}` });
+    if (r.status >= 400 || r.error) out.push({ at: r.at, kind: 'request', label: `${r.method ?? 'GET'} ${r.url} ${r.error || r.status}` });
   }
   for (const c of recording.console) if (c.level === 'error') out.push({ at: c.at, kind: 'error', label: c.text });
   for (const g of recording.gaps) out.push({ at: g.at, kind: 'gap', label: `Left to ${g.url}` });
