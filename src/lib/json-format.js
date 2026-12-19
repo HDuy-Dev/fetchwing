@@ -1,4 +1,4 @@
-// Pretty-prints JSON text the way the response view shows it (2-space indent), keeping every
+// Pretty-prints JSON text the way the response view shows it (2-space indent unless told otherwise), keeping every
 // number, string and {{variable}} exactly as written. Pure, no imports.
 
 const VAR = /\{\{[^{}]*\}\}/y;
@@ -39,7 +39,7 @@ function valid(tokens) {
 }
 
 // -> { text } (formatted) or { error }. Blank text stays as it is.
-export function formatJson(text) {
+export function formatJson(text, indent = '  ') {
   const source = String(text ?? '');
   if (!source.trim()) return { text: source };
   const tokens = tokenize(source);
@@ -49,7 +49,7 @@ export function formatJson(text) {
   }
   let out = '';
   let depth = 0;
-  const newline = () => `\n${'  '.repeat(depth)}`;
+  const newline = () => `\n${indent.repeat(depth)}`;
   tokens.forEach((t, i) => {
     const next = tokens[i + 1];
     if (t === '{' || t === '[') {
@@ -75,4 +75,24 @@ export function formatJson(text) {
 export function reformatted(text) {
   const out = formatJson(text);
   return out.text !== undefined && out.text !== text && String(text ?? '').trim() ? out.text : null;
+}
+
+// For each line of `formatted`: the line of `source` that starts on it, or null for a line that
+// only formatting added (the "-" in the Network tab's gutter). Both hold the same non-blank text.
+export function sourceLines(source, formatted) {
+  let at = 0;
+  let line = 1;
+  let last = 0;
+  return formatted.split('\n').map(text => {
+    let start = null;
+    for (let i = 0; i < text.length; i++) {
+      if (/\s/.test(text[i])) continue;
+      while (/\s/.test(source[at])) if (source[at++] === '\n') line++;
+      start ??= line;
+      at++;
+    }
+    if (start === null || start === last) return null;
+    last = start;
+    return start;
+  });
 }

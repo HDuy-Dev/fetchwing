@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7nGIxBs+1Q2jvwvDjFuaDnNuX30F0lHmfKxBzPfei+yW9hUBsoAQslhBdEzFNafi7hcNr+z6e1OoWDUeas0yAffjIyCcnWmgLYe5F5OWmxprmShwvKk9aXsToxCHmm7xP8MFAs7wJAYDp1mLrHKdIBZZCwtIYbwX48z0c0PcvPvl6ksK/4Rl5xK1rifkfInnhFVjuzR5iSbXX2YqgXJng+Pst/Kja9vQWRw9/b/lTecCSogKvVz+RHq2OPDgjByluPD6gAFthMFBvOQDO9RyFJDHVxWZaImc/EFVFRCRaXrsnAo7Ybz38uhofFV1C9gPLuv/pQrN6HuvcKOsmDGp9QIDAQAB",
-  "name": "Fetchwing – API Client & Mock Server for DevTools",
-  "short_name": "Fetchwing",
-  "version": "1.0.0",
-  "description": "REST API client for DevTools: paste cURL, send HTTP requests, organize collections, and mock API responses on live pages.",
+  "name": "__MSG_extName__",
+  "short_name": "__MSG_extShortName__",
+  "version": "1.2.0",
+  "default_locale": "en",
+  "description": "__MSG_extDescription__",
   "homepage_url": "https://hduy-dev.github.io/fetchwing/",
   "icons": {
     "16": "assets/icons/icon-16.png",

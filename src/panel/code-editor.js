@@ -36,14 +36,14 @@ const highlight = HighlightStyle.define([
 ]);
 
 // JSON uses the response view's colours, so a body reads like a response.
-const jsonHighlight = HighlightStyle.define([
+export const jsonHighlight = HighlightStyle.define([
   { tag: t.propertyName, color: 'var(--j-key)' },
   { tag: t.string, color: 'var(--j-str)' },
   { tag: t.number, color: 'var(--j-num)' },
   { tag: [t.bool, t.null], color: 'var(--j-lit)' },
 ]);
 
-const theme = EditorView.theme({
+export const theme = EditorView.theme({
   '&': { height: '100%', fontSize: '12.5px', backgroundColor: 'var(--cm-bg)', color: 'var(--text)' },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.6' },

@@ -1,6 +1,20 @@
 // Small DOM helpers and the icon set shared by the panel views.
 
 const ICONS = {
+  capture: '<circle cx="10.5" cy="13.5" r="8"/><path d="M2.5 13.5h16M10.5 5.5c2.2 2.2 3.3 4.9 3.3 8s-1.1 5.8-3.3 8c-2.2-2.2-3.3-4.9-3.3-8s1.1-5.8 3.3-8z"/><path d="M19.5 1.5v7M16 5h7" stroke-width="2.2"/>',
+  record: '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" fill="currentColor"/>',
+  recordOff: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
+  clear: '<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
+  newTab: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  fileJson: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10.5 8c-1.5 0-1 3.5-2.5 4 1.5.5 1 4 2.5 4M13.5 8c1.5 0 1 3.5 2.5 4-1.5.5-1 4-2.5 4"/>',
+  fileDoc: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  fileScript: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="m10 9-3 3 3 3M14 9l3 3-3 3"/>',
+  fileStyle: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10 8v8M14 8v8M8 10.5h8M8 13.5h8"/>',
+  fileImage: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><circle cx="9.5" cy="9" r="1.2"/><path d="m6 18 5-5 3 3 2-2 3 3"/>',
+  fileFont: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8.5 16 12 8l3.5 8M10 13h4"/>',
+  fileMedia: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10 8.5v7l5.5-3.5z"/>',
+  fileOther: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/>',
+  fileError: '<circle cx="12" cy="12" r="9.5"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/>',
   logo: '<path d="M4 15c4-1 7-4 9-9 1 4 0 8-3 11"/><path d="M10 17c3 0 6-1 10-4"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   mock: '<path d="M17 3l4 4-4 4"/><path d="M3 11V9a2 2 0 0 1 2-2h16"/><path d="M7 21l-4-4 4-4"/><path d="M21 13v2a2 2 0 0 1-2 2H3"/>',
@@ -118,17 +132,19 @@ export function toast(message, ms = 2600, action) {
 }
 
 // Context menu. items: { label, icon?, action, danger?, confirm?, disabled?, className? } | 'sep'
-export function showMenu(x, y, items) {
+export function showMenu(x, y, items, onClose) {
   const menu = document.getElementById('menu');
   menu.textContent = '';
   const close = () => {
     menu.hidden = true;
     document.removeEventListener('mousedown', outside, true);
     document.removeEventListener('keydown', onKey, true);
+    onClose?.();
   };
   const outside = e => { if (!menu.contains(e.target)) close(); };
+  const opener = document.activeElement;
   const onKey = e => {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') { close(); opener?.focus?.(); }
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
     e.preventDefault();

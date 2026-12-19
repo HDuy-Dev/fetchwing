@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fetchwing – Settings mockup</title>
+<style>
+[data-mode="dark"] { --bg:#0f1520; --surface:#151d2b; --surface-2:#1b2536; --hover:#222e42; --divider:#2a3648; --control:#5b6b82; --text:#e6ebf2; --muted:#a3afc2; --accent:#2dd4bf; --accent-fill:#2dd4bf; --accent-ink:#042f2e; --accent-soft:rgba(45,212,191,.14); --ok:#4ade80; --warn:#fbbf24; --err:#f87171; color-scheme:dark; }
+[data-mode="light"] { --bg:#f5f7fb; --surface:#ffffff; --surface-2:#f0f3f8; --hover:#e9eef6; --divider:#d8dfea; --control:#8592a6; --text:#172033; --muted:#4b586c; --accent:#0f766e; --accent-fill:#0f766e; --accent-ink:#ffffff; --accent-soft:rgba(13,148,136,.12); --ok:#15803d; --warn:#a16207; --err:#b91c1c; color-scheme:light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.review { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; padding: 12px; color: var(--muted); font-size: 12px; }
+.review select { background: var(--surface); border: 1px solid var(--control); border-radius: 6px; height: 28px; }
+.dialog { width: min(680px, calc(100% - 24px)); height: min(480px, calc(100vh - 80px)); min-height: 300px; margin: 0 auto; background: var(--surface); border: 1px solid var(--divider); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.3); display: grid; grid-template: "head head" auto "nav body" minmax(0, 1fr) / 160px minmax(0, 1fr); overflow: hidden; }
+.head { grid-area: head; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--divider); }
+.head h1 { margin: 0; font-size: 14px; flex: 1; }
+.ibtn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; color: var(--muted); }
+.ibtn:hover { background: var(--hover); color: var(--text); }
+nav { grid-area: nav; padding: 8px; border-right: 1px solid var(--divider); display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+nav button { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); text-align: left; white-space: nowrap; }
+nav button:hover { background: var(--hover); color: var(--text); }
+nav button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+nav .ver { margin-top: auto; padding: 8px; color: var(--muted); font-size: 11px; }
+.body { grid-area: body; overflow: auto; padding: 4px 16px 16px; }
+h2 { font-size: 13px; margin: 12px 0 4px; }
+.item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--divider); }
+.item:last-child { border-bottom: 0; }
+.item > div:first-child { min-width: 0; }
+.sub { color: var(--muted); font-size: 12px; }
+.new { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--warn); border-radius: 4px; color: var(--warn); font-size: 10px; font-weight: 700; vertical-align: 1px; white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--control); background: var(--surface-2); white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn.danger { color: var(--err); border-color: var(--err); background: transparent; }
+.seg { display: inline-flex; border: 1px solid var(--control); border-radius: 6px; overflow: hidden; flex-shrink: 0; }
+.seg button { border: 0; background: transparent; padding: 4px 12px; min-height: 28px; color: var(--muted); font-size: 12px; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+select.field { height: 30px; min-width: 110px; border: 1px solid var(--control); border-radius: 6px; background: var(--bg); padding: 0 6px; }
+input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent-fill); flex-shrink: 0; }
+.account { display: flex; align-items: center; gap: 12px; padding: 12px; margin-top: 12px; border: 1px solid var(--divider); border-radius: 8px; background: var(--surface-2); }
+.avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; flex-shrink: 0; }
+.account .who { flex: 1; min-width: 0; }
+.account .who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.status i { width: 8px; height: 8px; border-radius: 50%; background: var(--control); flex-shrink: 0; }
+.status.ok i { background: var(--ok); } .status.busy i { background: var(--accent); } .status.warn i { background: var(--warn); } .status.err i { background: var(--err); }
+.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(--control); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+@media (max-width: 520px) {
+  .dialog { grid-template: "head" auto "nav" auto "body" minmax(0, 1fr) / minmax(0, 1fr); }
+  nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--divider); }
+  nav .ver { display: none; }
+  .item { flex-wrap: wrap; }
+}
+</style>
+</head>
+<body>
+<div class="review">
+  <span>Review controls (not part of the UI). <span class="new">NEW n</span> = proposal waiting for approval.</span>
+  <label>Sync state
+    <select id="state">
+      <option value="ok">Up to date</option><option value="busy">Syncing</option><option value="off">Signed out</option>
+      <option value="signin">Session expired</option><option value="drive">Drive not allowed</option><option value="err">Offline</option>
+    </select>
+  </label>
+</div>
+
+<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="title">
+  <div class="head"><h1 id="title">Settings</h1><button class="ibtn" type="button" aria-label="Close">✕</button></div>
+  <nav role="tablist" aria-label="Settings sections">
+    <button role="tab" type="button" data-tab="general" aria-selected="true">General</button>
+    <button role="tab" type="button" data-tab="requests" aria-selected="false">Requests</button>
+    <button role="tab" type="button" data-tab="data" aria-selected="false">Data</button>
+    <button role="tab" type="button" data-tab="keys" aria-selected="false">Shortcuts</button>
+    <button role="tab" type="button" data-tab="about" aria-selected="false">About</button>
+    <span class="ver">Fetchwing v1.0.0</span>
+  </nav>
+
+  <div class="body">
+    <section data-panel="general">
+      <div class="account">
+        <span class="avatar" id="avatar" aria-hidden="true">D</span>
+        <div class="who">
+          <b id="who">dev@example.com</b>
+          <span class="status" id="status" role="status"><i></i><span id="statusText"></span></span>
+        </div>
+        <button class="btn" type="button" id="action"></button>
+      </div>
+      <p class="sub">Changes sync automatically to your own Google Drive.</p>
+
+      <h2>Appearance</h2>
+      <div class="item">
+        <div><div>Theme</div><div class="sub">“Auto” follows the DevTools theme. <span class="new">NEW 1</span></div></div>
+        <div class="seg" role="group" aria-label="Theme">
+          <button type="button" data-theme="auto" aria-pressed="false">Auto</button>
+          <button type="button" data-theme="dark" aria-pressed="true">Dark</button>
+          <button type="button" data-theme="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+      <label class="item">
+        <div><div>Wrap long lines <span class="new">NEW 2</span></div><div class="sub">In response bodies and editors.</div></div>
+        <input type="checkbox" checked>
+      </label>
+    </section>
+
+    <section data-panel="requests" hidden>
+      <h2>Sending</h2>
+      <label class="item">
+        <div><div>Timeout <span class="new">NEW 3</span></div><div class="sub">Cancel a request that takes longer.</div></div>
+        <select class="field"><option>No limit</option><option>10 seconds</option><option selected>30 seconds</option><option>2 minutes</option></select>
+      </label>
+      <label class="item">
+        <div><div>Follow redirects <span class="new">NEW 4</span></div><div class="sub">Off shows the 3xx response itself.</div></div>
+        <input type="checkbox" checked>
+      </label>
+    </section>
+
+    <section data-panel="data" hidden>
+      <h2>Backup <span class="new">NEW 5</span></h2>
+      <div class="item">
+        <div><div>Export everything</div><div class="sub">Collections, environments and flows in one file. The file may contain secrets.</div></div>
+        <button class="btn" type="button">Export…</button>
+      </div>
+      <div class="item">
+        <div><div>Import</div><div class="sub">cURL, Postman or a Fetchwing file.</div></div>
+        <button class="btn" type="button">Import…</button>
+      </div>
+      <h2>Danger zone <span class="new">NEW 6</span></h2>
+      <div class="item">
+        <div><div>Clear data on this device</div><div class="sub">Signs out first. Your Drive file is kept. Asks to confirm.</div></div>
+        <button class="btn danger" type="button">Clear…</button>
+      </div>
+    </section>
+
+    <section data-panel="keys" hidden>
+      <h2>Keyboard shortcuts <span class="new">NEW 7</span></h2>
+      <div class="item"><span>Search requests</span><kbd>⌘ K</kbd></div>
+      <div class="item"><span>Send request / run flow</span><kbd>⌘ Enter</kbd></div>
+      <div class="item"><span>Find in response</span><kbd>⌘ F</kbd></div>
+      <div class="item"><span>Zoom flow canvas to 100%</span><kbd>⌘ 0</kbd></div>
+      <p class="sub">On Windows and Linux use Ctrl instead of ⌘.</p>
+    </section>
+
+    <section data-panel="about" hidden>
+      <h2>Fetchwing v1.0.0</h2>
+      <p class="sub">API client and mock server for DevTools.</p>
+      <div class="item"><span>Privacy policy <span class="new">NEW 8</span></span><button class="link" type="button">Open</button></div>
+      <div class="item"><span>Report a problem <span class="new">NEW 9</span></span><button class="link" type="button">Open GitHub</button></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const STATES = {
+  ok: ['ok', 'Synced 2 min ago', 'Sign out'],
+  busy: ['busy', 'Syncing…', 'Sign out'],
+  off: ['', 'Your data stays on this device', 'Sign in with Google'],
+  signin: ['warn', 'Session expired, sync paused', 'Sign in again'],
+  drive: ['warn', 'Google Drive access is needed', 'Allow access'],
+  err: ['err', "Can't reach Google. Retries automatically", 'Sign out'],
+};
+function draw() {
+  const key = $('state').value;
+  const [tone, text, action] = STATES[key];
+  $('status').className = `status ${tone}`;
+  $('statusText').textContent = text;
+  $('action').textContent = action;
+  $('who').textContent = key === 'off' ? 'Not signed in' : 'dev@example.com';
+  $('avatar').textContent = key === 'off' ? '?' : 'D';
+}
+$('state').onchange = draw;
+draw();
+document.querySelectorAll('[data-tab]').forEach(tab => tab.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach(t => t.setAttribute('aria-selected', t === tab));
+  document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== tab.dataset.tab);
+});
+document.querySelectorAll('[data-theme]').forEach(btn => btn.onclick = () => {
+  document.querySelectorAll('[data-theme]').forEach(b => b.setAttribute('aria-pressed', b === btn));
+  const auto = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  document.documentElement.dataset.mode = btn.dataset.theme === 'auto' ? auto : btn.dataset.theme;
+});
+</script>
+</body>
+</html>

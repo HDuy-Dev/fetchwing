@@ -42,6 +42,7 @@ Reload the extension. Open DevTools → **Fetchwing** → cloud button → **Syn
    - Icon: `assets/icons/icon-128.png`.
    - Screenshots, uploaded in this order: `docs/store/screenshot-1.png` … `screenshot-5.png` (1280×800).
    - Small promo tile: `docs/store/promo-small.png` (440×280).
+   - Marquee promo tile: `docs/store/promo-marquee.png` (1400×560).
    - Category: Developer Tools. Language: English.
    - Privacy practices tab: paste the single purpose, permission justifications and data disclosure from `docs/COMPLIANCE.md`.
    - Privacy policy URL: `https://hduy-dev.github.io/fetchwing/privacy.html`.
@@ -51,53 +52,161 @@ Reload the extension. Open DevTools → **Fetchwing** → cloud button → **Syn
 
 Repo **Settings → Pages → Deploy from a branch → `main` / `/docs`**. The site is `https://hduy-dev.github.io/fetchwing/`, with the policy at `privacy.html`.
 
+## Publishing an update
+
+The extension is live: <https://chromewebstore.google.com/detail/nldlolapofkggdnlmoenmfddpiphnofo> (store ID `nldlolapofkggdnlmoenmfddpiphnofo`).
+
+1. Merge to `main` and push first, so GitHub Pages serves the new privacy policy before review.
+2. Bump `version` in `manifest.json` and `package.json`, then `npm test` and `npm run build`.
+3. Developer Dashboard → Fetchwing → **Package → Upload new package** → `dist/fetchwing-<version>.zip`.
+4. **Store listing:** replace the detailed description (English and Vietnamese), the screenshots and both promo tiles.
+5. **Privacy practices:** update the single purpose and justifications from `docs/COMPLIANCE.md` (1.2.0 adds no permission; add recordings to the single purpose and to the Website content disclosure).
+6. Submit for review. Installed users update automatically; 1.2.0 adds no permission warning.
+
 ## Store listing text
 
-Name (`manifest.json` `name`, max 75 characters): **Fetchwing – API Client & Mock Server for DevTools** (49). The brand comes first, then the words people search for. `short_name` stays "Fetchwing", and the DevTools tab is still called Fetchwing.
+Name and short description come from `_locales/{en,vi}/messages.json`, so they change only with a new package. Keep "mock" at 6 mentions or fewer in each description; the spam policy flags repeated keywords.
 
-Short description (`manifest.json` `description`, max 132 characters, 121 used):
+### English
 
-> REST API client for DevTools: paste cURL, send HTTP requests, organize collections, and mock API responses on live pages.
+```text
+See what your page requests, change what it gets back, and replay any call, all without leaving Chrome DevTools.
 
-Detailed description (keep "mock" at 6 mentions or fewer; the spam policy flags repeated keywords):
+★ NEW IN 1.2
+• Recordings: click Record in the toolbar popup, use the page, then replay it with its requests, console, storage and DOM. Export it as a file to share
 
-> Fetchwing is a lightweight REST API client that lives in Chrome DevTools, with built-in API mocking. Copy a request as cURL from the Network tab, paste it, send it, tweak it, and make your page get the JSON response you want while the real API is unfinished or misbehaving.
->
-> SEND HTTP REQUESTS
-> • Network tab → right-click → Copy as cURL, then one click on Paste cURL
-> • Import a file holding many cURL commands at once
-> • Edit method, URL, query parameters, headers and body; cookies from cURL are sent too
-> • Status, time, size and headers, plus a JSON viewer you can fold
-> • Collections, folders, open tabs and quick search (Ctrl/⌘+K)
-> • Environments with {{variables}}; secret values stay on your computer
->
-> MOCK API RESPONSES
-> • Turn one on and pages calling the same method and URL get your status, headers, body and delay
-> • Matches the full URL including the query, in any order
-> • Works for fetch and XMLHttpRequest, and keeps working with DevTools closed
-> • Start from a real response with one click, then edit it
-> • The toolbar badge counts active ones; pause them all in one click
->
-> SYNC (OPTIONAL)
-> • Sign in to keep your workspace in one file in your own Google Drive and use it on other computers
-> • Only asks for your email and access to the file it creates (drive.file)
->
-> PRIVATE BY DESIGN
-> • Asks for access to a site only when you first send to it or use it for a mock
-> • No servers, no analytics, no ads; nothing is sent to the developer
-> • Free and open source (MIT): https://github.com/HDuy-Dev/fetchwing
->
-> Not affiliated with Google. Google Drive is a trademark of Google LLC.
+★ ALSO IN 1.1
+• Network⁺: every request your page makes, ready to open, save, mock or copy as cURL
+• Response overrides: click a value in a JSON response and your page reads yours. The request still hits the real server
+• Flows: chain requests on a canvas, pass values from one response to the next, run branches in parallel and inspect every step
+• Compare: two JSON responses side by side, differences highlighted
+• Scripts: run JavaScript after a response and save values such as tokens into your environment
+• Postman v2.1 import and export for collections and environments
+• Toolbar popup: switch mocks and environments without opening DevTools
+• New Settings: themes (including follow DevTools), request timeout and a full backup file
+
+SEND HTTP REQUESTS
+• Network tab → right-click → Copy as cURL, then one click on Paste cURL
+• Edit method, URL, query parameters, headers and body; cookies from cURL are sent too
+• Status, time, size and headers, plus a searchable, foldable JSON viewer
+• Collections, folders, preview tabs and quick search (Ctrl/⌘+K)
+• Environments with {{variables}}; secret values never sync
+
+MOCK API RESPONSES
+• Set the status, headers, body and delay for a method and URL, query included
+• Works for fetch and XMLHttpRequest, and keeps working with DevTools closed
+• Start from a real response with one click, then edit it, even JSON nested in strings
+• The toolbar badge counts what is on; pause everything in one click
+
+RECORD AND REPLAY
+• Record and Stop from the toolbar popup, no DevTools needed; the badge shows REC
+• Keeps the page (DOM replay), fetch and XHR requests with bodies, console output and errors, and local storage, session storage and cookies
+• Password fields are masked; only the top frame is recorded; a recording stops at 200 MB
+• Viewer: replay with clicks highlighted, a timeline with markers, and API, Application, Elements and Console tabs that follow the replay
+• Export and import .fwrec files, optionally without secret headers and cookies
+• Recordings stay in this browser: no sync, no backup, no upload
+
+SYNC (OPTIONAL)
+• Keep your workspace in your own Google Drive and use it on other computers
+• Only asks for your email and access to the files it creates (drive.file)
+
+PRIVATE BY DESIGN
+• Asks for a site only when you first use it there
+• No developer servers, no analytics, no ads
+• Free and open source (MIT): https://github.com/HDuy-Dev/fetchwing
+
+Not affiliated with Google or Postman. Google Drive is a trademark of Google LLC.
+```
+
+### Vietnamese
+
+Dashboard: **Store listing → language → Vietnamese**. Reuse the same screenshots and promo tile.
+
+```text
+Xem trang của bạn đang gọi gì, đổi dữ liệu nó nhận về và gửi lại bất kỳ request nào, ngay trong Chrome DevTools.
+
+★ MỚI TRONG BẢN 1.2
+• Ghi hình: bấm Record trên popup, dùng trang như bình thường, rồi phát lại cùng request, console, storage và DOM. Xuất ra file để chia sẻ
+
+★ CÓ TỪ BẢN 1.1
+• Network⁺: mọi request trang đang gọi, mở, lưu, mock hoặc copy thành cURL ngay tại chỗ
+• Sửa response: bấm vào một giá trị trong JSON, trang sẽ đọc giá trị của bạn. Request vẫn tới server thật
+• Flow: nối các request trên canvas, truyền giá trị từ response này sang request sau, chạy nhánh song song và soi từng bước
+• So sánh: hai JSON response đặt cạnh nhau, chỗ khác được tô sáng
+• Script: chạy JavaScript sau khi có response, tự lưu token vào environment
+• Import và export Postman v2.1 cho collection và environment
+• Popup trên thanh công cụ: bật tắt mock, đổi environment mà không cần mở DevTools
+• Settings mới: giao diện theo DevTools, timeout cho request, sao lưu toàn bộ ra một file
+
+GỬI HTTP REQUEST
+• Tab Network → chuột phải → Copy as cURL, rồi bấm Paste cURL là xong
+• Sửa method, URL, query parameter, header và body; cookie trong cURL cũng được gửi
+• Xem status, thời gian, dung lượng, header và JSON viewer tìm kiếm, thu gọn được
+• Collection, thư mục, tab xem trước và tìm nhanh (Ctrl/⌘+K)
+• Environment với {{biến}}; giá trị bí mật không bao giờ được đồng bộ
+
+MOCK API RESPONSE
+• Đặt status, header, body và độ trễ cho một method và URL, tính cả query
+• Hoạt động với fetch và XMLHttpRequest, vẫn chạy khi đã đóng DevTools
+• Tạo nhanh từ response thật chỉ với một cú bấm, sửa được cả JSON nằm trong chuỗi
+• Biểu tượng trên thanh công cụ đếm số đang bật; tạm dừng tất cả bằng một cú bấm
+
+GHI VÀ PHÁT LẠI
+• Record và Stop ngay trên popup, không cần mở DevTools; biểu tượng hiện REC khi đang ghi
+• Lưu lại trang (phát lại DOM), request fetch và XHR kèm body, console, lỗi chưa bắt, cùng local storage, session storage và cookie
+• Ô mật khẩu được che; chỉ ghi khung trên cùng; bản ghi tự dừng ở 200 MB
+• Trình xem: phát lại với thao tác bấm được tô sáng, timeline có đánh dấu, và các tab API, Application, Elements, Console chạy theo thời điểm phát lại
+• Xuất và nhập file .fwrec, có thể bỏ header bí mật và cookie
+• Bản ghi chỉ nằm trong trình duyệt này: không đồng bộ, không sao lưu, không tải lên
+
+ĐỒNG BỘ (TÙY CHỌN)
+• Lưu workspace trong Google Drive của chính bạn và dùng trên máy khác
+• Chỉ xin email và quyền truy cập các file do extension tạo ra (drive.file)
+
+RIÊNG TƯ NGAY TỪ THIẾT KẾ
+• Chỉ xin quyền một trang khi bạn dùng tới nó lần đầu
+• Không có server của nhà phát triển, không analytics, không quảng cáo
+• Miễn phí và mã nguồn mở (MIT): https://github.com/HDuy-Dev/fetchwing
+
+Không liên kết với Google hay Postman. Google Drive là nhãn hiệu của Google LLC.
+```
+
+## YouTube promo video
+
+`dist/youtube/` (not in git) holds `fetchwing-1.1-promo.mp4` (43 s, 1080p), three `thumbnail-*.png` (1280×720) and the scripts that made them in `source/`. The music is generated by `source/music.mjs`, so it is original and free of third-party rights. Upload to YouTube, then paste the video URL into **Store listing → Global promo video**.
+
+Title:
+
+```
+Fetchwing 1.1: edit & mock API responses inside Chrome DevTools
+```
+
+Description:
+
+```
+Fetchwing is a free, open-source API toolkit inside Chrome DevTools.
+
+• Network⁺: every request your page makes
+• Change values in a response while the request still hits the real server
+• Mock any API response, even with DevTools closed
+• Chain requests into flows, compare two responses, run scripts
+• Paste cURL, import and export Postman collections
+
+Chrome Web Store: https://chromewebstore.google.com/detail/nldlolapofkggdnlmoenmfddpiphnofo
+Source: https://github.com/HDuy-Dev/fetchwing
+
+Not affiliated with Google or Postman.
+```
 
 ## Icons and store images
 
 - `assets/icons/icon.svg` is the source. `npm run images` renders `assets/icons/icon-{16,32,48,128}.png` and `docs/store/promo-small.png` (from `docs/store/src/promo-small.html`) with Google Chrome. Override the path with `CHROME=...`.
 - Screenshots show the real panel with sample data, captured at 2× and placed in a 1280×800 frame: a headline, a subline and the panel in a rounded, shadowed box. The headlines, in order:
-  1. "Paste cURL, hit Send", with a "Copied as cURL" card;
-  2. "Organize every request", with ⌘K search open;
-  3. "Mock any API response", in the side-by-side layout;
-  4. "Mocks keep working with DevTools closed", with the Mocks list, the Pause all menu, and a small browser card showing the badge;
-  5. "Synced to your own Google Drive", in the light theme with the sync menu open and a card for the "Fetchwing data" file (text only, no Google logo).
+  1. "Change what your page receives": Network⁺ with a response override;
+  2. "Paste cURL, hit Send": a saved request and its response;
+  3. "Chain requests into flows": a flow after a run;
+  4. "Mock any API response": the Mock tab, with the toolbar popup in the corner;
+  5. "Compare two responses".
 
   They are saved to `docs/store/screenshot-<n>.png`.
 - After changing the icon, copy `assets/icons/icon-128.png` to `docs/icon-128.png` for the website.

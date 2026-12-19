@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<title>Fetchwing recordings</title>
+<link rel="stylesheet" href="../panel/panel.css">
+<link rel="stylesheet" href="../vendor/rrweb.css">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<div class="app viewer">
+  <aside class="rec-side" aria-label="Recordings">
+    <div class="rec-side-head">
+      <h1>Recordings</h1>
+      <button class="btn btn-small" id="importBtn" type="button">Import</button>
+      <input type="file" id="importFile" accept=".fwrec" hidden>
+    </div>
+    <ul class="rec-list" id="recList"></ul>
+  </aside>
+  <main class="rec-main" id="main">
+    <div class="pane-hint" id="emptyHint">No recordings yet. Press Record in the Fetchwing popup, or import a .fwrec file.</div>
+    <div class="rec-view" id="view" hidden>
+      <header class="rec-head">
+        <div class="rec-title">
+          <h2 id="recName"></h2>
+          <span class="hint" id="recInfo"></span>
+        </div>
+        <button class="btn btn-small" id="exportBtn" type="button">Export</button>
+      </header>
+      <div class="rec-banner" id="sizeBanner" role="status" hidden>Recording stopped: it reached the 200 MB limit</div>
+      <div class="rec-body">
+        <section class="rec-stage-col" aria-label="Replay">
+          <div class="rec-stage" id="stage"></div>
+          <div class="rec-controls">
+            <button class="ibtn" id="playBtn" type="button" aria-label="Play" title="Play"></button>
+            <div class="seg" id="speed" role="group" aria-label="Speed">
+              <button type="button" data-speed="1" aria-pressed="true">1×</button>
+              <button type="button" data-speed="2" aria-pressed="false">2×</button>
+              <button type="button" data-speed="4" aria-pressed="false">4×</button>
+            </div>
+            <div class="scrub">
+              <div class="scrub-marks" id="marks" aria-hidden="true"></div>
+              <input type="range" id="scrubber" min="0" max="0" step="1" value="0" aria-label="Replay position">
+            </div>
+            <span class="hint mono" id="clock">0:00 / 0:00</span>
+          </div>
+        </section>
+        <section class="rec-inspect" aria-label="Inspector">
+          <div class="subtabs" role="tablist">
+            <button class="subtab" role="tab" type="button" data-tab="api" aria-selected="true">API</button>
+            <button class="subtab" role="tab" type="button" data-tab="app" aria-selected="false">Application</button>
+            <button class="subtab" role="tab" type="button" data-tab="dom" aria-selected="false">Elements</button>
+            <button class="subtab" role="tab" type="button" data-tab="console" aria-selected="false">Console</button>
+          </div>
+          <div class="ipane" id="apiPane" role="tabpanel"></div>
+          <div class="ipane" id="appPane" role="tabpanel" hidden></div>
+          <div class="ipane" id="domPane" role="tabpanel" hidden></div>
+          <div class="ipane" id="consolePane" role="tabpanel" hidden></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <div class="drop-zone" id="dropZone" hidden>Drop a .fwrec file to import it</div>
+</div>
+<div class="dialog-backdrop" id="dialog" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="viewer.js"></script>
+</body>
+</html>

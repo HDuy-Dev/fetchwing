@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Popup: overrides, environment, open Fetchwing</title>
+<link rel="stylesheet" href="../src/popup/popup.css">
+<style>
+  /* Review page only: popup.css styles `body` as the popup, so move that onto .popup. */
+  body { display: block; width: auto; max-height: none; padding: 24px; background: var(--bg); }
+  .frames { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  figure { margin: 0; }
+  figcaption { max-width: 480px; margin-bottom: 8px; color: var(--muted); font-weight: 600; }
+  .popup { display: flex; flex-direction: column; width: 480px; max-height: 600px; overflow: hidden; background: var(--surface); border: 1px solid var(--divider); border-radius: 10px; }
+  .popup > :not(main) { flex-shrink: 0; }
+
+  /* ---- New styles, to move into popup.css once approved ---- */
+  .btn.icon { width: 30px; padding: 0; justify-content: center; }
+  .tabbar { display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--divider); }
+  .tabs { display: flex; gap: 4px; }
+  .tab { height: 36px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+  .tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); }
+  .tab b { margin-left: 4px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .panel:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
+  .ov .info .name, .ov .info .url { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .ov .info .name { font: 600 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .ov .edit:hover { color: var(--err); border-color: var(--err); }
+  .undo { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--divider); background: var(--surface-2); font-size: 12px; }
+  .undo .btn { margin-left: auto; height: 26px; }
+  .warnbar { padding: 8px 12px; border-bottom: 1px solid var(--divider); background: var(--err-soft); color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
+  footer { display: flex; align-items: center; gap: 8px; }
+  .env { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .env select { max-width: 200px; height: 28px; padding: 0 6px; border: 1px solid var(--control); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; text-overflow: ellipsis; }
+  :where(.tab, .env select):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .empty .btn { margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="frames">
+  <figure><figcaption>Default. Try search, remove + Undo and arrow keys on the tabs.</figcaption><div class="popup" id="a"></div></figure>
+  <figure><figcaption>No requests, only overrides: opens on Overrides</figcaption><div class="popup" id="b"></div></figure>
+  <figure><figcaption>After switching env: two live mocks answer one request</figcaption><div class="popup" id="c"></div></figure>
+  <figure><figcaption>Nothing yet</figcaption><div class="popup" id="d"></div></figure>
+</div>
+
+<script>
+const svg = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = {
+  logo: svg('<path d="M4 15c4-1 7-4 9-9 1 4 0 8-3 11"/><path d="M10 17c3 0 6-1 10-4"/>'),
+  search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+  edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+  pause: svg('<path d="M9 5v14M15 5v14"/>'),
+  trash: svg('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>'),
+  newTab: svg('<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Sample data in the real shapes: override URLs are absolute and each change path is an array.
+const requests = () => [
+  { method: 'GET', name: 'List orders', url: '/v1/orders?page=1', status: 200, on: true },
+  { method: 'POST', name: 'Create order', url: '/v1/orders', status: 500, on: true },
+  { method: 'GET', name: 'Current user', url: '/v1/me', status: 401, on: false },
+  { method: 'DELETE', name: 'Cancel order', url: '/v1/orders/42', status: 204, on: false },
+  { method: 'GET', name: 'List orders (empty)', url: '{{api}}/v1/orders?page=1', status: 200, on: false },
+];
+const overrides = () => [
+  { method: 'GET', url: 'https://api.shop.test/v1/products?sort=price&category=outdoor-furniture&include=inventory,reviews', paths: [['data', 'items', 0, 'price'], ['data', 'total']] },
+  { method: 'GET', url: 'https://api.shop.test/v1/me', paths: [['plan']] },
+  { method: 'POST', url: 'https://api.shop.test/v1/checkout', paths: [['status'], ['error', 'code'], ['error', 'message']] },
+];
+
+const pathText = path => path.map((k, i) => typeof k === 'number' ? `[${k}]` : (i ? '.' : '') + k).join('');
+// shortcut: drops the host always; the real code reuses withShortUrls, which keeps it when two hosts collide.
+const shortUrl = url => url.replace(/^https?:\/\/[^/]+/, '');
+const overrideText = o => `${o.paths.length} value${o.paths.length === 1 ? '' : 's'}: ${o.paths.map(pathText).join(', ')}`;
+const matches = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.toLowerCase().includes(w));
+
+const requestRow = (r, i) => `<li><div class="row" title="${esc(r.name)}&#10;${esc(r.url)}">
+  <label class="main"><span class="m ${r.method}">${r.method}</span><span class="info"><span class="name">${esc(r.name)}</span><span class="url">${esc(r.url)}</span></span></label>
+  <button type="button" class="edit" title="Edit mock" aria-label="Edit mock: ${r.method} ${esc(r.name)}">${I.edit}</button>
+  <span class="status${r.status >= 400 ? ' bad' : ''}">${r.status}</span>
+  <input type="checkbox" class="switch" role="switch" data-i="${i}" aria-label="Mock ${r.method} ${esc(r.name)}"${r.on ? ' checked' : ''}>
+</div></li>`;
+
+const overrideRow = (o, i) => `<li class="ov"><div class="row">
+  <span class="m ${o.method}">${o.method}</span>
+  <span class="info"><span class="name">${esc(shortUrl(o.url))}</span><span class="url">${esc(overrideText(o))}</span></span>
+  <button type="button" class="edit" data-i="${i}" title="Remove override" aria-label="Remove override: ${o.method} ${esc(o.url)}, ${esc(overrideText(o))}">${I.trash}</button>
+</div></li>`;
+
+function popup(id, { reqs = requests(), ovs = overrides(), env = 'Staging' } = {}) {
+  const box = document.getElementById(id);
+  const removed = []; // [index, override], restored by Undo until the popup closes
+  let query = '';
+  // Open on Overrides when they are the only thing running.
+  let tab = ovs.length && !reqs.some(r => r.on) ? 'overrides' : 'requests';
+  const tabbed = ovs.length > 0;
+  const $ = s => box.querySelector(s);
+
+  const openButton = `<button type="button" class="btn">${I.newTab}Open Fetchwing</button>`;
+  box.innerHTML = `<header>
+      <span class="mark">${I.logo}</span><h1>Fetchwing</h1><span class="count" aria-live="polite"></span>
+      <button type="button" class="btn push pause">${I.pause}Pause mocks</button>
+      <button type="button" class="btn push all" hidden>${I.trash}Remove all</button>
+      <button type="button" class="btn icon" title="Open Fetchwing" aria-label="Open Fetchwing in a tab">${I.newTab}</button>
+    </header>
+    <div class="warnbar" role="alert" hidden></div>
+    ${tabbed ? `<div class="tabbar">
+      <div class="tabs" role="tablist" aria-label="Show">
+        ${['requests', 'overrides'].map(t => `<button type="button" class="tab" role="tab" id="${id}-t-${t}" aria-controls="${id}-p-${t}" data-tab="${t}">${t === 'requests' ? 'Requests' : 'Overrides'}<b></b></button>`).join('')}
+      </div>
+    </div>` : ''}
+    <div class="search">${I.search}<input type="search" autocomplete="off" spellcheck="false"></div>
+    <main>${['requests', 'overrides'].map(t => `<div class="panel" id="${id}-p-${t}" data-panel="${t}" ${tabbed ? `role="tabpanel" aria-labelledby="${id}-t-${t}"` : ''}><ul></ul><div class="empty"></div></div>`).join('')}</main>
+    <div class="undo" role="status" hidden><span></span><button type="button" class="btn">Undo</button></div>
+    <footer><span class="result" aria-live="polite"></span><label class="env">Env <select>${['Staging', 'Production', 'Local', 'Payments sandbox (EU, long name)', 'No environment'].map(e => `<option${e === env ? ' selected' : ''}>${e}</option>`).join('')}</select></label></footer>`;
+
+  function paint() {
+    const on = reqs.filter(r => r.on).length;
+    $('.count').textContent = on ? `${on} mock${on === 1 ? '' : 's'} on` : '';
+    $('.count').classList.toggle('on', on > 0);
+    $('.pause').disabled = !on;
+
+    // Sample rule: on Production {{api}} resolves to the host of "List orders".
+    const same = reqs.filter(r => r.on && r.name.startsWith('List orders'));
+    const duplicate = $('select').value === 'Production' && same.length > 1;
+    $('.warnbar').hidden = !duplicate;
+    $('.warnbar').textContent = duplicate ? `Two mocks now answer the same request: ${same.map(r => r.name).join(' and ')}. Turn one off.` : '';
+
+    const rows = {
+      requests: reqs.map((r, i) => [r, i]).filter(([r]) => !query || matches(`${r.method} ${r.name} ${r.url}`, query)),
+      overrides: ovs.map((o, i) => [o, i]).filter(([o]) => !query || matches(`${o.method} ${o.url} ${overrideText(o)}`, query)),
+    };
+    const total = { requests: reqs.length, overrides: ovs.length };
+    for (const t of ['requests', 'overrides']) {
+      const panel = $(`[data-panel="${t}"]`);
+      panel.hidden = t !== tab;
+      panel.querySelector('ul').innerHTML = rows[t].map(([x, i]) => (t === 'requests' ? requestRow : overrideRow)(x, i)).join('');
+      const empty = panel.querySelector('.empty');
+      empty.hidden = rows[t].length > 0;
+      const other = t === 'requests' ? 'overrides' : 'requests';
+      if (!total[t]) {
+        empty.innerHTML = t === 'requests'
+          ? `<p class="title">No requests yet</p><p>Paste a cURL command in Fetchwing, or save a request from Network⁺ in DevTools.</p>${openButton}`
+          : '<p class="title">No overrides left</p><p>Change a value in a response in Network⁺ to add one.</p>';
+      } else {
+        empty.innerHTML = `<p class="title">No ${t} match “${esc(query)}”</p>${tabbed && rows[other].length ? `<p>${rows[other].length} in ${other === 'requests' ? 'Requests' : 'Overrides'}.</p>` : ''}<button type="button" class="btn clear-search">Clear search</button>`;
+      }
+    }
+    for (const b of box.querySelectorAll('.tab')) {
+      const selected = b.dataset.tab === tab;
+      b.setAttribute('aria-selected', selected);
+      b.tabIndex = selected ? 0 : -1;
+      b.querySelector('b').textContent = total[b.dataset.tab];
+    }
+    // One header slot: the button belongs to the tab being shown.
+    $('.pause').hidden = tab !== 'requests';
+    $('.all').hidden = tab !== 'overrides';
+    $('.all').disabled = !ovs.length;
+    $('.search').hidden = !total[tab];
+    $('input[type="search"]').placeholder = $('input[type="search"]').ariaLabel = `Search ${tab}`;
+    $('.result').textContent = query && total[tab] ? `${rows[tab].length} of ${total[tab]} ${tab}` : 'Active on this site';
+    $('.undo').hidden = !removed.length;
+    $('.undo span').textContent = removed.length === 1 ? 'Override removed' : `${removed.length} overrides removed`;
+  }
+
+  function select(next) { tab = next; paint(); }
+
+  box.addEventListener('click', e => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    if (button.matches('.tab')) return select(button.dataset.tab);
+    if (button.matches('.pause')) reqs.forEach(r => { r.on = false; });
+    else if (button.matches('.clear-search')) { query = ''; $('input[type="search"]').value = ''; }
+    else if (button.matches('.all')) { removed.push(...ovs.map((o, i) => [i, o]).reverse()); ovs.length = 0; }
+    else if (button.matches('.ov .edit')) removed.push([+button.dataset.i, ...ovs.splice(+button.dataset.i, 1)]);
+    else if (button.matches('.undo .btn')) { while (removed.length) { const [i, o] = removed.pop(); ovs.splice(i, 0, o); } }
+    else return;
+    paint();
+    // The pressed control is usually gone now; keep keyboard focus in the popup.
+    if (button.matches('.ov .edit, .all')) $('.undo .btn').focus();
+    else if (button.matches('.undo .btn, .clear-search')) $('[role="tab"][aria-selected="true"], input[type="search"]').focus();
+  });
+  box.addEventListener('keydown', e => {
+    if (!e.target.matches('.tab') || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    select(e.key === 'Home' ? 'requests' : e.key === 'End' ? 'overrides' : tab === 'requests' ? 'overrides' : 'requests');
+    $(`[data-tab="${tab}"]`).focus();
+  });
+  box.addEventListener('input', e => { if (e.target.type === 'search') { query = e.target.value.trim(); paint(); } });
+  box.addEventListener('change', e => {
+    if (e.target.matches('.switch')) { reqs[e.target.dataset.i].on = e.target.checked; const i = e.target.dataset.i; paint(); $(`.switch[data-i="${i}"]`).focus(); }
+    if (e.target.matches('select')) paint();
+  });
+  paint();
+}
+
+popup('a');
+popup('b', { reqs: [] });
+popup('c', { env: 'Production', reqs: requests().map(r => ({ ...r, on: r.on || r.name === 'List orders (empty)' })) });
+popup('d', { reqs: [], ovs: [] });
+</script>
+</body>
+</html>

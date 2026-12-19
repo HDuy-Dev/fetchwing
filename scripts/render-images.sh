@@ -1,7 +1,7 @@
 #!/bin/sh
 # Renders the extension icons and the Store promo tile with headless Chrome.
 #   assets/icons/icon.svg      -> assets/icons/icon-{16,32,48,128}.png
-#   docs/store/src/<name>.html -> docs/store/<name>.png
+#   docs/store/src/<name>.html -> docs/store/<name>.png (the marquee reuses screenshot-1.png)
 # Screenshots of the panel itself come from the e2e harness (see docs/PUBLISHING.md).
 set -e
 cd "$(dirname "$0")/.."
@@ -21,7 +21,15 @@ for px in 16 32 48 128; do
   echo "assets/icons/icon-$px.png"
 done
 
-"$CHROME" --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files \
-  --force-device-scale-factor=1 --virtual-time-budget=2000 \
-  --window-size=440,280 --screenshot=docs/store/promo-small.png "file://$PWD/docs/store/src/promo-small.html" 2>/dev/null
-echo docs/store/promo-small.png
+# New headless lays the page out shorter than the window, so shoot taller and crop.
+for tile in small:440:280 marquee:1400:560; do
+  IFS=: read -r kind w h <<EOF
+$tile
+EOF
+  name=promo-$kind
+  "$CHROME" --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files \
+    --force-device-scale-factor=1 --virtual-time-budget=2000 \
+    --window-size="$w,$((h + 100))" --screenshot="docs/store/$name.png" "file://$PWD/docs/store/src/$name.html" 2>/dev/null
+  sips -c "$h" "$w" --cropOffset 1 0 "docs/store/$name.png" >/dev/null
+  echo "docs/store/$name.png"
+done

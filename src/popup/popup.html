@@ -9,32 +9,76 @@
   <header>
     <span class="mark" id="mark"></span>
     <h1>Fetchwing</h1>
-    <span class="count" id="count" aria-live="polite"></span>
-    <button type="button" class="btn push" id="pauseAll" disabled></button>
+    <span class="version" id="version"></span>
+    <button type="button" class="btn icon push" id="openApp" title="Open Fetchwing" aria-label="Open Fetchwing in a tab"></button>
   </header>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Feature">
+    <button type="button" class="tab" role="tab" id="tab-requests" data-tab="requests" aria-controls="panel-requests"><span class="ti" data-icon="mock"></span>Mocks<b></b></button>
+    <button type="button" class="tab" role="tab" id="tab-overrides" data-tab="overrides" aria-controls="panel-overrides"><span class="ti" data-icon="edit"></span>Overrides<b></b></button>
+    <button type="button" class="tab" role="tab" id="tab-record" data-tab="record" aria-controls="panel-record"><span class="ti" id="recIcon" data-icon="recordOff"></span>Record</button>
+  </div>
   <div class="error top" id="topError" role="alert" hidden></div>
   <div class="banner" id="banner" hidden>
-    <span>Mocks are not running on <b id="bannerSite"></b></span>
+    <span><span id="bannerWhat"></span> <b id="bannerSite"></b></span>
     <button type="button" class="btn push" id="enableHere">Enable here</button>
   </div>
+  <div class="warnbar" id="duplicates" role="alert" hidden></div>
   <div class="search" id="searchBox" hidden>
     <span id="searchIcon"></span>
-    <input type="search" id="search" placeholder="Search requests" aria-label="Search requests" autocomplete="off" spellcheck="false">
+    <input type="search" id="search" placeholder="Search mocks" aria-label="Search mocks" autocomplete="off" spellcheck="false">
     <button type="button" class="clear" id="clearSearch" aria-label="Clear search" hidden></button>
   </div>
   <main>
-    <ul id="list" aria-label="Requests"></ul>
+    <div class="panel" id="panel-requests" role="tabpanel" aria-labelledby="tab-requests">
+      <div class="sec">
+        <div class="t"><b id="mockTitle">Mocks</b><small>Fake responses for matching requests</small></div>
+        <button type="button" class="btn push" id="pauseAll" disabled></button>
+      </div>
+      <div class="envrow"><label class="env">Environment <select id="env"></select></label></div>
+      <ul id="list" aria-label="Mocks"></ul>
+      <div class="empty" id="empty" hidden>
+        <p class="title">No mocks yet</p>
+        <p>Paste a cURL command in Fetchwing, or save a request from Network⁺ in DevTools.</p>
+        <button type="button" class="btn primary" id="emptyOpen"></button>
+      </div>
+    </div>
+    <div class="panel" id="panel-overrides" role="tabpanel" aria-labelledby="tab-overrides" hidden>
+      <div class="sec">
+        <div class="t"><b id="overrideTitle">Overrides</b><small>Edited values in real responses</small></div>
+        <button type="button" class="btn push" id="removeOverrides" disabled></button>
+      </div>
+      <ul id="overrideList" aria-label="Overrides"></ul>
+      <div class="empty" id="noOverrides" hidden>
+        <p class="title">No overrides</p>
+        <p>Change a value in a response in Network⁺ to add one.</p>
+      </div>
+    </div>
     <div class="nomatch" id="noMatch" hidden>
       <p class="title" id="noMatchTitle"></p>
-      <p>Search looks in names, URLs, methods and folders.</p>
+      <p id="noMatchHint"></p>
       <button type="button" class="btn" id="noMatchClear">Clear search</button>
     </div>
-    <div class="empty" id="empty" hidden>
-      <p class="title">No requests yet</p>
-      <p>Open DevTools → Fetchwing and paste a cURL command to add one.</p>
+    <div class="panel" id="panel-record" role="tabpanel" aria-labelledby="tab-record" hidden>
+      <div class="hero recbar" id="recBar" data-state="idle">
+        <span class="ring"><span class="rec-dot" aria-hidden="true"></span></span>
+        <p class="title" id="recTitle"></p>
+        <p id="recText" role="status" aria-live="polite"></p>
+        <button type="button" class="btn lg danger" id="recStart"></button>
+        <button type="button" class="btn lg" id="recStop" hidden></button>
+        <button type="button" class="btn lg primary" id="recOpen" hidden>Open recording</button>
+        <button type="button" class="btn" id="recAllow" hidden>Allow this site</button>
+      </div>
+      <button type="button" class="linkrow" id="openRecordings"><span id="recListIcon"></span>All recordings<span class="go">View</span></button>
     </div>
   </main>
-  <footer id="footer" hidden><span id="resultCount" aria-live="polite"></span><span id="footerEnv"></span></footer>
+  <div class="undo" id="undoBar" role="status" hidden>
+    <span id="undoText"></span>
+    <button type="button" class="btn push" id="undo">Undo</button>
+  </div>
+  <footer id="footer" hidden>
+    <span id="resultCount" aria-live="polite"></span>
+    <span id="siteState"></span>
+  </footer>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

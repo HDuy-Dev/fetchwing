@@ -1,0 +1,82 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { packRecording, encodeRecording, decodeRecording, stateAt, markers } from '../src/lib/recording.js';
+
+const meta = { id: 'r1', name: 'Test', origin: 'https://a.test', startedAt: 0, endedAt: 500, stopReason: null };
+const req = (at, extra = {}) => ({ kind: 'request', request: { id: `q${at}`, at, endAt: at + 5, method: 'GET', url: 'https://a.test/x', status: 200, requestHeaders: [], requestBody: '', responseHeaders: [], bodyText: '', binary: false, tooLarge: false, size: 0, tag: null, error: null, ...extra } });
+const snap = (at, cookies = []) => ({ kind: 'storage', snapshot: { at, url: 'https://a.test/', local: {}, session: {}, cookies } });
+
+test('packRecording sorts every list by time and keeps meta', () => {
+  const rec = packRecording(meta, [
+    { kind: 'rrweb', events: [{ timestamp: 30 }, { timestamp: 10 }] },
+    req(300), req(100),
+    { kind: 'console', entry: { at: 9, level: 'log', text: 'b' } }, { kind: 'console', entry: { at: 2, level: 'log', text: 'a' } },
+    snap(250), snap(50),
+    { kind: 'gap', gap: { at: 8, url: 'u2' } }, { kind: 'gap', gap: { at: 1, url: 'u1' } },
+    { kind: 'segment', segment: { at: 7, url: 'u', title: 't' } }, { kind: 'segment', segment: { at: 3, url: 'u', title: 't' } },
+  ]);
+  assert.equal(rec.version, 1);
+  assert.deepEqual(rec.meta, meta);
+  assert.deepEqual(rec.events.map(e => e.timestamp), [10, 30]);
+  assert.deepEqual(rec.requests.map(r => r.at), [100, 300]);
+  assert.deepEqual(rec.console.map(c => c.at), [2, 9]);
+  assert.deepEqual(rec.storage.map(s => s.at), [50, 250]);
+  assert.deepEqual(rec.gaps.map(g => g.at), [1, 8]);
+  assert.deepEqual(rec.segments.map(s => s.at), [3, 7]);
+});
+
+test('stateAt shows only what happened up to t', () => {
+  const rec = packRecording(meta, [req(100), req(300), snap(50), snap(250), { kind: 'console', entry: { at: 150, level: 'log', text: 'x' } }]);
+  const s = stateAt(rec, 200);
+  assert.equal(s.requests.length, 1);
+  assert.equal(s.console.length, 1);
+  assert.equal(s.storage.at, 50);
+  assert.equal(stateAt(rec, 10).storage, null);
+});
+
+test('stateAt includes gaps up to t', () => {
+  const rec = packRecording(meta, [{ kind: 'gap', gap: { at: 150, url: 'https://login.other.test/' } }]);
+  assert.equal(stateAt(rec, 200).gaps.length, 1);
+  assert.equal(stateAt(rec, 100).gaps.length, 0);
+});
+
+test('encode/decode round-trips', async () => {
+  const rec = packRecording(meta, [req(100), snap(50, [['sid', 'abc']])]);
+  assert.deepEqual(await decodeRecording(await encodeRecording(rec)), rec);
+});
+
+test('blankSecrets empties secret headers and cookies only', async () => {
+  const rec = packRecording(meta, [
+    req(100, { requestHeaders: [['Authorization', 'Bearer x'], ['Content-Type', 'text/plain']], responseHeaders: [['Set-Cookie', 'a=b'], ['X-Id', '1']] }),
+    snap(50, [['sid', 'abc']]),
+  ]);
+  const out = await decodeRecording(await encodeRecording(rec, { blankSecrets: true }));
+  assert.deepEqual(out.requests[0].requestHeaders, [['Authorization', ''], ['Content-Type', 'text/plain']]);
+  assert.deepEqual(out.requests[0].responseHeaders, [['Set-Cookie', ''], ['X-Id', '1']]);
+  assert.deepEqual(out.storage[0].cookies, []);
+  assert.equal(rec.storage[0].cookies.length, 1); // input untouched
+});
+
+test('decodeRecording rejects other files', async () => {
+  await assert.rejects(decodeRecording(new Blob(['hello'])), /Not a Fetchwing recording/);
+  const bad = new Blob([JSON.stringify({ version: 2 })]).stream().pipeThrough(new CompressionStream('gzip'));
+  await assert.rejects(decodeRecording(await new Response(bad).blob()), /Not a Fetchwing recording/);
+});
+
+test('markers lists clicks, inputs, navigations, failed requests and errors', () => {
+  const rec = packRecording(meta, [
+    { kind: 'rrweb', events: [
+      { type: 3, timestamp: 10, data: { source: 2, type: 2 } },
+      { type: 3, timestamp: 20, data: { source: 5, text: 'a' } },
+      { type: 3, timestamp: 25, data: { source: 2, type: 0 } },
+    ] },
+    { kind: 'segment', segment: { at: 30, url: 'https://a.test/p', title: 'P' } },
+    req(40, { status: 500 }), req(50, { status: 200 }), req(55, { status: 0, error: 'net::ERR' }),
+    { kind: 'console', entry: { at: 60, level: 'error', text: 'boom' } },
+    { kind: 'console', entry: { at: 65, level: 'log', text: 'fine' } },
+    { kind: 'gap', gap: { at: 70, url: 'https://login.other.test/' } },
+  ]);
+  const m = markers(rec);
+  assert.deepEqual(m.map(x => [x.at, x.kind]), [[10, 'click'], [20, 'input'], [30, 'navigation'], [40, 'request'], [55, 'request'], [60, 'error'], [70, 'gap']]);
+  assert.ok(m.every(x => typeof x.label === 'string' && x.label));
+});

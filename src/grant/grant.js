@@ -1,7 +1,8 @@
-// Same theme as the panel (shared extension origin), else the system theme.
+import { resolveMode } from '../lib/theme.js';
+// Same theme as the panel (shared extension origin), else dark.
 let mode = null;
 try { mode = JSON.parse(localStorage.getItem('fw.mode')); } catch {}
-document.documentElement.dataset.mode = mode ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+document.documentElement.dataset.mode = resolveMode(mode);
 
 import { completeGrant } from '../lib/grant-follow-up.js';
 

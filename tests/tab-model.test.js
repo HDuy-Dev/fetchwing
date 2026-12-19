@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tabKind, insertTab, pruneTabs } from '../src/lib/tab-model.js';
+import { tabKind, insertTab, openTab, pruneTabs } from '../src/lib/tab-model.js';
 
 const ws = {
   items: { r1: { type: 'request' }, r2: { type: 'request' }, f: { type: 'folder' }, gone: { type: 'request', deleted: true } },
@@ -30,4 +30,13 @@ test('pruneTabs moves a dead selection to the next tab, else the previous', () =
 
 test('pruneTabs keeps a selected folder', () => {
   assert.equal(pruneTabs(ws, ['r1'], 'f').selectedId, 'f');
+});
+
+test('openTab replaces the preview tab in place until it is pinned', () => {
+  assert.deepEqual(openTab([], null, 'a'), { ids: ['a'], previewId: 'a' });
+  assert.deepEqual(openTab(['p', 'a', 'q'], 'a', 'b'), { ids: ['p', 'b', 'q'], previewId: 'b' });
+  assert.deepEqual(openTab(['a'], 'a', 'a', { pin: true }), { ids: ['a'], previewId: null });
+  assert.deepEqual(openTab(['p', 'a'], 'a', 'p'), { ids: ['p', 'a'], previewId: 'a' });
+  assert.deepEqual(openTab(['a'], 'a', 'b', { pin: true }), { ids: ['a', 'b'], previewId: 'a' });
+  assert.deepEqual(openTab(['a'], 'gone', 'gone', { pin: true }), { ids: ['a', 'gone'], previewId: null });
 });

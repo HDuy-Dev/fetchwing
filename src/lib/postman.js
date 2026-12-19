@@ -1,6 +1,7 @@
 // Postman Collection v2.1 / Environment files, both ways. Pure: no DOM, no chrome.*.
 // Fetchwing-only data (mock, docs) rides along under `_fetchwing`, which Postman ignores.
 
+import { parseBackup } from './backup.js';
 import { children, newId } from './model.js';
 import { parseCurl, splitCurlCommands } from './curl.js';
 import { isSensitiveHeader } from './flow-view.js';
@@ -10,7 +11,7 @@ const SCHEMA = 'https://schema.getpostman.com/json/collection/v2.1.0/collection.
 // ---------- export ----------
 
 // Blanked on export: the shared sensitive-header test plus token-like names (X-Auth-Token, X-CSRF-Token, Proxy-Authorization).
-const isSecretHeader = key => isSensitiveHeader(key) || /token|secret|^proxy-authorization$/i.test(key);
+export const isSecretHeader = key => isSensitiveHeader(key) || /token|secret|^proxy-authorization$/i.test(key);
 const exportHeader = h => ({ key: h.key, value: isSecretHeader(h.key) ? '' : h.value, disabled: h.enabled === false });
 const exportField = f => ({ key: f.key, value: f.value, disabled: f.enabled === false });
 
@@ -253,6 +254,10 @@ export function parseImport(text) {
   try { file = JSON.parse(trimmed); } catch { return { error: NOT_RECOGNISED }; }
   if (!file || typeof file !== 'object' || Array.isArray(file)) return { error: NOT_RECOGNISED };
   try {
+    if (file.fetchwing === 'backup') {
+      const data = parseBackup(file);
+      return data ? { kind: 'backup', data, warnings: [] } : { error: 'This backup file is damaged or from a newer version' };
+    }
     if (file.info && typeof file.info === 'object') {
       if (!Array.isArray(file.item)) return { error: 'The collection has no item list' };
       return importCollection(file, file._fetchwing?.kind === 'request');
@@ -268,6 +273,10 @@ export function parseImport(text) {
 export const attachTo = (items, parentId) => items.map(i => (i.parentId === null ? { ...i, parentId } : i));
 
 export function describeImport(r) {
+  if (r.kind === 'backup') {
+    const count = (map, word, test = () => true) => plural(Object.values(r.data[map]).filter(test).length, word);
+    return `Backup · ${count('items', 'request', i => i.type === 'request')}, ${count('environments', 'environment')}, ${count('flows', 'flow')}`;
+  }
   if (r.kind === 'collection') return `Collection · ${plural(r.requests, 'request')}`;
   if (r.kind === 'environment') return `Environment · ${plural(r.vars.length, 'variable')}`;
   return plural(r.items.filter(i => i.type === 'request').length, 'request');

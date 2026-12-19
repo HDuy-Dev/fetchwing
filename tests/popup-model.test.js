@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyWorkspace, applyMutation, children } from '../src/lib/model.js';
 import { deriveActiveMocks } from '../src/lib/mocks.js';
-import { popupView, siteStep, filterRows, matchRanges, displayUrl } from '../src/lib/popup-model.js';
+import { popupView, siteStep, filterRows, matchRanges, displayUrl, recordBar } from '../src/lib/popup-model.js';
 
 function workspace() {
   let ws = emptyWorkspace();
@@ -48,9 +48,10 @@ test('counts match the badge', () => {
   assert.equal(v.liveCount, 1);
   assert.equal(v.liveCount, deriveActiveMocks(w.ws).length);
   assert.equal(v.idleCount, 1);
-  assert.equal(v.envName, 'Local');
+  assert.deepEqual(v.envs, [{ id: w.ws.activeEnvId, name: 'Local' }]);
+  assert.equal(v.activeEnvId, w.ws.activeEnvId);
   w.run({ type: 'setActiveEnv', id: null });
-  assert.equal(view(w).envName, 'No environment');
+  assert.equal(view(w).activeEnvId, null);
 });
 
 test('banner and active site', () => {
@@ -214,4 +215,87 @@ test('filtering still searches the hidden host', () => {
 
 test('a request that cannot run does not force others to show their host', () => {
   assert.equal(rowsFor([['https://api.x.test/a'], ['{{nope}}/a']])[0].shortUrl, '/a');
+});
+
+test('overrides are counted and need the site too', () => {
+  const w = workspace();
+  const ctx = { tabOrigin: 'http://localhost:3000' };
+  assert.deepEqual([view(w, ctx).overrideCount, view(w, ctx).showBanner], [0, false]);
+  const overrides = {
+    'GET a': { method: 'GET', url: 'https://api.shop.test/v1/me?x=1', updatedAt: 1, changes: [{ path: ['plan'], value: '"pro"' }] },
+    'POST b': { method: 'POST', url: 'https://api.shop.test/v1/pay', updatedAt: 2, changes: [{ path: ['items', 0, 'price'], value: '1' }, { path: ['total'], value: '2' }] },
+  };
+  const v = view(w, { ...ctx, overrides });
+  assert.deepEqual([v.overrideCount, v.showBanner, v.liveCount], [2, true, 0]);
+  // Newest first, so a restored override returns to its place.
+  assert.deepEqual(v.overrideRows.map(r => [r.id, r.shortUrl, r.detail]), [
+    ['POST b', '/v1/pay', '2 values: items[0].price, total'],
+    ['GET a', '/v1/me?x=1', '1 value: plan'],
+  ]);
+  assert.deepEqual(filterRows(v.overrideRows, 'price').map(r => r.id), ['POST b']);
+  assert.deepEqual(filterRows(v.overrideRows, 'undefined'), []);
+});
+
+test('live mocks that answer the same request are named', () => {
+  const w = workspace();
+  const collection = children(w.ws, null)[0].id;
+  w.run({ type: 'addItem', id: 't', itemType: 'request', parentId: collection, name: 'Users copy', fields: { url: 'http://localhost:3000/api/users' } });
+  w.run({ type: 'setMockEnabled', id: 'a', enabled: true });
+  assert.deepEqual(view(w).duplicates, []);
+  // Changing environment can bring two enabled mocks onto one URL; nothing stops that.
+  w.run({ type: 'setMockEnabled', id: 't', enabled: true });
+  assert.deepEqual(view(w).duplicates, ['Users', 'Users copy']);
+});
+
+test('recordBar: idle on https, unsupported on chrome://', () => {
+  assert.equal(recordBar(null, { id: 1, url: 'https://app.test/x' }, 0, true).mode, 'idle');
+  assert.equal(recordBar(null, { id: 1, url: 'chrome://extensions' }, 0, false).mode, 'unsupported');
+});
+
+test('recordBar: recording shows elapsed time and offers new origins', () => {
+  const session = { tabId: 1, origins: ['https://app.test'], startedAt: 1000, stopReason: null, live: true };
+  const same = recordBar(session, { id: 1, url: 'https://app.test/a' }, 66000, true);
+  assert.equal(same.mode, 'recording');
+  assert.equal(same.elapsed, '1:05');
+  assert.equal(same.allowSite, false);
+  assert.equal(recordBar(session, { id: 1, url: 'https://login.other.test/' }, 66000, false).allowSite, true);
+});
+
+test('recordBar: other-tab when the recording is on a different tab', () => {
+  const session = { tabId: 2, origins: ['https://app.test'], startedAt: 0, stopReason: null };
+  assert.equal(recordBar(session, { id: 1, url: 'https://app.test/' }, 0, true).mode, 'other-tab');
+});
+
+test('recordBar: the Web Store is unsupported', () => {
+  for (const url of ['https://chromewebstore.google.com/detail/x', 'https://chrome.google.com/webstore/detail/x']) {
+    assert.equal(recordBar(null, { id: 1, url }, 0, true).mode, 'unsupported');
+  }
+});
+
+test('recordBar: a size stop shows when idle, not once a new recording runs', () => {
+  const tab = { id: 1, url: 'https://app.test/x' };
+  const ended = { id: 'r1', tabId: 1, origins: ['https://app.test'], stopReason: 'size', at: 5 };
+  const idle = recordBar(null, tab, 10, true, ended);
+  assert.equal(idle.mode, 'idle');
+  assert.equal(idle.stopReason, 'size');
+  assert.equal(recordBar(null, tab, 10, true, { ...ended, stopReason: null }).stopReason, null);
+  const session = { id: 'r2', tabId: 1, origins: ['https://app.test'], startedAt: 8, stopReason: null };
+  assert.equal(recordBar(session, tab, 10, true, ended).stopReason, null);
+  assert.equal(recordBar(null, tab, 10, true).stopReason, null);
+});
+
+test('recordBar: starting until the reloaded page answers, then recording', () => {
+  const tab = { id: 1, url: 'https://app.test/x' };
+  const session = { id: 'r1', tabId: 1, origins: ['https://app.test'], startedAt: 0, stopReason: null, live: false };
+  assert.equal(recordBar(session, tab, 500, true).mode, 'starting');
+  assert.equal(recordBar({ ...session, live: true }, tab, 500, true).mode, 'recording');
+});
+
+test('recordBar: a recording that just ended offers to open it, for 10 minutes', () => {
+  const tab = { id: 1, url: 'https://app.test/x' };
+  const ended = { id: 'r1', tabId: 1, origins: ['https://app.test'], stopReason: null, at: 1000 };
+  assert.equal(recordBar(null, tab, 1000 + 60_000, true, ended).saved.id, 'r1');
+  assert.equal(recordBar(null, tab, 1000 + 10 * 60_000, true, ended).saved, null);
+  const session = { id: 'r2', tabId: 1, origins: ['https://app.test'], startedAt: 2000, stopReason: null, live: true };
+  assert.equal(recordBar(session, tab, 3000, true, ended).saved, null);
 });
