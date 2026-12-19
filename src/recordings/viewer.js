@@ -13,7 +13,7 @@ import { setupLayout } from './layout.js';
 import { mountHome } from './home.js';
 import { renameDialog, moveDialog, deleteDialog } from './actions.js';
 import { createFolderStore } from '../lib/folder-store.js';
-import { nextAfterDelete, folderKey, folderList, relativeDate, thumbStyle } from '../lib/library.js';
+import { nextAfterDelete, folderKey, folderList, relativeDate, thumbStyle, sourceLabel } from '../lib/library.js';
 import { playerKey } from '../lib/player-keys.js';
 
 const LEAD_MS = 150; // the replay stops this long before a click or input, so the cue is up before it happens
@@ -92,7 +92,7 @@ function row(m) {
       d === undefined ? null : el('span', { class: 'lib-dur' }, clock(d))),
     el('span', { class: 'lib-info' },
       el('b', {}, m.name),
-      el('span', {}, `${relativeDate(m.startedAt)} · ${m.kind === 'desktop' ? 'Desktop' : 'Tab'}`),
+      el('span', {}, `${relativeDate(m.startedAt)} · ${sourceLabel(m)}`),
       now ? el('span', { class: 'lib-now' }, 'Now playing') : null));
 }
 

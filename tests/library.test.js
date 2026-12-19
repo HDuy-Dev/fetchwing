@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { UNSORTED, cleanFolderName, filterRecordings, folderCounts, folderKey, folderList, nextAfterDelete, relativeDate, thumbStyle } from '../src/lib/library.js';
+import { UNSORTED, cleanFolderName, filterRecordings, folderCounts, folderKey, folderList, nextAfterDelete, relativeDate, sourceLabel, thumbStyle } from '../src/lib/library.js';
 
 const metas = [
   { id: '1', name: 'Checkout (bug)', origin: 'https://shop.example.com', folder: 'A' },
@@ -58,4 +58,10 @@ test('relativeDate: minutes, hours, yesterday, days, then a short date', () => {
   assert.equal(relativeDate(new Date(2026, 11, 15, 9, 0).getTime(), now), '4 days ago');
   assert.equal(relativeDate(new Date(2026, 11, 6, 9, 0).getTime(), now), '6 Dec');
   assert.equal(relativeDate(new Date(2025, 10, 20, 9, 0).getTime(), now), '20 Nov 2025');
+});
+
+test('sourceLabel says Desktop for video recordings, Tab otherwise', () => {
+  assert.equal(sourceLabel({ kind: 'video' }), 'Desktop');
+  assert.equal(sourceLabel({ kind: 'tab' }), 'Tab');
+  assert.equal(sourceLabel({}), 'Tab');
 });

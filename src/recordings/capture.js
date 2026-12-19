@@ -18,12 +18,14 @@ const show = name => { for (const s of document.querySelectorAll('.cap')) s.hidd
 const clock = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 let stream = null;
-let rec = null; // { id, startedAt, recorder, bytes, queue, ended }
+let rec = null; // { id, startedAt, recorder, stopped, live, bytes, queue, ended }
 let tick = 0;
 
 const stopStream = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
 
 async function pick() {
+  // One picker at a time, so a second click cannot leave a stream running.
+  $('pickBtn').disabled = $('retryBtn').disabled = true;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
   } catch (err) {
@@ -31,6 +33,8 @@ async function pick() {
     $('blockedWhy').textContent = err?.name === 'NotAllowedError' || err?.name === 'AbortError' ? 'Nothing was recorded.' : `Nothing was recorded (${err?.message || err}).`;
     show('blocked');
     return;
+  } finally {
+    $('pickBtn').disabled = $('retryBtn').disabled = false;
   }
   const track = stream.getVideoTracks()[0];
   // Chrome's own "Stop sharing" before recording starts: back to the start, nothing stored.
@@ -62,42 +66,57 @@ async function start() {
   const id = crypto.randomUUID();
   const mimeType = pickMimeType(t => MediaRecorder.isTypeSupported(t));
   const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
-  await store.create({ ...videoMeta({ id, startedAt, name: `Desktop ${new Date(startedAt).toLocaleString()}` }), folder });
   const guard = createSizeGuard();
-  rec = { id, startedAt, recorder, bytes: 0, queue: Promise.resolve(), ended: false };
+  // rec exists before the first await, so "Stop sharing", pagehide and errors all see the meta;
+  // the queue starts with the create, so every later write (and the cleanup) waits for it.
+  const r = rec = { id, startedAt, recorder, live: false, bytes: 0, ended: false,
+    stopped: new Promise(resolve => recorder.addEventListener('stop', resolve, { once: true })),
+    queue: store.create({ ...videoMeta({ id, startedAt, name: `Desktop ${new Date(startedAt).toLocaleString()}` }), folder }) };
+  r.queue.catch(() => {});
   recorder.addEventListener('dataavailable', e => {
     if (!e.data?.size) return;
     if (!guard.add(e.data.size)) { end('size'); return; }
-    rec.bytes += e.data.size;
+    r.bytes += e.data.size;
     // One write at a time, so chunks land in the order they were recorded.
-    rec.queue = rec.queue.then(() => store.append(id, [{ kind: 'video', blob: e.data }]));
+    r.queue = r.queue.then(() => store.append(id, [{ kind: 'video', blob: e.data }]));
+    r.queue.catch(() => {}); // end() or settle() reports it
   });
+  await r.queue;
+  if (r.ended) return; // sharing stopped or the window closed while the meta was written
   recorder.start(1000);
+  r.live = true;
   show('rec');
   $('timer').textContent = '0:00';
   tick = setInterval(() => { $('timer').textContent = clock(Date.now() - startedAt); }, 250);
 }
 
+// Keeps what was stored, or drops the meta when nothing was: no empty recording is left behind.
+const settle = (r, reason, endedAt = Date.now()) => r.queue.catch(() => {}).then(() => {
+  const patch = finishPatch(r.startedAt, endedAt, r.bytes, reason);
+  return patch ? store.finish(r.id, patch) : store.remove(r.id);
+}).catch(() => store.remove(r.id)).catch(() => {});
+
 // Ends the recording once, whatever asked first: Stop, "Stop sharing", the size cap.
 async function end(reason) {
   if (!rec || rec.ended) return;
-  rec.ended = true;
+  const r = rec;
+  r.ended = true;
   clearInterval(tick);
   show('saving');
-  const { id, startedAt, recorder } = rec;
   const endedAt = Date.now();
-  if (recorder.state !== 'inactive') {
-    // The last dataavailable fires before stop.
-    await new Promise(resolve => { recorder.addEventListener('stop', resolve, { once: true }); recorder.stop(); });
+  if (r.live) {
+    // After "Stop sharing" the recorder may already be inactive with its last dataavailable and stop still to come.
+    if (r.recorder.state !== 'inactive') r.recorder.stop();
+    await r.stopped;
   }
   stopStream();
   try {
-    await rec.queue;
-    const patch = finishPatch(startedAt, endedAt, rec.bytes, reason);
-    if (!patch) { await store.remove(id); reset(); rec = null; return; }
-    await store.finish(id, patch);
+    await r.queue;
+    const patch = finishPatch(r.startedAt, endedAt, r.bytes, reason);
+    if (!patch) { await store.remove(r.id); rec = null; reset(); return; }
+    await store.finish(r.id, patch);
   } catch (err) { fail(err); return; }
-  await openViewer(id);
+  await openViewer(r.id);
   window.close();
 }
 
@@ -112,6 +131,11 @@ async function openViewer(id) {
 
 function fail(err) {
   clearInterval(tick);
+  if (rec) {
+    rec.ended = true;
+    try { if (rec.recorder.state !== 'inactive') rec.recorder.stop(); } catch {}
+    settle(rec, 'error');
+  }
   stopStream();
   rec = null;
   $('blockedWhy').textContent = `Recording failed: ${err?.message || err}`;
@@ -128,9 +152,7 @@ $('stopBtn').addEventListener('click', () => end(null));
 addEventListener('pagehide', () => {
   if (!rec || rec.ended) return;
   rec.ended = true;
-  const { id, startedAt, bytes } = rec;
-  const patch = finishPatch(startedAt, Date.now(), bytes, 'closed');
-  rec.queue.then(() => (patch ? store.finish(id, patch) : store.remove(id)));
-  try { rec.recorder.stop(); } catch {}
+  try { if (rec.recorder.state !== 'inactive') rec.recorder.stop(); } catch {}
   stopStream();
+  settle(rec, 'closed');
 });

@@ -69,3 +69,6 @@ export function relativeDate(ts, now = Date.now()) {
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
   return `${d.getDate()} ${d.toLocaleString('en', { month: 'short' })}${sameYear ? '' : ` ${d.getFullYear()}`}`;
 }
+
+// Desktop recordings are stored as kind 'video'; older ones have no kind and are tab recordings.
+export const sourceLabel = (meta) => (meta?.kind === 'video' ? 'Desktop' : 'Tab');

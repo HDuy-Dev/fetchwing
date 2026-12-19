@@ -1,5 +1,5 @@
 // Recordings Home: folders sidebar, search and a grid of recording cards.
-import { filterRecordings, folderCounts, folderKey, folderList, relativeDate, thumbStyle } from '../lib/library.js';
+import { filterRecordings, folderCounts, folderKey, folderList, relativeDate, sourceLabel, thumbStyle } from '../lib/library.js';
 import { el, icon, iconButton, showMenu } from '../panel/ui.js';
 import { modal, nameField, renameDialog, moveDialog, deleteDialog } from './actions.js';
 
@@ -67,7 +67,7 @@ export function mountHome({ store, folders, onOpen, onNew, back = () => null }) 
     el('div', { class: 'h-thumb', style: `--h:${hue}` }, el('span', { class: 'h-initial', 'aria-hidden': 'true' }, initial),
       d === undefined ? null : el('span', { class: 'h-dur' }, icon('play'), clock(d))),
     el('div', { class: 'h-meta' }, el('span', { class: 'h-title' }, m.name), el('span', { class: 'h-date' }, relativeDate(m.startedAt))),
-    el('div', { class: 'h-sub' }, `${f ? `${f} · ` : ''}${m.kind === 'desktop' ? 'Desktop' : 'Tab'}`));
+    el('div', { class: 'h-sub' }, `${f ? `${f} · ` : ''}${sourceLabel(m)}`));
     return el('div', { class: 'h-cw', dataset: { id: m.id } }, open, kebab);
   }
 
