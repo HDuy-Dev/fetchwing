@@ -219,3 +219,11 @@ export function timeline(items, gaps) {
 export const stringPairs = list => (Array.isArray(list)
   ? list.filter(p => Array.isArray(p) && p.length === 2 && typeof p[0] === 'string' && typeof p[1] === 'string')
   : []);
+
+// Console entries of one level group ('log' also covers info and debug) whose message contains `text`
+// (case-insensitive, plain substring; blank = no text filter).
+export function filterConsole(entries, { level = 'all', text = '' } = {}) {
+  const q = String(text).trim().toLowerCase();
+  const inLevel = e => level === 'all' || (level === 'log' ? ['log', 'info', 'debug'].includes(e.level) : e.level === level);
+  return entries.filter(e => inLevel(e) && (!q || String(e.text ?? '').toLowerCase().includes(q)));
+}

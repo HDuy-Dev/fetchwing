@@ -2,8 +2,9 @@
 // API and Application are Network/Application-style tables; a click opens a detail panel
 // beside the list, and the list shrinks to its Name column while the detail is open.
 
-import { countUpTo, requestRows, timeline, stringPairs, stepList } from '../lib/recording.js';
-import { el, icon } from '../panel/ui.js';
+import { countUpTo, requestRows, timeline, stringPairs, stepList, filterConsole } from '../lib/recording.js';
+import { toCurl } from '../lib/capture.js';
+import { el, icon, toast } from '../panel/ui.js';
 import { parseJson, renderJsonView } from '../panel/json-view.js';
 import { formatSize } from '../panel/response-view.js';
 
@@ -34,6 +35,8 @@ export function createInspector({ onSeek, onUnfold }) {
   let apiUi = null; // { split, host, detail, tabs, body }
   let appUi = null;
   let reqTab = 'headers';
+  let conUi = null; // { host, input }
+  let conFilter = { level: 'all', text: '' };
 
   const rail = $('inspRail');
   const tabBtns = [...document.querySelectorAll('#inspector .panel-head [role=tab]')];
@@ -79,14 +82,16 @@ export function createInspector({ onSeek, onUnfold }) {
     const body = el('div', { class: 'dbody scroll', role: 'tabpanel' });
     const title = el('span', { class: 'title' });
     const tabEls = tabs && el('div', { class: 'subtabs', role: 'tablist', 'aria-label': label }, tabs.map(([k, name]) => el('button', {
-      type: 'button', role: 'tab', class: 'subtab', 'aria-selected': String(k === reqTab), tabindex: k === reqTab ? '0' : '-1',
-      onclick: e => { onTab(k); for (const b of tabEls.children) { b.setAttribute('aria-selected', String(b === e.currentTarget)); b.tabIndex = b === e.currentTarget ? 0 : -1; } },
+      type: 'button', role: 'tab', class: 'subtab', 'data-k': k, 'aria-selected': String(k === reqTab), tabindex: k === reqTab ? '0' : '-1',
+      onclick: () => onTab(k),
     }, name)));
     const closeBtn = el('button', { type: 'button', class: 'ibtn', 'aria-label': 'Close details', title: 'Close details (Esc)' }, icon('x'));
-    const detail = el('div', { class: 'detail', 'aria-label': label }, el('div', { class: 'dhead' }, closeBtn, tabEls ?? title, ...(headerButtons ?? [])), body);
+    // In a narrow dock the detail replaces the list; this button (shown only then) goes back to it.
+    const backBtn = el('button', { type: 'button', class: 'ibtn back-btn', 'aria-label': 'Back to list', title: 'Back to list (Esc)' }, icon('arrowLeft'));
+    const detail = el('div', { class: 'detail', 'aria-label': label }, el('div', { class: 'dhead' }, backBtn, closeBtn, tabEls ?? title, ...(headerButtons ?? [])), body);
     const split = el('div', { class: 'split' }, host, detail);
     pane.replaceChildren(split);
-    return { split, host, detail, body, title, closeBtn };
+    return { split, host, detail, body, title, closeBtn, backBtn, tabEls };
   }
 
   // A JSON value with the Network tab's closed tree and a collapse/expand-all button; anything else as plain text.
@@ -104,14 +109,19 @@ export function createInspector({ onSeek, onUnfold }) {
     rec = next;
     selected = null;
     api = con = null;
+    conFilter = { level: 'all', text: '' };
     storageShown = -1;
     storageKey = null;
     now = {};
     for (const pane of Object.values(panes)) pane.textContent = '';
     buildSteps();
     const jump = el('button', { type: 'button', class: 'ibtn', 'aria-label': 'Go to this moment', title: 'Go to this moment in the replay', onclick: () => { const r = rec.requests.find(x => x.id === selected); if (r) onSeek(r.at); } }, icon('play'));
-    apiUi = splitView(panes.api, { headerButtons: [jump], label: 'Request details', tabs: [['headers', 'Headers'], ['payload', 'Payload'], ['response', 'Response']], onTab: k => { reqTab = k; drawDetail(); } });
-    apiUi.closeBtn.onclick = closeRequest;
+    apiUi = splitView(panes.api, { headerButtons: [jump], label: 'Request details', tabs: [['headers', 'Headers'], ['payload', 'Payload'], ['preview', 'Preview'], ['response', 'Response']], onTab: k => { showSubtab(k); drawDetail(); } });
+    apiUi.closeBtn.onclick = apiUi.backBtn.onclick = closeRequest;
+    const curl = el('button', { type: 'button', class: 'btn btn-small', title: 'Copy this request as a cURL command', onclick: copyCurl }, icon('copy'), ' Copy cURL');
+    apiUi.line = el('span', { class: 'rq-line' });
+    apiUi.detail.insertBefore(el('div', { class: 'rq-head' }, apiUi.line, curl), apiUi.body);
+    buildConsole();
     apiUi.host.addEventListener('keydown', e => rowKeys(e, closeRequest));
     buildApplication();
   }
@@ -241,38 +251,94 @@ export function createInspector({ onSeek, onUnfold }) {
       : el('p', { class: 'hint' }, 'None');
   };
 
-  function bodyOf(text, r, response) {
+  function bodyOf(text, r, response, raw) {
     if (response && r.tooLarge) return el('p', { class: 'hint' }, 'Too large to keep');
     if (response && r.binary) return el('p', { class: 'hint' }, `Binary, ${formatSize(r.size || 0)}`);
-    return bodyView(text);
+    return raw && text ? el('pre', { class: 'body-pre' }, text) : bodyView(text);
+  }
+
+  const queryOf = url => { try { return [...new URL(url).searchParams]; } catch { return []; } };
+  const hasPreview = r => !r.tooLarge && !r.binary && parseJson(r.bodyText || '') !== null;
+
+  // The request as Network+ copies it; a body that was not recorded is simply left out.
+  function copyCurl() {
+    const r = rec.requests.slice(0, now.req).findLast(x => x.id === selected);
+    if (!r) return;
+    const text = toCurl({ method: r.method || 'GET', url: r.url, requestHeaders: stringPairs(r.requestHeaders), requestBody: r.requestBody || '' });
+    navigator.clipboard.writeText(text).then(() => toast('cURL copied'), () => toast('Copy failed'));
+  }
+
+  function showSubtab(k) {
+    reqTab = k;
+    for (const b of apiUi.tabEls.children) { const on = b.dataset.k === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
   }
 
   function drawDetail() {
     const r = selected != null && rec.requests.slice(0, now.req).findLast(x => x.id === selected);
     if (!r) { apiUi.body.replaceChildren(); return; }
+    const query = queryOf(r.url);
+    const avail = { payload: Boolean(r.requestBody) || query.length > 0, preview: hasPreview(r) };
+    for (const b of apiUi.tabEls.children) b.hidden = b.dataset.k in avail && !avail[b.dataset.k];
+    if (avail[reqTab] === false) showSubtab('headers');
+    apiUi.line.replaceChildren(el('span', { class: `m ${r.method}` }, r.method), ` ${r.url}`);
+    apiUi.line.title = r.url;
     apiUi.body.replaceChildren(...(reqTab === 'headers' ? [
       el('h3', {}, 'General'),
       el('dl', { class: 'kv' }, el('dt', {}, 'URL'), el('dd', {}, r.url), el('dt', {}, 'Method'), el('dd', {}, r.method), el('dt', {}, 'Status'), el('dd', {}, String(r.status || '—')),
         ...(r.tag ? [el('dt', {}, 'Tag'), el('dd', {}, r.tag)] : [])),
       r.error ? el('p', { class: 'err-text' }, r.error) : null,
       el('p', { class: 'hint' }, "Headers as the page's JavaScript saw them; Cookie and Set-Cookie are not visible"),
-      el('h3', {}, 'Request headers'), headers(r.requestHeaders),
       el('h3', {}, 'Response headers'), headers(r.responseHeaders),
-    ] : reqTab === 'payload' ? [bodyOf(r.requestBody, r, false)] : [bodyOf(r.bodyText, r, true)]));
+      el('h3', {}, 'Request headers'), headers(r.requestHeaders),
+    ] : reqTab === 'payload' ? [
+      ...(query.length ? [el('h3', {}, 'Query string parameters'), headers(query)] : []),
+      ...(r.requestBody ? [el('h3', {}, 'Request body'), bodyOf(r.requestBody, r, false)] : []),
+    ] : reqTab === 'preview' ? [bodyOf(r.bodyText, r, true)] : [bodyOf(r.bodyText, r, true, true)]).filter(Boolean));
   }
 
   // ---------- Console ----------
+
+  const LEVELS = [['all', 'All'], ['error', 'Errors'], ['warn', 'Warnings'], ['log', 'Logs']];
+
+  // The message with the filter text marked, built as nodes (never as HTML).
+  function marked(text, q) {
+    const low = text.toLowerCase();
+    const out = [];
+    for (let at = 0, hit; at <= text.length; at = hit + q.length) {
+      hit = q ? low.indexOf(q, at) : -1;
+      if (hit < 0) { out.push(text.slice(at)); break; }
+      out.push(text.slice(at, hit), el('mark', {}, text.slice(hit, hit + q.length)));
+    }
+    return out;
+  }
 
   function consoleRow(item) {
     const go = () => onSeek(item.at);
     return el('div', { class: `console-row ${item.level} seekable`, role: 'button', tabindex: '0', title: 'Go to this moment',
       onclick: go, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } },
-    el('span', { class: 'console-level' }, String(item.level)), el('pre', {}, String(item.text ?? '')));
+    el('span', { class: 'console-level' }, String(item.level)), el('pre', {}, ...marked(String(item.text ?? ''), conFilter.text.trim().toLowerCase())));
+  }
+
+  function buildConsole() {
+    const input = el('input', { type: 'search', class: 'con-filter', placeholder: 'Filter', 'aria-label': 'Filter console messages', autocomplete: 'off', oninput: () => { conFilter.text = input.value; con = null; drawConsole(); } });
+    const buttons = LEVELS.map(([k, name]) => el('button', { type: 'button', 'data-level': k, 'aria-pressed': String(k === conFilter.level), onclick: () => {
+      conFilter.level = k; con = null;
+      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.level === k));
+      drawConsole();
+    } }, name));
+    const host = el('div', { class: 'con-host scroll' });
+    panes.console.replaceChildren(el('div', { class: 'con-bar' }, input, el('div', { class: 'grp', role: 'group', 'aria-label': 'Message level' }, buttons)), host);
+    conUi = { host, input };
   }
 
   function drawConsole() {
-    con = syncList(con, rec.console, now.con, now.gap, panes.console,
-      () => el('div', { class: 'console-list', role: 'log', 'aria-label': 'Page console' }), consoleRow, 'No console output yet at this moment');
+    const key = `${conFilter.level}|${conFilter.text}|${now.con === 0}`;
+    if (con && con.key !== key) con = null;
+    // filterConsole only on the slices that will be added
+    const items = { slice: (a, b) => filterConsole(rec.console.slice(a, b), conFilter) };
+    con = { ...syncList(con, items, now.con, now.gap, conUi.host,
+      () => el('div', { class: 'console-list', role: 'log', 'aria-label': 'Page console' }), consoleRow,
+      now.con === 0 ? 'No console messages yet at this moment' : 'No messages match the filter'), key };
   }
 
   // ---------- Application ----------
@@ -291,7 +357,7 @@ export function createInspector({ onSeek, onUnfold }) {
     const copy = el('button', { type: 'button', class: 'ibtn', 'aria-label': 'Copy value', title: 'Copy value', onclick: () => navigator.clipboard?.writeText(ui.valueText ?? '') }, icon('copy'));
     ui.detail.querySelector('.dhead').insertBefore(copy, ui.closeBtn);
     ui.closeBtn.setAttribute('aria-label', 'Close value');
-    ui.closeBtn.onclick = () => { storageKey = null; drawStorage(storageShown); };
+    ui.closeBtn.onclick = ui.backBtn.onclick = () => { storageKey = null; drawStorage(storageShown); };
     ui.host.addEventListener('keydown', e => rowKeys(e, ui.closeBtn.onclick));
     panes.app.replaceChildren(switcher, origin, ui.split);
     appUi = { ...ui, origin, copy };

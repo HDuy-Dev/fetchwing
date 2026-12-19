@@ -166,3 +166,18 @@ test('stepList keeps a sane title for a failed request with no method or status'
   const rec = packRecording(meta, [{ kind: 'request', request: { id: 'x', at: 5, url: 'https://a.test/api/x', error: 'net::ERR_FAILED' } }]);
   assert.deepEqual(stepList(rec), [{ at: 5, kind: 'request-failed', title: 'GET /api/x failed', detail: 'net::ERR_FAILED', id: 'x' }]);
 });
+
+test('filterConsole filters by level, treats log as log/info/debug, and matches text literally', async () => {
+  const { filterConsole } = await import('../src/lib/recording.js');
+  const list = [
+    { level: 'log', text: 'hello (a' }, { level: 'info', text: 'Info ok' }, { level: 'debug', text: 'dbg' },
+    { level: 'warn', text: 'careful' }, { level: 'error', text: 'Boom (a.b)' },
+  ];
+  assert.equal(filterConsole(list, { level: 'all', text: '' }).length, 5);
+  assert.deepEqual(filterConsole(list, { level: 'error', text: '' }).map(e => e.text), ['Boom (a.b)']);
+  assert.deepEqual(filterConsole(list, { level: 'warn', text: '  ' }).map(e => e.text), ['careful']);
+  assert.deepEqual(filterConsole(list, { level: 'log', text: '' }).map(e => e.level), ['log', 'info', 'debug']);
+  assert.deepEqual(filterConsole(list, { level: 'all', text: '(A' }).map(e => e.text), ['hello (a', 'Boom (a.b)']);
+  assert.deepEqual(filterConsole(list, { level: 'all', text: '.*' }), []);
+  assert.deepEqual(filterConsole([{ level: 'log' }, { level: 'log', text: 7 }], { level: 'all', text: '7' }).length, 1);
+});
