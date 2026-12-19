@@ -12,11 +12,11 @@ const pairs = list => (Array.isArray(list) ? list : []).filter(p => Array.isArra
   .slice(0, 200).map(([k, v]) => [cut(k), cut(v)]);
 
 // shortcut: the cap counts characters, not bytes; close enough for a memory guard.
-function record({ method, url, status, time, type, requestHeaders, requestBody, responseHeaders, bodyText, binary = false, tooLarge = text(bodyText).length > MAX_DISPLAY_BYTES, mockId = null, started = Date.now(), order = started }) {
+function record({ method, url, status, time, type, requestHeaders, requestBody, responseHeaders, bodyText, binary = false, tooLarge = text(bodyText).length > MAX_DISPLAY_BYTES, mockId = null, started = Date.now(), order = started, declared = 0 }) {
   return {
     started, order, method, url, status, time: Math.max(0, Math.round(Number(time) || 0)), type,
     requestHeaders, requestBody: text(requestBody).slice(0, MAX_DISPLAY_BYTES), responseHeaders,
-    bodyText: tooLarge || binary ? '' : text(bodyText), binary, tooLarge, mockId, overridden: false,
+    bodyText: tooLarge || binary ? '' : text(bodyText), binary, tooLarge, mockId, overridden: false, declared,
   };
 }
 
@@ -35,6 +35,8 @@ export function toRecord(entry, content, encoding, skip = null) {
     // The Network tab sorts by when the request left the queue; the HAR gives that as a delay.
     order: (Date.parse(entry.startedDateTime) || Date.now()) + Math.max(0, entry.timings?._blocked_queueing || 0),
     requestHeaders: headers(entry.request.headers), requestBody: entry.request.postData?.text,
+    // What Chrome says the body weighs: more than 0 with an empty body means DevTools kept it from us.
+    declared: Math.max(0, Number(entry.response.content?.size) || 0),
     responseHeaders: headers(entry.response.headers), bodyText: content, binary: skip === 'binary' || encoding === 'base64', ...(skip === 'tooLarge' && { tooLarge: true }),
   });
 }
@@ -86,6 +88,29 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
     });
     return marked;
   };
+  // Bodies the page read itself, held until their request is listed. Chrome's DevTools sometimes
+  // gives extensions no body for a fetch or XHR; a body is paired by method, URL, status and the
+  // time the page sent it.
+  // shortcut: a request queued over 30 s before leaving gets no body.
+  let bodies = [];
+  const settleBodies = () => {
+    let filled = false;
+    bodies = bodies.filter(body => {
+      let best = -1;
+      let gap = Infinity;
+      list.forEach((r, i) => {
+        const off = r.started - body.at;
+        if (r.pending || r.bodyText || r.binary || r.tooLarge || r.mockId != null) return;
+        if (r.method !== body.method || r.url !== body.url || r.status !== body.status || off < -1000 || off > 30000) return;
+        if (Math.abs(off) < gap) [best, gap] = [i, Math.abs(off)];
+      });
+      if (best < 0) return true;
+      list = list.with(best, { ...list[best], bodyText: body.tooLarge ? '' : body.bodyText, tooLarge: Boolean(body.tooLarge) });
+      filled = true;
+      return false;
+    });
+    return filled;
+  };
   return {
     add(rec) {
       if (!rec || !on || rec.started < since) return;
@@ -93,7 +118,16 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
       if (waiting < 0) append([rec]);
       else list = sorted(replace(list, waiting, rec));
       settle();
+      settleBodies();
       changed();
+    },
+    // The page runtime read this response itself. It comes from the page, so nothing in it is trusted.
+    pageBody(body) {
+      const { method, url, status, at, bodyText, tooLarge } = body ?? {};
+      if (!on || typeof method !== 'string' || typeof url !== 'string' || typeof status !== 'number' || !Number.isFinite(at) || at < since) return;
+      if (!(tooLarge === true || (typeof bodyText === 'string' && bodyText))) return;
+      bodies = [...bodies, { method, url, status, at, tooLarge: tooLarge === true, bodyText: tooLarge === true ? '' : bodyText.slice(0, MAX_DISPLAY_BYTES) }].slice(-100);
+      if (settleBodies()) changed();
     },
     // Placeholders for what the Network log has and no finished request has reported yet.
     sync(recs) {
@@ -118,7 +152,7 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
       reports = [...reports, { key: matchKey(method, url), at }].slice(-100);
       if (settle()) changed();
     },
-    clear() { list = []; reports = []; since = Math.max(since, Date.now()); changed(); },
+    clear() { list = []; reports = []; bodies = []; since = Math.max(since, Date.now()); changed(); },
     records: () => list,
     // The inspected page loaded anew at `startedAt`; as in the Network tab, the log starts over.
     newPage(startedAt) {
@@ -126,6 +160,7 @@ export function createCaptureStore({ limit = 5000, preserve = false } = {}) {
       since = Math.max(since, startedAt);
       list = list.filter(r => !(r.started < since));
       reports = reports.filter(r => !(r.at < since));
+      bodies = bodies.filter(b => !(b.at < since));
       changed();
     },
     preserve: () => keep,

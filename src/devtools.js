@@ -1,12 +1,32 @@
 // Loaded as soon as DevTools opens: adds the panel and records the inspected page's requests,
 // so nothing is missed while another DevTools tab is in front.
 
+import { loadHookScript, DRAIN_SCRIPT, STOP_SCRIPT } from './lib/body-hook.js';
 import { toRecord, hitToRecord, bodySkip, createCaptureStore, followNavigation, syncUnfinished } from './lib/capture.js';
 
 // The panel writes this; read here so it applies from the first request.
 const store = createCaptureStore({ preserve: localStorage.getItem('fw.preserveLog') === '1' });
 
 followNavigation(chrome.devtools.network, store);
+
+// DevTools sometimes gives no body for a fetch or XHR. While recording, hook the page through
+// DevTools (no site permission needed) and collect what the hooks read.
+const hook = loadHookScript(chrome.runtime.getURL('src/lib/body-runtime.js'));
+const inPage = code => new Promise(resolve => chrome.devtools.inspectedWindow.eval(code, resolve));
+const install = () => hook.then(inPage).catch(() => {});
+let hooked = null;
+const sync = () => {
+  if (hooked === store.recording()) return;
+  hooked = store.recording();
+  if (hooked) install(); else inPage(STOP_SCRIPT);
+};
+sync();
+store.subscribe(sync);
+// A page that loads anew starts without the hooks. (Requests made before they arrive stay unread:
+// the panel's Reload page button hooks the page before its own scripts.)
+chrome.devtools.network.onNavigated.addListener(() => store.recording() && install());
+setInterval(() => store.recording() && inPage(DRAIN_SCRIPT).then(items => Array.isArray(items) && items.forEach(item => store.pageBody(item))), 1000);
+addEventListener('pagehide', () => inPage(STOP_SCRIPT));
 
 chrome.devtools.network.onRequestFinished.addListener(entry => {
   // Reading a body copies it across processes: don't while paused, or for one that won't be shown.

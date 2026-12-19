@@ -34,6 +34,7 @@ import { mountCaptureView } from './capture-view.js';
 import { createCaptureActions } from './capture-actions.js';
 import { startSection } from '../lib/capture.js';
 import { ensureOrigin } from './permissions.js';
+import { loadHookScript } from '../lib/body-hook.js';
 import { el, icon, iconButton, toast, showMenu, openDialog, dismissDialog, afterDialog } from './ui.js';
 
 const $ = id => document.getElementById(id);
@@ -444,7 +445,9 @@ function renderCaptureMain() {
   state.captureView ??= mountCaptureView($('captureMain'), {
     store,
     memory: state.captureMemory,
-    onReload: () => chrome.devtools.inspectedWindow.reload(),
+    // While recording, the page is hooked before its own scripts so every fetch and XHR body can be read.
+    onReload: () => (store.recording() ? loadHookScript(chrome.runtime.getURL('src/lib/body-runtime.js')).catch(() => undefined) : Promise.resolve(undefined))
+      .then(injectedScript => chrome.devtools.inspectedWindow.reload(injectedScript ? { injectedScript } : undefined)),
     overrides: () => state.overrides,
     siteOrigin: () => state.inspectedOrigin ?? '',
     siteAllowed: () => !/^https?:/.test(state.inspectedOrigin ?? '') || state.mockSites.includes(state.inspectedOrigin),

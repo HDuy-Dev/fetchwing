@@ -376,3 +376,95 @@ test('clear and a new page drop waiting reports', () => {
 test('records start unmarked', () => {
   assert.equal(hitToRecord({ method: 'GET', url: 'https://a.dev/', status: 200 }).overridden, false);
 });
+
+// ---- bodies the page read itself, when DevTools gave none ----
+const posted = { ...entry, startedDateTime: '2026-12-18T10:00:00.000Z' };
+const startedAt = Date.parse(posted.startedDateTime);
+const fromPage = (over = {}) => ({ method: posted.request.method, url: posted.request.url, status: posted.response.status, at: startedAt - 5, bodyText: '{"plans":[1]}', ...over });
+const bodyOf = store => store.records().map(r => [r.bodyText, r.tooLarge]);
+
+test('a body the page read fills the request that came back empty, whichever arrives first', () => {
+  const late = createCaptureStore();
+  late.add(toRecord(posted, '', ''));
+  late.pageBody(fromPage());
+  assert.deepEqual(bodyOf(late), [['{"plans":[1]}', false]]);
+
+  const early = createCaptureStore();
+  early.pageBody(fromPage());
+  early.add(toRecord(posted, '', ''));
+  assert.deepEqual(bodyOf(early), [['{"plans":[1]}', false]]);
+});
+
+test('a page body never replaces what DevTools gave, and fills a request only once', () => {
+  const store = createCaptureStore();
+  store.add(toRecord(posted, 'from devtools', ''));
+  store.pageBody(fromPage());
+  assert.deepEqual(bodyOf(store), [['from devtools', false]]);
+
+  const twice = createCaptureStore();
+  twice.add(toRecord(posted, '', ''));
+  twice.pageBody(fromPage({ bodyText: 'first' }));
+  twice.pageBody(fromPage({ bodyText: 'second' }));
+  assert.deepEqual(bodyOf(twice), [['first', false]]);
+});
+
+test('a page body is paired by method, url, status and time', () => {
+  const store = createCaptureStore();
+  store.add(toRecord(posted, '', ''));
+  for (const over of [{ method: 'GET' },{ url: 'https://a.dev/other' }, { status: 500 }, { at: startedAt + 2000 }, { at: startedAt - 60000 }]) store.pageBody(fromPage(over));
+  assert.deepEqual(bodyOf(store), [['', false]]);
+});
+
+test('two requests to one url take their bodies in the order they were posted', () => {
+  const store = createCaptureStore();
+  const second = { ...posted, startedDateTime: new Date(startedAt + 2000).toISOString() };
+  store.add(toRecord(posted, '', ''));
+  store.add(toRecord(second, '', ''));
+  store.pageBody(fromPage({ at: startedAt + 1990, bodyText: 'B' }));
+  store.pageBody(fromPage({ at: startedAt - 10, bodyText: 'A' }));
+  assert.deepEqual(store.records().map(r => r.bodyText), ['A', 'B']);
+});
+
+test('page bodies skip mocks, unfinished requests, binary ones and a stopped or cleared log', () => {
+  const store = createCaptureStore();
+  store.add(hitToRecord({ method: 'GET', url: posted.request.url, status: 200, bodyText: '', requestId: 'm1' }));
+  store.add({ ...toRecord(posted, '', ''), pending: true });
+  store.pageBody(fromPage());
+  assert.deepEqual(store.records().map(r => r.bodyText), ['', '']);
+
+  const off = createCaptureStore();
+  off.add(toRecord(posted, '', ''));
+  off.setRecording(false);
+  off.pageBody(fromPage());
+  assert.equal(off.records()[0].bodyText, '');
+});
+
+test('an oversized page body marks the request too large; junk reports are ignored', () => {
+  const store = createCaptureStore();
+  store.add(toRecord(posted, '', ''));
+  store.pageBody(fromPage({ bodyText: undefined, tooLarge: true }));
+  assert.deepEqual(bodyOf(store), [['', true]]);
+
+  const junk = createCaptureStore();
+  junk.add(toRecord(posted, '', ''));
+  for (const bad of [null, {}, fromPage({ method: 5 }), fromPage({ at: 'x' }), fromPage({ bodyText: 7 }), fromPage({ bodyText: '' })]) junk.pageBody(bad);
+  assert.deepEqual(bodyOf(junk), [['', false]]);
+});
+
+test('a page body notifies listeners once when it fills a request', () => {
+  const store = createCaptureStore();
+  store.add(toRecord(posted, '', ''));
+  let calls = 0;
+  store.subscribe(() => calls++);
+  store.pageBody(fromPage({ url: 'https://a.dev/other' }));
+  assert.equal(calls, 0, 'held, nothing changed yet');
+  store.pageBody(fromPage());
+  assert.equal(calls, 1);
+});
+
+test('a record knows how many body bytes Chrome says the response has', () => {
+  assert.equal(toRecord({ ...entry, response: { ...entry.response, content: { size: 186132 } } }, '', '').declared, 186132);
+  assert.equal(toRecord(entry, '', '').declared, 0, 'no size given');
+  assert.equal(toRecord({ ...entry, response: { ...entry.response, content: { size: -1 } } }, '', '').declared, 0);
+  assert.equal(hitToRecord({ method: 'GET', url: 'https://a.dev/', status: 200 }).declared, 0);
+});

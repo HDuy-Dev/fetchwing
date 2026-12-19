@@ -248,6 +248,14 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     : r.tooLarge ? 'Response too large to keep (over 2 MB).'
       : !r.bodyText ? (r.status ? '(empty body)' : 'The request failed.') : null);
   const note = text => el('p', { class: 'side-empty' }, text);
+  // Chrome says the response has a body, but DevTools gave none (it does that for some fetch and XHR).
+  // A reload from here hooks the page, which can then read the body itself.
+  function noteFor(r, why) {
+    const p = note(why);
+    if (!why.startsWith('(empty body)') || !(r.declared > 0) || !['fetch', 'xhr'].includes(r.type) || !store.recording()) return p;
+    p.append(el('br'), 'Chrome did not hand this body over. Reload the page from here to read it from the page. ', el('button', { type: 'button', class: 'btn', onclick: onReload }, 'Reload page'));
+    return p;
+  }
 
   const PANES = {
     Headers(box, r) {
@@ -274,7 +282,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     },
     Preview(box, r) {
       const why = noBody(r);
-      if (why) return box.append(note(why));
+      if (why) return box.append(noteFor(r, why));
       if (isJsonResponse(r)) return changeable(box, r);
       if (tree(box, r.bodyText)) return;
       if (!r.responseHeaders.some(([k, v]) => k.toLowerCase() === 'content-type' && v.includes('html'))) return box.append(source(r.bodyText));
@@ -296,7 +304,7 @@ export function mountCaptureView(container, { store, onReload, onRowMenu, onActi
     },
     Response(box, r) {
       const why = noBody(r);
-      if (why) return box.append(note(why));
+      if (why) return box.append(noteFor(r, why));
       response = createSourceView(r, find);
       box.append(response.dom);
     },
