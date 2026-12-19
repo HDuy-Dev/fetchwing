@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { videoMeta, pickMimeType, createSizeGuard, finishPatch } from '../src/lib/video-recording.js';
+import { videoMeta, pickMimeType, createSizeGuard, finishPatch, videoTotal } from '../src/lib/video-recording.js';
 import { packRecording } from '../src/lib/recording.js';
 import { chunksOf } from '../src/lib/recording-session.js';
 
@@ -38,4 +38,11 @@ test('packRecording of a meta without kind still returns a normal tab recording'
   assert.deepEqual(rec.console, [{ at: 1 }]);
   assert.deepEqual(rec.videoChunks, []);
   assert.equal(rec.meta.kind, undefined);
+});
+
+test('videoTotal uses a finite duration, else the recorded span, else 0', () => {
+  assert.equal(videoTotal(12.5, { startedAt: 0, endedAt: 99 }), 12500);
+  assert.equal(videoTotal(Infinity, { startedAt: 1000, endedAt: 4000 }), 3000);
+  assert.equal(videoTotal(NaN, { startedAt: 1000, endedAt: null }), 0);
+  assert.equal(videoTotal(0, { startedAt: 1000, endedAt: 1500 }), 500);
 });

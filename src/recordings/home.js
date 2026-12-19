@@ -41,7 +41,7 @@ export function mountHome({ store, folders, onOpen, onNew, back = () => null }) 
       el('div', { class: 'h-content' }, note, grid, none)));
 
   const onKey = e => {
-    if (root.hidden || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return;
+    if (root.hidden || document.querySelector('#dialog:not([hidden]), [role="menu"]:not([hidden])') || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return;
     e.preventDefault();
     q.focus();
     q.select();

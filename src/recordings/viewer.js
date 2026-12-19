@@ -15,6 +15,7 @@ import { renameDialog, moveDialog, deleteDialog } from './actions.js';
 import { createFolderStore } from '../lib/folder-store.js';
 import { nextAfterDelete, folderKey, folderList, relativeDate, thumbStyle, sourceLabel } from '../lib/library.js';
 import { playerKey } from '../lib/player-keys.js';
+import { videoTotal } from '../lib/video-recording.js';
 
 const LEAD_MS = 150; // the replay stops this long before a click or input, so the cue is up before it happens
 const FIRE_MS = 500;
@@ -34,6 +35,8 @@ let metas = [];
 let currentId = null;
 let rec = null;
 let replayer = null;
+let video = null; // { el, url } while a desktop (video) recording is open
+let driver = null; // play(off), pause(off?), time(), speed(s): the rrweb Replayer or the <video>
 let start = 0; // absolute time of replay offset 0 (the first rrweb event)
 let total = 0;
 let pos = 0; // offset when there is nothing to replay
@@ -134,7 +137,7 @@ const currentMeta = () => metas.find(m => m.id === currentId);
 $('renameBtn').addEventListener('click', async () => { const m = currentMeta(); if (m && await renameDialog(m)) await refreshList(); });
 $('moveBtn').addEventListener('click', async () => { const m = currentMeta(); if (m && await moveDialog(m, folders)) await refreshList(); });
 $('deleteBtn').addEventListener('click', () => { const m = currentMeta(); if (m) confirmDelete(m).catch(report); });
-$('exportBtn').addEventListener('click', () => { const m = currentMeta(); if (m) exportRecording(m); });
+$('exportBtn').addEventListener('click', () => { const m = currentMeta(); if (m) (m.kind === 'video' ? exportVideo(m) : exportRecording(m)); });
 $('searchBtn').addEventListener('click', () => searchHome());
 $('newBtn').addEventListener('click', () => home.newRecording());
 
@@ -187,7 +190,21 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// The video as recorded (.webm); it has no requests or headers to leave out.
+async function exportVideo(m) {
+  try {
+    const found = await store.load(m.id);
+    if (!found) throw new Error('Recording not found');
+    download(webm(packRecording(found.meta, found.chunks).videoChunks), fileName(found.meta, 'webm'));
+  } catch (err) {
+    toast(`Export failed: ${err?.message || err}`);
+  }
+}
+
+const webm = chunks => new Blob(chunks, { type: chunks[0]?.type || 'video/webm' });
+
 function exportRecording(m) {
+  if (m.kind === 'video') return; // a .fwrec is JSON: the video Blobs would become {}
   const secrets = el('input', { type: 'checkbox' });
   openDialog((box, close) => box.append(
     el('h2', {}, 'Export recording'),
@@ -219,6 +236,7 @@ async function select(id) {
   renderList();
   if (id) history.replaceState(null, '', `?id=${encodeURIComponent(id)}`);
   teardown();
+  $('viewer').classList.toggle('is-video', metas.find(m => m.id === id)?.kind === 'video');
   $('view').hidden = !id;
   if (!id) return;
   $('recName').textContent = metas.find(m => m.id === id)?.name ?? '';
@@ -228,6 +246,10 @@ async function select(id) {
   if (!found) { toast('Recording not found'); await refreshList(); return; }
   rec = packRecording(found.meta, found.chunks);
   const { meta } = rec;
+  const isVideo = meta.kind === 'video';
+  $('viewer').classList.toggle('is-video', isVideo);
+  $('exportBtn').textContent = isVideo ? 'Export video' : 'Export .fwrec';
+  $('exportBtn').title = isVideo ? 'Save this recording as a .webm video' : 'Save this recording as a .fwrec file';
   const lastEvent = rec.events.at(-1)?.timestamp;
   if (!meta.endedAt && lastEvent) { durations.set(id, lastEvent - meta.startedAt); renderList(); }
   const d = durationOf(meta);
@@ -235,6 +257,7 @@ async function select(id) {
   $('recInfo').textContent = `${new Date(meta.startedAt).toLocaleString()} · ${d === undefined ? 'Unfinished' : clock(d)} · ${meta.origin}`;
   $('sizeBanner').hidden = meta.stopReason !== 'size';
   inspector.setRecording(rec);
+  if (isVideo) { setupVideo(); $('recSum').textContent = ''; return; }
   setupReplay();
   drawSummary();
 }
@@ -246,6 +269,9 @@ function teardown() {
   steps = [];
   replayer?.destroy();
   replayer = null;
+  if (video) { video.el.pause(); URL.revokeObjectURL(video.url); }
+  video = null;
+  driver = null;
   rec = null;
   stage.textContent = '';
   $('marks').textContent = '';
@@ -262,6 +288,7 @@ function setupReplay() {
     ({ startTime: start, totalTime: total } = replayer.getMetaData());
     replayer.on('resize', dims => { size = dims; fit(); });
     replayer.on('finish', () => { setPlaying(false); tick(total); });
+    driver = { play: off => replayer.play(off), pause: off => replayer.pause(off), time: () => replayer.getCurrentTime(), speed: s => replayer.setConfig({ speed: s }) };
   } catch (err) {
     // The lists still work without a replay, from the recording's start.
     replayer?.destroy();
@@ -271,12 +298,65 @@ function setupReplay() {
     stage.textContent = '';
     stage.append(el('div', { class: 'pane-hint' }, icon('info'), el('span', {}, err.message || 'This recording cannot be replayed')));
   }
-  for (const b of [playBtn, $('rwBtn'), $('fwBtn'), scrubber]) b.disabled = !replayer;
-  scrubber.max = String(total);
+  enableControls(Boolean(replayer));
   drawMarks();
   steps = replayer ? interactionSteps(rec.events).map(st => ({ ...st, off: st.at - start })) : [];
   nextStep = 0;
   seek(0);
+}
+
+function enableControls(on) {
+  for (const b of [playBtn, $('rwBtn'), $('fwBtn'), scrubber]) b.disabled = !on;
+  scrubber.max = String(total);
+}
+
+// Desktop recordings: one WebM in a <video>, driven by the same controls. No steps, marks or dock.
+function setupVideo() {
+  start = rec.meta.startedAt;
+  total = videoTotal(NaN, rec.meta);
+  pos = 0;
+  enableControls(false);
+  tick(0);
+  if (!rec.videoChunks.length) {
+    stage.append(el('div', { class: 'pane-hint' }, icon('info'), el('span', {}, 'Nothing to play: no video was recorded')));
+    return;
+  }
+  const url = URL.createObjectURL(webm(rec.videoChunks));
+  const v = el('video', { class: 'rec-video', src: url, preload: 'auto' });
+  v.playbackRate = speed;
+  video = { el: v, url };
+  const mine = () => video?.el === v;
+  const ready = () => {
+    if (!mine()) return;
+    total = videoTotal(v.duration, rec.meta);
+    enableControls(true);
+    tick();
+  };
+  v.addEventListener('loadedmetadata', () => {
+    if (Number.isFinite(v.duration)) return ready();
+    // No duration in the file: seeking past the end makes Chrome find it, then back to the start.
+    v.addEventListener('durationchange', function found() {
+      if (!Number.isFinite(v.duration)) return;
+      v.removeEventListener('durationchange', found);
+      v.currentTime = 0;
+      ready();
+    });
+    v.currentTime = 1e101;
+  }, { once: true });
+  v.addEventListener('ended', () => { if (mine()) { setPlaying(false); tick(total); } });
+  v.addEventListener('error', () => {
+    if (!mine()) return;
+    enableControls(false);
+    stage.replaceChildren(el('div', { class: 'pane-hint' }, icon('info'), el('span', {}, 'This video cannot be played')));
+  });
+  const to = off => { if (Math.abs(v.currentTime * 1000 - off) > 50) v.currentTime = off / 1000; };
+  driver = {
+    play: off => { to(off); v.play().catch(() => {}); }, // rejected when a pause interrupts it: nothing to do
+    pause: off => { if (off !== undefined) to(off); v.pause(); },
+    time: () => v.currentTime * 1000,
+    speed: s => { v.playbackRate = s; },
+  };
+  stage.append(v);
 }
 
 function drawSummary() {
@@ -309,7 +389,7 @@ function fit() {
 }
 new ResizeObserver(fit).observe(stage);
 
-const current = () => (replayer ? Math.min(total, replayer.getCurrentTime()) : pos);
+const current = () => (driver ? Math.min(total, driver.time()) : pos);
 
 function tick(off = current()) {
   scrubber.value = String(off);
@@ -339,19 +419,19 @@ function setPlaying(on) {
 function seek(offset) {
   endHold();
   const off = Math.min(total, Math.max(0, offset));
-  if (replayer) {
+  if (driver) {
     quiet = true;
-    try { if (playing) replayer.play(off); else replayer.pause(off); } finally { quiet = false; }
+    try { if (playing) driver.play(off); else driver.pause(off); } finally { quiet = false; }
   } else pos = off;
   nextStep = firstStepFrom(off);
   tick();
 }
 
 function togglePlay() {
-  if (!replayer) return;
+  if (!driver || playBtn.disabled) return;
   if (playing) {
     endHold();
-    replayer.pause();
+    driver.pause();
     setPlaying(false);
     tick();
     return;
@@ -359,7 +439,7 @@ function togglePlay() {
   const off = current() >= total ? 0 : current();
   nextStep = firstStepFrom(off);
   quiet = true;
-  try { replayer.play(off); } finally { quiet = false; }
+  try { driver.play(off); } finally { quiet = false; }
   setPlaying(true);
 }
 
@@ -407,7 +487,7 @@ function closeSpeed(focusBack) {
 function setSpeed(s) {
   speed = s;
   speedBtn.textContent = `${s}×`;
-  replayer?.setConfig({ speed });
+  driver?.speed(speed);
   closeSpeed(true);
 }
 speedBtn.addEventListener('click', () => {
@@ -471,6 +551,7 @@ function endHold() {
   clearInterval(hold.timer);
   hold = null;
   $('skipBtn').hidden = true;
+  player.classList.remove('holding');
 }
 
 // Auto: stop just before the step, mark its target, count down, then let the replay do it.
@@ -483,6 +564,7 @@ function announce() {
   hold = { left: WAIT_MS / 1000 };
   cue.count.textContent = String(hold.left);
   $('skipBtn').hidden = false;
+  player.classList.add('holding'); // keeps the controls, and Skip wait, in view
   hold.timer = setInterval(() => {
     hold.left--;
     if (cue) cue.count.textContent = String(hold.left);
@@ -510,6 +592,7 @@ $('skipBtn').addEventListener('click', () => hold && go());
 
 let backTo = null; // { id, off } the recording Detail showed when the user went Home
 const report = err => toast(String(err?.message || err));
+const overlayOpen = () => Boolean(document.querySelector('#dialog:not([hidden]), [role="menu"]:not([hidden])'));
 
 const home = mountHome({
   store,
@@ -562,7 +645,7 @@ async function searchHome() {
 }
 // ⌘K / Ctrl+K on Detail goes to Home's search, as it does on Home.
 document.addEventListener('keydown', e => {
-  if ($('viewer').hidden || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return;
+  if ($('viewer').hidden || overlayOpen() || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return;
   e.preventDefault();
   searchHome();
 });

@@ -195,11 +195,11 @@ export function requestRows(requests) {
   }));
 }
 
-export function fileName(meta) {
+export function fileName(meta, ext = 'fwrec') {
   const slug = String(meta.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'recording';
   const d = new Date(meta.startedAt);
   const two = n => String(n).padStart(2, '0');
-  return `${slug}-${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}-${two(d.getUTCHours())}${two(d.getUTCMinutes())}.fwrec`;
+  return `${slug}-${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}-${two(d.getUTCHours())}${two(d.getUTCMinutes())}.${ext}`;
 }
 
 // Items and gaps (both sorted by `at`) in one time-ordered list; a gap is `{ gap }`. Appending

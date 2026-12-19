@@ -12,3 +12,8 @@ export function createSizeGuard(max = MAX_RECORDING_BYTES) {
 
 // An empty capture is discarded (null), anything else keeps what was recorded.
 export const finishPatch = (startedAt, endedAt, bytes, reason) => (bytes === 0 ? null : { endedAt, stopReason: reason });
+
+// A MediaRecorder WebM often reports an Infinity duration until it is seeked to the end; until
+// then use the recorded span, and 0 for an unfinished recording.
+export const videoTotal = (seconds, meta) =>
+  Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : meta.endedAt ? Math.max(0, meta.endedAt - meta.startedAt) : 0;

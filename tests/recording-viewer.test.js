@@ -33,6 +33,7 @@ test('requestRows: a URL that does not parse is shown as it is', () => {
 test('fileName: slug of the name and the UTC start time', () => {
   assert.equal(fileName({ name: 'Checkout / Pay', startedAt: Date.UTC(2026, 11, 18, 9, 5) }), 'checkout-pay-2026-12-18-0905.fwrec');
   assert.equal(fileName({ name: '!!!', startedAt: Date.UTC(2026, 0, 2, 13, 0) }), 'recording-2026-01-02-1300.fwrec');
+  assert.equal(fileName({ name: 'Screen', startedAt: Date.UTC(2026, 0, 2, 13, 0) }, 'webm'), 'screen-2026-01-02-1300.webm');
 });
 
 test('countUpTo: how many sorted items have at <= t', () => {
