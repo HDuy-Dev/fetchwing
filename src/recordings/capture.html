@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<title>Fetchwing desktop recording</title>
+<link rel="stylesheet" href="../panel/panel.css">
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  .cap { height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+  .cap[hidden] { display: none; }
+  .cap .grow { flex: 1; min-width: 0; }
+  .cap-msg { color: var(--muted); }
+  .cap-msg b { display: block; color: var(--text); }
+  .cap-num { font: 700 28px/1 var(--mono); color: var(--accent); min-width: 24px; text-align: center; }
+  .cap-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); flex-shrink: 0; }
+  .cap-time { font: 600 16px/1 var(--mono); font-variant-numeric: tabular-nums; }
+  .cap-stop { color: var(--err); border-color: var(--err); }
+</style>
+</head>
+<body>
+<section class="cap" id="idle">
+  <div class="cap-msg grow"><b>Desktop recording</b>Video only, of a screen or window you pick.</div>
+  <button class="btn-primary" id="pickBtn" type="button">Choose what to share</button>
+</section>
+<section class="cap" id="ready" hidden>
+  <div class="cap-msg grow"><b>Get ready</b>Recording starts in</div>
+  <span class="cap-num" id="count" aria-live="polite">3</span>
+</section>
+<section class="cap" id="rec" hidden>
+  <span class="cap-dot" aria-hidden="true"></span>
+  <span class="cap-time" id="timer" role="timer" aria-label="Recording time">0:00</span>
+  <span class="grow"></span>
+  <button class="btn cap-stop" id="stopBtn" type="button">Stop recording</button>
+</section>
+<section class="cap" id="saving" hidden>
+  <div class="cap-msg grow" role="status">Saving the recording…</div>
+</section>
+<section class="cap" id="blocked" hidden>
+  <div class="cap-msg grow" role="alert"><b>Desktop capture was blocked</b><span id="blockedWhy">Nothing was recorded.</span></div>
+  <button class="btn" id="cancelBtn" type="button">Cancel</button>
+  <button class="btn-primary" id="retryBtn" type="button">Try again</button>
+</section>
+<script type="module" src="capture.js"></script>
+</body>
+</html>

@@ -515,8 +515,8 @@ const home = mountHome({
   store,
   folders,
   onOpen: id => openDetail(id).catch(report),
-  // shortcut: no way yet to start a recording from this page; later tasks replace these toasts.
-  onNew: source => toast(source === 'desktop' ? 'Desktop recording is coming soon' : 'Open the Fetchwing popup on the page and press Record'),
+  // shortcut: a tab recording still starts from the popup; a later task replaces this toast.
+  onNew: (source, folder) => (source === 'desktop' ? openCapture(folder).catch(report) : toast('Open the Fetchwing popup on the page and press Record')),
   back: list => {
     const m = backTo && list.find(x => x.id === backTo.id);
     if (!m) { backTo = null; return null; } // deleted meanwhile: no stale way back
@@ -524,6 +524,15 @@ const home = mountHome({
     return { id: m.id, label: `Back to “${m.name}” at ${clock(off)}`, go: () => openDetail(m.id, off).catch(report) };
   },
 });
+
+// The capture window is the recording bar; it opens the saved recording back in this tab.
+async function openCapture(folder) {
+  const tab = await chrome.tabs.getCurrent();
+  const q = new URLSearchParams();
+  if (folder) q.set('folder', folder);
+  if (tab) q.set('tab', tab.id);
+  await chrome.windows.create({ url: new URL(`capture.html?${q}`, location.href).href, type: 'popup', width: 380, height: 150 });
+}
 
 function route() {
   const id = new URLSearchParams(location.search).get('id');
