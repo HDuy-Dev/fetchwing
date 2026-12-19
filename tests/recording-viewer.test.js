@@ -93,6 +93,15 @@ test('saveRecording stores meta under a new id and the chunks', async () => {
   assert.deepEqual(store.calls[1][2].map(c => c.kind), ['rrweb', 'console']);
 });
 
+test('saveRecording drops the sender folder and kind from an imported meta', async () => {
+  const store = fakeStore();
+  const id = await saveRecording(store, { version: 1, meta: { name: 'x', startedAt: 5, folder: 'Theirs', kind: 'video' }, events: [], requests: [], console: [], storage: [], gaps: [], segments: [] });
+  const { kind, folder } = store.calls[0][1];
+  assert.equal(kind, undefined);
+  assert.equal(folder, null);
+  assert.equal(store.calls[0][1].id, id);
+});
+
 test('saveRecording rejects a meta without a numeric startedAt and writes nothing', async () => {
   for (const meta of [undefined, null, 'x', { startedAt: '5' }, {}]) {
     const store = fakeStore();

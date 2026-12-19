@@ -67,7 +67,8 @@ export async function saveRecording(store, rec) {
   const chunks = chunksOf(rec);
   const id = crypto.randomUUID();
   try {
-    await store.create({ ...rec.meta, id });
+    const { kind, ...meta } = rec.meta; // a crafted file must not become a video recording
+    await store.create({ ...meta, id, folder: null }); // folders are local to each device
     await store.append(id, chunks);
   } catch (err) {
     await store.remove(id).catch(() => {});
