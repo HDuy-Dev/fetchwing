@@ -93,16 +93,21 @@ export function interactionSteps(events) {
   return steps;
 }
 
-// Recorded nodes by id, from full snapshots and added nodes.
+// The label of each click or input target as the page stood at that moment, keyed `${timestamp}:${id}`.
+// A full snapshot (a new page) starts a fresh index: node ids repeat across pages.
 // shortcut: later text and attribute changes are not applied; upgrade if step labels show stale text.
-function nodeIndex(events) {
-  const byId = new Map();
+function targetLabels(events) {
+  let byId = new Map();
+  const labels = new Map();
   const walk = n => { if (!n) return; byId.set(n.id, n); n.childNodes?.forEach(walk); };
   for (const e of events) {
-    if (e.type === FULL_SNAPSHOT) walk(e.data?.node);
-    else if (e.type === INCREMENTAL && e.data?.source === SOURCE_MUTATION) e.data.adds?.forEach(a => walk(a.node));
+    if (e.type === FULL_SNAPSHOT) { byId = new Map(); walk(e.data?.node); continue; }
+    if (e.type !== INCREMENTAL) continue;
+    const d = e.data;
+    if (d?.source === SOURCE_MUTATION) d.adds?.forEach(a => walk(a.node));
+    else if ((d?.source === SOURCE_MOUSE && d.type === MOUSE_CLICK) || d?.source === SOURCE_INPUT) labels.set(`${e.timestamp}:${d.id}`, nodeLabel(byId.get(d.id)));
   }
-  return byId;
+  return labels;
 }
 
 const textOf = n => (n.type === TEXT ? n.textContent ?? '' : (n.childNodes ?? []).map(textOf).join(' '));
@@ -121,12 +126,12 @@ function nodeLabel(n) {
 // with `at` in ms from meta.startedAt. A failed request row carries the request's id.
 export function stepList(recording) {
   const t0 = recording.meta.startedAt;
-  const nodes = nodeIndex(recording.events);
+  const labels = targetLabels(recording.events);
   const out = recording.segments.map((s, i) => (i === 0
     ? { at: s.at - t0, kind: 'page', title: 'Opened page', detail: pathOf(s.url) }
     : { at: s.at - t0, kind: 'page', title: `Went to ${pathOf(s.url)}`, detail: s.title || '' }));
   for (const st of interactionSteps(recording.events)) {
-    const label = nodeLabel(nodes.get(st.id));
+    const label = labels.get(`${st.at}:${st.id}`) ?? 'element';
     out.push(st.kind === 'click'
       ? { at: st.at - t0, kind: 'click', title: `Clicked “${label}”`, detail: '' }
       : { at: st.at - t0, kind: 'input', title: `Typed in “${label}”`, detail: st.text ?? '' });
@@ -134,7 +139,7 @@ export function stepList(recording) {
   for (const r of recording.requests) {
     if (!(r.status >= 400 || r.error)) continue;
     const detail = r.error || `${r.status} ${r.statusText || STATUS_TEXT[r.status] || ''}`.trim();
-    out.push({ at: r.at - t0, kind: 'request-failed', title: `${r.method} ${pathOf(r.url)} failed`, detail, id: r.id });
+    out.push({ at: r.at - t0, kind: 'request-failed', title: `${r.method ?? 'GET'} ${pathOf(r.url)} failed`, detail, id: r.id });
   }
   for (const c of recording.console) if (c.level === 'error') out.push({ at: c.at - t0, kind: 'error', title: 'Console error', detail: String(c.text ?? '') });
   return out.sort(byAt);

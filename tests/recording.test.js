@@ -144,3 +144,25 @@ test('stepList lists pages, clicks, inputs, failed requests and console errors i
     { at: 50, kind: 'page', title: 'Went to /cart', detail: 'Cart' },
   ]);
 });
+
+test('stepList labels each step from its own page when node ids repeat after a navigation', async () => {
+  const { stepList } = await import('../src/lib/recording.js');
+  const page = (at, label) => ({ type: 2, timestamp: at, data: { node: { type: 0, id: 1, childNodes: [
+    { type: 2, id: 2, tagName: 'button', attributes: {}, childNodes: [{ type: 3, id: 3, textContent: label }] },
+  ] } } });
+  const rec = packRecording(meta, [{ kind: 'rrweb', events: [
+    page(1, 'Apply'),
+    { type: 3, timestamp: 10, data: { source: 2, type: 2, id: 2 } },
+    page(20, 'Cart'),
+    { type: 3, timestamp: 30, data: { source: 2, type: 2, id: 2 } },
+    { type: 3, timestamp: 35, data: { source: 0, adds: [{ parentId: 1, node: { type: 2, id: 9, tagName: 'a', attributes: { 'aria-label': 'Help' }, childNodes: [] } }] } },
+    { type: 3, timestamp: 40, data: { source: 2, type: 2, id: 9 } },
+  ] }]);
+  assert.deepEqual(stepList(rec).map(s => s.title), ['Clicked “Apply”', 'Clicked “Cart”', 'Clicked “Help”']);
+});
+
+test('stepList keeps a sane title for a failed request with no method or status', async () => {
+  const { stepList } = await import('../src/lib/recording.js');
+  const rec = packRecording(meta, [{ kind: 'request', request: { id: 'x', at: 5, url: 'https://a.test/api/x', error: 'net::ERR_FAILED' } }]);
+  assert.deepEqual(stepList(rec), [{ at: 5, kind: 'request-failed', title: 'GET /api/x failed', detail: 'net::ERR_FAILED', id: 'x' }]);
+});
