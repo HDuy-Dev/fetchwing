@@ -47,3 +47,10 @@ export function thumbStyle(origin) {
   for (const c of host) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return { hue: h % 360, initial: (host[0] || '?').toUpperCase() };
 }
+
+// The recording to show after deletedId goes: the next in list order, else the previous, else null.
+export function nextAfterDelete(metas, deletedId) {
+  const i = metas.findIndex((m) => m.id === deletedId);
+  if (i < 0) return null;
+  return (metas[i + 1] ?? metas[i - 1])?.id ?? null;
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { UNSORTED, cleanFolderName, filterRecordings, folderCounts, folderKey, folderList, thumbStyle } from '../src/lib/library.js';
+import { UNSORTED, cleanFolderName, filterRecordings, folderCounts, folderKey, folderList, nextAfterDelete, thumbStyle } from '../src/lib/library.js';
 
 const metas = [
   { id: '1', name: 'Checkout (bug)', origin: 'https://shop.example.com', folder: 'A' },
@@ -39,4 +39,12 @@ test('thumbStyle is stable and uses the host initial', () => {
   assert.equal(thumbStyle('https://www.acme.test').initial, 'A');
   assert.equal(thumbStyle('nope').initial, '?');
   assert.ok(Number.isInteger(t.hue) && t.hue >= 0 && t.hue < 360);
+});
+
+test('nextAfterDelete: the following recording, else the previous, else null', () => {
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  assert.equal(nextAfterDelete(list, 'b'), 'c');
+  assert.equal(nextAfterDelete(list, 'c'), 'b');
+  assert.equal(nextAfterDelete([{ id: 'a' }], 'a'), null);
+  assert.equal(nextAfterDelete(list, 'zz'), null);
 });
