@@ -71,6 +71,8 @@ function start(id) {
       if (needsSnapshot(event)) snapshot();
     },
     maskInputOptions: { password: true },
+    // Our own on-page UI (src/content/rec-bar.js, the countdown) stays out of the replay.
+    blockSelector: '#fw-rec-host, #fw-countdown-host',
     recordCanvas: false,
   });
 }

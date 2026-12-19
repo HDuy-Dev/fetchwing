@@ -27,13 +27,20 @@ test('recording adds its origins to bridge/main and registers fw-rec for them on
   assert.equal(regs['fw-rec'].persistAcrossSessions, false);
 });
 
-test('fw-rec loads recorder.js before mock-bridge.js, in every frame', () => {
+test('fw-rec loads recorder.js, then mock-bridge.js, then rec-bar.js, in every frame', () => {
   const regs = byId(scriptRegistrations([], session));
   assert.equal(regs['fw-bridge'], undefined);
-  // Order within one js array is guaranteed; the recorder must listen before the bridge forwards items.
-  assert.deepEqual(regs['fw-rec'].js, ['src/content/recorder.js', 'src/content/mock-bridge.js']);
+  // Order within one js array is guaranteed; the recorder must listen before the bridge forwards items,
+  // and the bar comes last so it hears the bridge's answer.
+  assert.deepEqual(regs['fw-rec'].js, ['src/content/recorder.js', 'src/content/mock-bridge.js', 'src/content/rec-bar.js']);
   // The bridge must still reach iframes; recorder.js itself only acts in the top frame.
   assert.equal(regs['fw-rec'].allFrames, true);
+});
+
+test('fw-rec ends with rec-bar.js, after recorder.js', () => {
+  const { js } = byId(scriptRegistrations([], { origins: ['https://a.com'] }))['fw-rec'];
+  assert.equal(js.at(-1), 'src/content/rec-bar.js');
+  assert.ok(js.indexOf('src/content/recorder.js') > -1 && js.indexOf('src/content/recorder.js') < js.length - 1);
 });
 
 test('chunks add up bytes; crossing MAX_RECORDING_BYTES stops with size', () => {

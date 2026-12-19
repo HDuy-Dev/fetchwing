@@ -6,6 +6,7 @@ import { popupView, siteStep, filterRows, matchRanges, displayUrl, recordBar } f
 import { grantPath } from '../lib/grant-follow-up.js';
 import { openEditorTab } from '../lib/editor-window.js';
 import { el, icon } from '../panel/ui.js';
+import { injectCountdown, cancelCountdown } from '../lib/countdown-overlay.js';
 
 const UNREACHABLE = 'Could not reach Fetchwing.';
 const ALLOW = 'Allow access in the window that opened.';
@@ -350,7 +351,7 @@ function paintRec() {
   const saved = bar.saved;
   const copy = {
     idle: ['Record this tab', 'The page reloads first, then every request is captured.'],
-    starting: ['Starting…', 'The page is reloading'],
+    starting: rec.session ? ['Starting…', 'The page is reloading'] : ['Get ready…', 'Recording starts in 3 seconds. Press Esc on the page to cancel.'],
     recording: ['Recording this tab', bar.elapsed],
     saved: ['Recording saved', saved?.stopReason === 'size' ? 'Stopped at the size limit.'
       : saved?.stopReason === 'tab-closed' ? 'The tab was closed.' : ''],
@@ -397,11 +398,10 @@ $('recStart').addEventListener('click', async () => {
   if (!t) return; // state not loaded yet
   const origin = new URL(t.url).origin;
   if (rec.access) {
+    // The page counts down, then asks the background to start (this popup may be gone by then).
+    try { await injectCountdown(t.id, t.url); } catch { return showError($('topError'), 'Can\'t record this page'); }
     rec.pending = true;
-    paintRec();
-    const res = await send({ type: 'startRecording', tabId: t.id, url: t.url });
-    if (!res.ok) { rec.pending = false; paintRec(); return showError($('topError'), res.error ?? UNREACHABLE); }
-    return refreshRec();
+    return paintRec();
   }
   if (await requestThenLeave(origin, { kind: 'start', tabId: t.id, url: t.url })) {
     rec.pending = true;
@@ -410,6 +410,12 @@ $('recStart').addEventListener('click', async () => {
 });
 $('recStop').append(icon('stop'), 'Stop and save');
 $('recStop').addEventListener('click', async () => {
+  // Still counting down: nothing is recording yet, so just cancel the countdown.
+  if (rec.pending && !rec.session && rec.tab) {
+    await cancelCountdown(rec.tab.id).catch(() => {});
+    rec.pending = false;
+    return paintRec();
+  }
   const res = await send({ type: 'stopRecording' });
   if (!res.ok) showError($('topError'), res.error ?? UNREACHABLE);
   await refreshRec();

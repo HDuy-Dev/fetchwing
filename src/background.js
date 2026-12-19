@@ -15,6 +15,7 @@ import { createSyncer } from './lib/sync.js';
 import { openEditorTab } from './lib/editor-window.js';
 import { scriptRegistrations, nextSession, isRecordingSender, chunkTarget, chunkReply, endedRecord } from './lib/recording-session.js';
 import { openRecordingStore } from './lib/recording-store.js';
+import { injectCountdown } from './lib/countdown-overlay.js';
 import { packRecording } from './lib/recording.js';
 
 const SCRIPT_IDS = ['fw-bridge', 'fw-main', 'fw-rec'];
@@ -240,7 +241,8 @@ chrome.permissions.onAdded.addListener(async ({ origins = [] }) => {
   if (!pending || !origins.includes(`${pending.origin}/*`)) return;
   await chrome.storage.session.remove('pendingRecord');
   if (Date.now() - pending.at > PENDING_RECORD_MS) return;
-  if (pending.kind === 'start') await startRecording(pending.tabId, pending.url);
+  // The page counts down, then sends startRecording itself.
+  if (pending.kind === 'start') await injectCountdown(pending.tabId, pending.url).catch(() => startRecording(pending.tabId, pending.url));
   else if (pending.kind === 'addOrigin') await addRecordingOrigin(pending.origin);
 });
 
@@ -260,6 +262,9 @@ async function injectIntoOpenTabs(origin) {
     await chrome.scripting.executeScript({ target, files: ['src/content/mock-main.js'], world: 'MAIN' }).catch(() => {});
   }
 }
+
+// A content script, not one of our own pages (popup, viewer).
+const fromPage = sender => Boolean(sender?.tab) && !sender.url?.startsWith(chrome.runtime.getURL(''));
 
 function originOf(url) {
   try { return new URL(url).origin; } catch { return null; }
@@ -396,8 +401,12 @@ async function handle(msg, sender) {
       await clearData();
       return { ok: true };
     case 'startRecording':
+      // From the countdown on the page: it may only start its own tab, from the top frame.
+      if (fromPage(sender) && (sender.tab.id !== msg.tabId || sender.frameId !== 0)) return { ok: false, error: 'Not allowed' };
       return startRecording(msg.tabId, msg.url);
     case 'stopRecording':
+      // From the floating bar: only the recording tab's top frame may stop it.
+      if (fromPage(sender) && !isRecordingSender(await getSession(), sender)) return { ok: false, error: 'Not allowed' };
       await stopRecording();
       return { ok: true };
     case 'recordingState':

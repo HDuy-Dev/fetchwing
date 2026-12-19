@@ -21,8 +21,8 @@ export function scriptRegistrations(mockSites, session) {
   const out = [{ id: 'fw-main', js: ['src/content/mock-main.js'], matches: all.map(pattern), runAt: 'document_start', allFrames: true, world: 'MAIN' }];
   const bridgeOnly = all.filter(o => !rec.includes(o));
   if (bridgeOnly.length) out.unshift({ id: 'fw-bridge', js: [BRIDGE], matches: bridgeOnly.map(pattern), runAt: 'document_start', allFrames: true });
-  // allFrames so iframes still get the bridge; recorder.js does nothing outside the top frame.
-  if (rec.length) out.push({ id: 'fw-rec', js: ['src/content/recorder.js', BRIDGE], matches: rec.map(pattern), runAt: 'document_start', allFrames: true, persistAcrossSessions: false });
+  // allFrames so iframes still get the bridge; recorder.js and rec-bar.js do nothing outside the top frame.
+  if (rec.length) out.push({ id: 'fw-rec', js: ['src/content/recorder.js', BRIDGE, 'src/content/rec-bar.js'], matches: rec.map(pattern), runAt: 'document_start', allFrames: true, persistAcrossSessions: false });
   return out;
 }
 
