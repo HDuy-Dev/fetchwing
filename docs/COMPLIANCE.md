@@ -52,11 +52,13 @@ Permission justifications (paste into the Privacy practices tab):
 | Host `openidconnect.googleapis.com` | Read the signed-in account's email address to display it. |
 | Host `oauth2.googleapis.com` | Revoke the Google token when the user signs out. |
 
-Recordings (1.2.0) add no permission: the recorder is injected with `scripting` into the top frame of a tab the user chose to record, on a site the user granted. Recordings are stored in IndexedDB on the device, are not synced or backed up, and leave only in a file the user exports.
+Recordings (1.2.0) add no permission: the recorder is injected with `scripting` into the top frame of a tab the user chose to record, on a site the user granted. Recording starts from the toolbar popup (Record) or the Recordings page (New recording); a tab recording shows a 3-second countdown and a floating Stop bar on the recorded tab. Recordings are stored in IndexedDB on the device (folder names in `chrome.storage.local`), are not synced or backed up, and leave only in a file the user exports.
+
+Desktop recording adds no permission and no network use: after the user picks a screen, window or tab in Chrome's own share picker, a video (WebM, no audio) of that choice is recorded with the standard screen-capture API and stored only in IndexedDB on the device, with the same 200 MB limit. It can contain anything visible, including personal data. It is deleted with the recording or by "Clear data on this device", can be exported as `.webm` only (not `.fwrec`), and is never sent to the developer or Google Drive.
 
 Remote code: none. All JavaScript ships in the package. The only `eval` is in the manifest sandbox page (`src/sandbox/script.html`), which runs the scripts the user types (after a response, or in a flow logic block); it has no extension APIs and its CSP blocks all network access.
 
-Data disclosure (Privacy practices tab): **Personally identifiable information** (email address) and **Website content** (the requests, mock responses, flows, screenshots and tab recordings the user creates, and the traffic of the inspected page that the user chooses to save). They are stored only in the user's browser and the user's own Google Drive, never sent to the developer, never sold, and used only for the single purpose. Tick the three Limited Use certifications.
+Data disclosure (Privacy practices tab): **Personally identifiable information** (email address) and **Website content** (the requests, mock responses, flows, screenshots and tab and desktop recordings the user creates, and the traffic of the inspected page that the user chooses to save). They are stored only in the user's browser and the user's own Google Drive, never sent to the developer, never sold, and used only for the single purpose. Tick the three Limited Use certifications.
 
 ## Before each release
 
