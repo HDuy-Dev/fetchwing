@@ -6,18 +6,21 @@ document.documentElement.dataset.mode = resolveMode(savedMode);
 
 import { Replayer } from '../vendor/rrweb-replay.js';
 import { openRecordingStore, saveRecording } from '../lib/recording-store.js';
-import { packRecording, encodeRecording, decodeRecording, markers, summarize, describeAgent, interactionSteps, fileName, bytesLabel } from '../lib/recording.js';
-import { el, icon, iconButton, toast, openDialog, hasFiles } from '../panel/ui.js';
+import { packRecording, encodeRecording, decodeRecording, markers, summarize, describeAgent, interactionSteps, fileName } from '../lib/recording.js';
+import { el, icon, toast, openDialog, hasFiles } from '../panel/ui.js';
 import { createInspector } from './inspector.js';
 import { setupLayout } from './layout.js';
 import { mountHome } from './home.js';
-import { moveDialog, deleteDialog } from './actions.js';
+import { renameDialog, moveDialog, deleteDialog } from './actions.js';
 import { createFolderStore } from '../lib/folder-store.js';
-import { nextAfterDelete } from '../lib/library.js';
+import { nextAfterDelete, folderKey, folderList, relativeDate, thumbStyle } from '../lib/library.js';
+import { playerKey } from '../lib/player-keys.js';
 
 const LEAD_MS = 150; // the replay stops this long before a click or input, so the cue is up before it happens
 const FIRE_MS = 500;
-const WAITS = ['1500', '2500', '4000'];
+const WAIT_MS = 2500; // auto replay holds this long on each announced click or input
+const SKIP_MS = 10000;
+const SPEEDS = [0.5, 1, 1.5, 2, 4];
 
 const $ = id => document.getElementById(id);
 const store = openRecordingStore();
@@ -25,6 +28,7 @@ const folders = createFolderStore(chrome.storage.local);
 const stage = $('stage');
 const scrubber = $('scrubber');
 const playBtn = $('playBtn');
+const player = $('player');
 
 let metas = [];
 let currentId = null;
@@ -39,20 +43,34 @@ let playing = false;
 let quiet = false; // true while rrweb applies the events before a seek point
 let loadToken = 0;
 let steps = []; // recorded clicks and inputs, with off = ms from the replay's start
-let mode = 'auto'; // auto: announce, wait, act | manual: the user clicks the marked target
-let nextStep = 0; // auto: next step to announce; manual: the step waiting for the user
+let nextStep = 0; // the next step to announce
 let hold = null; // { timer, left } while the replay waits on an announced step
 let cue = null; // { box, count } the marked target
-let scale = 1;
-let renaming = null; // id of the recording whose name is being edited
+let folderNames = [];
+const openGroups = new Set(); // open Library folder groups, by folder key ('' = No folder)
+let openedFor = null; // 'id\nfolder key' of the group last opened automatically
 const durations = new Map(); // id -> ms, for unfinished recordings once loaded
 
 const layout = setupLayout();
 const inspector = createInspector({ onSeek: at => seek(at - start), onUnfold: layout.unfoldInspector });
-$('importBtn').append(icon('import'));
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 $('detLogo').append(icon('logo'));
 $('homeBtn').append(icon('home'));
+$('libBtn').append(icon('library'));
+$('toolsBtn').append(icon('code'));
+$('renameBtn').append(icon('edit'));
+$('moveBtn').append(icon('folder'));
+$('deleteBtn').append(icon('trash'));
+$('searchBtn').prepend(icon('search'));
+$('searchKbd').textContent = isMac ? '⌘ K' : 'Ctrl K';
+$('searchBtn').title = `Search all recordings (${isMac ? '⌘K' : 'Ctrl+K'})`;
+$('newBtn').prepend(icon('plus'));
+$('seeMore').append(icon('chevronRight'));
+$('rwBtn').append(icon('back10'));
+$('fwBtn').append(icon('fwd10'));
+$('fsBtn').append(icon('fullscreen'));
 $('homeBtn').addEventListener('click', () => goHome());
+$('seeMore').addEventListener('click', () => goHome());
 
 const clock = ms => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -60,124 +78,62 @@ const clock = ms => {
 };
 const durationOf = m => (m.endedAt ? m.endedAt - m.startedAt : durations.get(m.id));
 
-// ---------- list ----------
+// ---------- Library: playlist rows, by folder (or flat when there are no folders) ----------
 
-const meta = m => {
+function row(m) {
+  const { hue, initial } = thumbStyle(m.origin);
   const d = durationOf(m);
-  // bytes is set when a recording ends; imported files may lack it.
-  return `${new Date(m.startedAt).toLocaleString()} · ${d === undefined ? 'Unfinished' : clock(d)}${Number.isFinite(m.bytes) ? ` · ${bytesLabel(m.bytes)}` : ''}`;
-};
-const initials = name => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+  const now = m.id === currentId;
+  return el('button', { type: 'button', class: 'lib-row', 'aria-current': String(now), title: m.name, onclick: () => { if (!now) select(m.id); } },
+    el('span', { class: 'lib-thumb', style: `--h:${hue}`, 'aria-hidden': 'true' }, el('span', { class: 'lib-initial' }, initial),
+      d === undefined ? null : el('span', { class: 'lib-dur' }, clock(d))),
+    el('span', { class: 'lib-info' },
+      el('b', {}, m.name),
+      el('span', {}, `${relativeDate(m.startedAt)} · ${m.kind === 'desktop' ? 'Desktop' : 'Tab'}`),
+      now ? el('span', { class: 'lib-now' }, 'Now playing') : null));
+}
 
 function renderList() {
-  $('recList').replaceChildren(...metas.map(m => {
-    if (m.id === renaming) return renameRow(m);
-    const pick = el('button', { type: 'button', class: 'rec-pick', title: `${m.name}\n${meta(m)} · ${m.origin}`, 'aria-current': m.id === currentId ? 'true' : null,
-      onclick: () => { if (m.id !== currentId) select(m.id); },
-      ondblclick: () => startRename(m.id),
-      onkeydown: e => { if (e.key === 'F2') { e.preventDefault(); startRename(m.id); } } },
-    el('span', { class: 'rec-name' }, m.name),
-    el('span', { class: 'hint' }, meta(m)),
-    el('span', { class: 'hint rec-origin' }, m.origin));
-    const more = el('button', { type: 'button', class: 'ibtn rec-more', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Actions for ${m.name}`, title: 'More actions',
-      onclick: () => openMenu(more, m) }, icon('dots'));
-    return el('li', { class: 'rec-item' }, pick, more);
-  }));
-  $('sideRail').replaceChildren(
-    el('button', { type: 'button', class: 'tile', 'aria-label': 'Import recording (.fwrec)', 'data-tip': 'Import recording (.fwrec)', onclick: () => $('importFile').click() }, icon('import')),
-    el('hr'),
-    ...metas.map(m => el('button', { type: 'button', class: 'tile', 'aria-label': m.name, 'aria-current': String(m.id === currentId), 'data-tip': `${m.name}\n${meta(m)}`,
-      onclick: () => { if (m.id !== currentId) select(m.id); } }, initials(m.name))));
+  const cur = metas.find(m => m.id === currentId);
+  const keyOf = m => (m.folder && folderNames.some(n => folderKey(n) === folderKey(m.folder)) ? folderKey(m.folder) : '');
+  const groups = [...folderNames.map(n => [folderKey(n), n]), ['', 'No folder']]
+    .map(([key, name]) => ({ key, name, list: metas.filter(m => keyOf(m) === key) }))
+    .filter(g => g.list.length);
+  // A newly opened (or moved) recording opens its own group; the user may close it again.
+  if (cur && openedFor !== `${cur.id}\n${keyOf(cur)}`) { openedFor = `${cur.id}\n${keyOf(cur)}`; openGroups.add(keyOf(cur)); }
+  const flat = !folderNames.length;
+  $('libHint').textContent = flat ? 'newest first' : 'by folder';
+  $('recList').replaceChildren(...(flat ? metas.map(row) : groups.map(g => {
+    const open = openGroups.has(g.key);
+    return el('div', { class: 'lib-group' },
+      el('button', { type: 'button', class: 'lib-folder', 'aria-expanded': String(open), 'aria-label': `${g.name}, ${g.list.length} recordings`,
+        onclick: () => { if (open) openGroups.delete(g.key); else openGroups.add(g.key); renderList(); } },
+      icon('chevronRight'), el('span', { class: 'lib-fname' }, g.name), el('span', { class: 'cnt' }, String(g.list.length))),
+      open ? g.list.map(row) : null);
+  })));
   $('emptyHint').hidden = metas.length > 0;
 }
 
-// ---------- rename ----------
-
-function renameRow(m) {
-  const input = el('input', { value: m.name, 'aria-label': 'Recording name', maxlength: '120' });
-  let done = false;
-  const finish = save => {
-    if (done) return;
-    done = true;
-    const name = input.value.trim();
-    renaming = null;
-    if (save && name && name !== m.name) rename(m, name); else renderList();
-    $('recList').querySelector('.rec-pick[aria-current="true"]')?.focus();
-  };
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
-  input.addEventListener('blur', () => finish(true));
-  queueMicrotask(() => { input.focus(); input.select(); });
-  return el('li', { class: 'rec-item' }, el('div', { class: 'rec-rename' }, input, el('span', { class: 'hint' }, 'Enter to save · Esc to cancel')));
-}
-
-function startRename(id) {
-  renaming = id;
-  renderList();
-}
-
-async function rename(m, name) {
-  try {
-    await store.finish(m.id, { name });
-  } catch (err) {
-    toast(`Rename failed: ${err?.message || err}`);
-    renderList();
-    return;
-  }
-  m.name = name;
-  if (rec?.meta.id === m.id) rec.meta.name = name;
-  if (m.id === currentId) $('recName').textContent = name;
-  renderList();
-}
-
-// ---------- the ⋯ menu ----------
-
-let menu = null;
-function closeMenu(focusBack) {
-  if (!menu) return;
-  const { box, button } = menu;
-  menu = null;
-  box.remove();
-  button.setAttribute('aria-expanded', 'false');
-  if (focusBack) button.focus();
-}
-
-function openMenu(button, m) {
-  const same = menu?.button === button;
-  closeMenu(false);
-  if (same) return;
-  const icons = { rename: 'edit', move: 'folder', delete: 'trash', export: 'export' };
-  const item = (name, label, run, cls = '') => el('button', { type: 'button', role: 'menuitem', class: cls, onclick: () => { closeMenu(name !== 'export'); run(); } }, icon(icons[name]), label);
-  const box = el('div', { class: 'menu', role: 'menu', 'aria-label': 'Recording actions' },
-    item('rename', 'Rename', () => startRename(m.id)),
-    item('move', 'Move to folder…', async () => { if (await moveDialog(m, folders)) await refreshList(); }),
-    item('export', 'Export…', () => exportRecording(m)),
-    el('div', { class: 'sep' }),
-    item('delete', 'Delete…', () => confirmDelete(m), 'danger'));
-  box.addEventListener('keydown', e => {
-    const items = [...box.querySelectorAll('button')];
-    const k = items.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(k + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
-    else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(true); }
-  });
-  document.body.append(box);
-  button.setAttribute('aria-expanded', 'true');
-  const r = button.getBoundingClientRect();
-  box.style.top = `${Math.max(8, Math.min(r.bottom + 4, innerHeight - box.offsetHeight - 8))}px`;
-  box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8))}px`;
-  menu = { box, button };
-  box.querySelector('button').focus();
-}
-document.addEventListener('pointerdown', e => { if (menu && !menu.box.contains(e.target) && !menu.button.contains(e.target)) closeMenu(false); });
-
 async function refreshList(preferId) {
-  const list = await store.list();
-  if (renaming) return; // a refresh would drop the field being typed in
+  const [list, stored] = await Promise.all([store.list(), folders.list()]);
   metas = list;
+  folderNames = folderList(stored, metas);
   if (!metas.length) { history.replaceState(null, '', location.pathname); await route(); return; } // nothing left to show: Home
   renderList();
   const want = metas.some(m => m.id === preferId) ? preferId : metas.some(m => m.id === currentId) ? currentId : metas[0]?.id ?? null;
   if (want !== currentId) await select(want);
+  else $('recName').textContent = metas.find(m => m.id === currentId)?.name ?? '';
 }
+
+// ---------- header actions on the open recording ----------
+
+const currentMeta = () => metas.find(m => m.id === currentId);
+$('renameBtn').addEventListener('click', async () => { const m = currentMeta(); if (m && await renameDialog(m)) await refreshList(); });
+$('moveBtn').addEventListener('click', async () => { const m = currentMeta(); if (m && await moveDialog(m, folders)) await refreshList(); });
+$('deleteBtn').addEventListener('click', () => { const m = currentMeta(); if (m) confirmDelete(m).catch(report); });
+$('exportBtn').addEventListener('click', () => { const m = currentMeta(); if (m) exportRecording(m); });
+$('searchBtn').addEventListener('click', () => searchHome());
+$('newBtn').addEventListener('click', () => home.newRecording());
 
 // Deleting the open recording shows the next one (else the previous), or Home when none is left.
 async function confirmDelete(m) {
@@ -202,7 +158,6 @@ async function importFile(file) {
   toast('Recording imported');
 }
 
-$('importBtn').addEventListener('click', () => $('importFile').click());
 $('importFile').addEventListener('change', e => {
   const file = e.target.files[0];
   e.target.value = '';
@@ -313,13 +268,11 @@ function setupReplay() {
     stage.textContent = '';
     stage.append(el('div', { class: 'pane-hint' }, icon('info'), el('span', {}, err.message || 'This recording cannot be replayed')));
   }
-  playBtn.disabled = !replayer;
-  scrubber.disabled = !replayer;
+  for (const b of [playBtn, $('rwBtn'), $('fwBtn'), scrubber]) b.disabled = !replayer;
   scrubber.max = String(total);
   drawMarks();
   steps = replayer ? interactionSteps(rec.events).map(st => ({ ...st, off: st.at - start })) : [];
-  $('modeBar').hidden = !steps.length;
-  setMode('auto');
+  nextStep = 0;
   seek(0);
 }
 
@@ -345,7 +298,7 @@ function drawMarks() {
 
 function fit() {
   if (!replayer || !size.width) return;
-  const s = scale = Math.min(stage.clientWidth / size.width, stage.clientHeight / size.height, 1);
+  const s = Math.min(stage.clientWidth / size.width, stage.clientHeight / size.height, 1);
   Object.assign(replayer.wrapper.style, {
     transform: `scale(${s})`,
     left: `${Math.max(0, (stage.clientWidth - size.width * s) / 2)}px`,
@@ -357,6 +310,9 @@ const current = () => (replayer ? Math.min(total, replayer.getCurrentTime()) : p
 
 function tick(off = current()) {
   scrubber.value = String(off);
+  scrubber.style.setProperty('--p', total ? off / total : 0);
+  scrubber.setAttribute('aria-valuenow', String(Math.round(off)));
+  scrubber.setAttribute('aria-valuetext', `${clock(off)} of ${clock(total)}`);
   $('clock').textContent = `${clock(off)} / ${clock(total)}`;
   // At the end show everything, including what came after the last page event.
   inspector.update(off >= total ? Infinity : start + off);
@@ -364,7 +320,7 @@ function tick(off = current()) {
 
 function frame() {
   tick();
-  if (playing && !hold && mode === 'auto' && nextStep < steps.length && current() >= steps[nextStep].off - LEAD_MS) announce();
+  if (playing && !hold && nextStep < steps.length && current() >= steps[nextStep].off - LEAD_MS) announce();
   if (playing) requestAnimationFrame(frame);
 }
 
@@ -372,7 +328,8 @@ function setPlaying(on) {
   playing = on;
   playBtn.replaceChildren(icon(on ? 'pause' : 'play'));
   playBtn.setAttribute('aria-label', on ? 'Pause' : 'Play');
-  playBtn.title = on ? 'Pause' : 'Play';
+  playBtn.title = on ? 'Pause (k)' : 'Play (k)';
+  player.classList.toggle('paused', !on);
   if (on) requestAnimationFrame(frame);
 }
 
@@ -387,7 +344,7 @@ function seek(offset) {
   tick();
 }
 
-playBtn.addEventListener('click', () => {
+function togglePlay() {
   if (!replayer) return;
   if (playing) {
     endHold();
@@ -401,19 +358,71 @@ playBtn.addEventListener('click', () => {
   quiet = true;
   try { replayer.play(off); } finally { quiet = false; }
   setPlaying(true);
-});
-
-scrubber.addEventListener('input', () => (mode === 'manual' ? goStep(firstStepFrom(Number(scrubber.value))) : seek(Number(scrubber.value))));
-
-for (const btn of document.querySelectorAll('[data-speed]')) {
-  btn.addEventListener('click', () => {
-    speed = Number(btn.dataset.speed);
-    for (const b of document.querySelectorAll('[data-speed]')) b.setAttribute('aria-pressed', String(b === btn));
-    replayer?.setConfig({ speed });
-  });
 }
 
-// ---------- guided replay: the marked target, auto and manual ----------
+playBtn.addEventListener('click', togglePlay);
+$('rwBtn').addEventListener('click', () => seek(current() - SKIP_MS));
+$('fwBtn').addEventListener('click', () => seek(current() + SKIP_MS));
+scrubber.addEventListener('input', () => seek(Number(scrubber.value)));
+// A click on the replay itself plays or pauses, like a video.
+stage.addEventListener('click', togglePlay);
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else player.requestFullscreen?.().catch(() => {});
+}
+$('fsBtn').addEventListener('click', toggleFullscreen);
+document.addEventListener('fullscreenchange', () => {
+  const on = document.fullscreenElement === player;
+  $('fsBtn').replaceChildren(icon(on ? 'fullscreenExit' : 'fullscreen'));
+  $('fsBtn').setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen');
+  $('fsBtn').title = on ? 'Exit fullscreen (f)' : 'Fullscreen (f)';
+});
+
+// Shortcuts while focus is in the player; buttons keep Space and Enter for themselves.
+player.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('button')) return;
+  const act = playerKey(e.key);
+  if (!act) return;
+  e.preventDefault();
+  if (act.type === 'toggle') togglePlay();
+  else if (act.type === 'skip') seek(current() + act.ms);
+  else if (act.type === 'start') seek(0);
+  else if (act.type === 'end') seek(total);
+  else if (act.type === 'fullscreen') toggleFullscreen();
+});
+
+// Speed: a small menu inside the player, so it also works in fullscreen.
+const speedBtn = $('speedBtn');
+const speedMenu = $('speedMenu');
+function closeSpeed(focusBack) {
+  if (speedMenu.hidden) return;
+  speedMenu.hidden = true;
+  speedBtn.setAttribute('aria-expanded', 'false');
+  if (focusBack) speedBtn.focus();
+}
+function setSpeed(s) {
+  speed = s;
+  speedBtn.textContent = `${s}×`;
+  replayer?.setConfig({ speed });
+  closeSpeed(true);
+}
+speedBtn.addEventListener('click', () => {
+  if (!speedMenu.hidden) return closeSpeed(false);
+  speedMenu.replaceChildren(...SPEEDS.map(s => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(s === speed), onclick: () => setSpeed(s) }, `${s}×`)));
+  speedMenu.hidden = false;
+  speedBtn.setAttribute('aria-expanded', 'true');
+  speedMenu.querySelector('[aria-checked="true"]').focus();
+});
+speedMenu.addEventListener('keydown', e => {
+  const items = [...speedMenu.children];
+  const k = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(k + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+  else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeSpeed(true); }
+});
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.p-speed')) closeSpeed(false); });
+
+// ---------- guided replay: auto replay marks each click or input and waits before it ----------
 
 const firstStepFrom = off => { const i = steps.findIndex(st => st.off - LEAD_MS >= off); return i < 0 ? steps.length : i; };
 const nodeOf = st => { const n = replayer?.getMirror().getNode(st.id); return n?.nodeType === Node.ELEMENT_NODE ? n : null; };
@@ -468,7 +477,7 @@ function announce() {
   replayer.pause();
   if (node) showCue(node, stepText(st, node), 'wait');
   if (!cue) { nextStep++; resume(); return; } // target gone or not visible: nothing to mark, never stall
-  hold = { left: Number($('wait').value) / 1000 };
+  hold = { left: WAIT_MS / 1000 };
   cue.count.textContent = String(hold.left);
   $('skipBtn').hidden = false;
   hold.timer = setInterval(() => {
@@ -494,52 +503,6 @@ function resume() {
 
 $('skipBtn').addEventListener('click', () => hold && go());
 
-// Manual: the replay waits just before step i, which is the only target that responds.
-function goStep(i) {
-  nextStep = i;
-  hideCue();
-  if (i >= steps.length) { seek(total); $('stepNote').textContent = 'All steps done'; return; }
-  seek(Math.max(0, steps[i].off - LEAD_MS));
-  nextStep = i;
-  $('stepNote').textContent = `Step ${i + 1} of ${steps.length}`;
-  setTimeout(() => { // after rrweb has drawn the page
-    const node = nodeOf(steps[i]);
-    if (node && mode === 'manual' && nextStep === i) showCue(node, steps[i].kind === 'input' ? 'Click here: it fills itself' : stepText(steps[i], node), 'manual');
-  }, 60);
-}
-
-function setMode(next) {
-  mode = next;
-  endHold();
-  hideCue();
-  setPlaying(false);
-  replayer?.pause();
-  for (const b of document.querySelectorAll('#modeBar [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
-  const manual = mode === 'manual';
-  playBtn.hidden = $('speed').hidden = $('waitLbl').hidden = manual;
-  $('stage').classList.toggle('try', manual);
-  $('stepNote').textContent = '';
-  if (manual && replayer) goStep(firstStepFrom(current()));
-  else nextStep = firstStepFrom(current());
-}
-
-for (const b of document.querySelectorAll('#modeBar [data-mode]')) b.addEventListener('click', () => { if (b.dataset.mode !== mode) setMode(b.dataset.mode); });
-try { const w = localStorage.getItem('fw.rec.wait'); if (WAITS.includes(w)) $('wait').value = w; } catch {}
-$('wait').addEventListener('change', () => { try { localStorage.setItem('fw.rec.wait', $('wait').value); } catch {} });
-
-// A click on the replay in manual mode: on the marked target it runs the step, anywhere else the target blinks.
-$('stage').addEventListener('click', e => {
-  if (mode !== 'manual' || !replayer || nextStep >= steps.length) return;
-  const node = nodeOf(steps[nextStep]);
-  const w = replayer.wrapper.getBoundingClientRect();
-  const x = (e.clientX - w.left) / scale;
-  const y = (e.clientY - w.top) / scale;
-  const r = node?.getBoundingClientRect();
-  if (r && x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) { goStep(nextStep + 1); return; }
-  if (cue) { cue.box.classList.remove('blink'); void cue.box.offsetWidth; cue.box.classList.add('blink'); }
-  toast('Not part of the recording. Try the marked target.');
-});
-
 // ---------- views: Home (no ?id=) and Detail (?id=<id>) ----------
 
 let backTo = null; // { id, off } the recording Detail showed when the user went Home
@@ -555,7 +518,7 @@ const home = mountHome({
     const m = backTo && list.find(x => x.id === backTo.id);
     if (!m) { backTo = null; return null; } // deleted meanwhile: no stale way back
     const { off } = backTo;
-    return { id: m.id, label: `Back to “${m.name}”`, go: () => openDetail(m.id, off).catch(report) };
+    return { id: m.id, label: `Back to “${m.name}” at ${clock(off)}`, go: () => openDetail(m.id, off).catch(report) };
   },
 });
 
@@ -578,13 +541,24 @@ async function openDetail(id, off) {
 
 function goHome() {
   history.pushState(null, '', location.pathname);
-  route().catch(report);
+  return route().catch(report);
 }
+
+async function searchHome() {
+  await goHome();
+  home.focusSearch();
+}
+// ⌘K / Ctrl+K on Detail goes to Home's search, as it does on Home.
+document.addEventListener('keydown', e => {
+  if ($('viewer').hidden || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return;
+  e.preventDefault();
+  searchHome();
+});
 
 addEventListener('popstate', () => route().catch(report));
 // The store has no change events: re-read the list when the page comes back into view.
 addEventListener('focus', () => {
   if (!$('home').hidden) home.refresh().catch(report);
-  else if (!renaming) refreshList().catch(report);
+  else refreshList().catch(report);
 });
 route().catch(report);

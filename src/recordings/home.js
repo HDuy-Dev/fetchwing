@@ -170,6 +170,9 @@ export function mountHome({ store, folders, onOpen, onNew, back = () => null }) 
   render();
   return {
     refresh,
+    // For Detail's header: the same dialog, with the folder list read fresh.
+    async newRecording() { await refresh(); newRecording(); },
+    focusSearch() { q.focus(); q.select(); },
     destroy() {
       document.removeEventListener('keydown', onKey);
       root.textContent = '';

@@ -14,16 +14,13 @@
   <nav class="det-rail" aria-label="Navigation">
     <span class="mark" id="detLogo"></span>
     <button class="ibtn" id="homeBtn" type="button" aria-label="All recordings" title="All recordings"></button>
+    <button class="ibtn" id="libBtn" type="button" aria-label="Library" title="Library" aria-pressed="true" aria-controls="side"></button>
+    <button class="ibtn" id="toolsBtn" type="button" aria-label="DevTools" title="DevTools" aria-pressed="true" aria-controls="inspector"></button>
   </nav>
-  <aside class="rec-side" id="side" aria-label="Recordings">
-    <div class="panel-head">
-      <button class="ptg" id="sideToggle" type="button" aria-expanded="true" aria-controls="recList"></button>
-      <span class="grow"></span>
-      <button class="ibtn" id="importBtn" type="button" aria-label="Import recording (.fwrec)" title="Import recording (.fwrec)"></button>
-      <input type="file" id="importFile" accept=".fwrec" hidden>
-    </div>
-    <ul class="rec-list" id="recList"></ul>
-    <nav class="fold-rail" id="sideRail" aria-label="Recordings (folded)"></nav>
+  <aside class="lib-side" id="side" aria-label="Library">
+    <div class="lib-head"><b>Library</b><span class="hint" id="libHint"></span></div>
+    <div class="lib-list noscroll" id="recList"></div>
+    <button class="lib-more" id="seeMore" type="button">See more</button>
   </aside>
   <main class="rec-main" id="main">
     <div class="pane-hint" id="emptyHint">No recordings yet. Press Record in the Fetchwing popup, or import a .fwrec file.</div>
@@ -31,31 +28,41 @@
       <header class="rec-head">
         <h2 id="recName"></h2>
         <span class="hint" id="recInfo"></span>
+        <span class="grow"></span>
+        <div class="rec-tools" role="toolbar" aria-label="Recording actions">
+          <button class="ibtn" id="renameBtn" type="button" aria-label="Rename" title="Rename"></button>
+          <button class="ibtn" id="moveBtn" type="button" aria-label="Move to folder" title="Move to folder"></button>
+          <button class="ibtn" id="deleteBtn" type="button" aria-label="Delete" title="Delete"></button>
+          <button class="btn btn-small" id="exportBtn" type="button" title="Save this recording as a .fwrec file">Export .fwrec</button>
+        </div>
+        <button class="rec-find" id="searchBtn" type="button" aria-label="Search recordings"><span class="rf-text">Search recordings</span><span class="kbd" id="searchKbd"></span></button>
+        <button class="btn-primary rec-new" id="newBtn" type="button" title="New recording"><span class="rf-text">New recording</span></button>
       </header>
       <div class="rec-sum" id="recSum"></div>
       <div class="rec-banner" id="sizeBanner" role="status" hidden>Recording stopped: it reached the 200 MB limit</div>
       <div class="rec-body">
         <section class="rec-stage-col" aria-label="Replay">
-          <div class="rec-stage" id="stage"></div>
-          <div class="rec-controls">
-            <button class="ibtn" id="playBtn" type="button" aria-label="Play" title="Play"></button>
-            <div class="seg" id="speed" role="group" aria-label="Speed">
-              <button type="button" data-speed="1" aria-pressed="true">1×</button>
-              <button type="button" data-speed="2" aria-pressed="false">2×</button>
-              <button type="button" data-speed="4" aria-pressed="false">4×</button>
+          <div class="player paused" id="player" tabindex="0" aria-label="Recording player">
+            <div class="rec-stage" id="stage"></div>
+            <div class="p-ctl">
+              <div class="p-prog">
+                <div class="scrub-marks" id="marks" aria-hidden="true"></div>
+                <input type="range" id="scrubber" min="0" max="0" step="1" value="0" aria-label="Seek" aria-valuenow="0" aria-valuetext="0:00 of 0:00">
+              </div>
+              <div class="p-btns">
+                <button class="pb" id="playBtn" type="button" aria-label="Play" title="Play (k)"></button>
+                <button class="pb" id="rwBtn" type="button" aria-label="Back 10 seconds" title="Back 10 seconds"></button>
+                <button class="pb" id="fwBtn" type="button" aria-label="Forward 10 seconds" title="Forward 10 seconds"></button>
+                <span class="p-time" id="clock">0:00 / 0:00</span>
+                <button class="btn btn-small p-skip" id="skipBtn" type="button" hidden>Skip wait</button>
+                <span class="grow"></span>
+                <div class="p-speed">
+                  <button class="pb p-spdbtn" id="speedBtn" type="button" aria-label="Speed" aria-haspopup="menu" aria-expanded="false" aria-controls="speedMenu">1×</button>
+                  <div class="p-menu" id="speedMenu" role="menu" aria-label="Speed" hidden></div>
+                </div>
+                <button class="pb" id="fsBtn" type="button" aria-label="Fullscreen" title="Fullscreen (f)"></button>
+              </div>
             </div>
-            <div class="seg" id="modeBar" role="group" aria-label="Replay mode">
-              <button type="button" data-mode="auto" aria-pressed="true">Auto</button>
-              <button type="button" data-mode="manual" aria-pressed="false">Try it yourself</button>
-            </div>
-            <label class="hint" id="waitLbl">Wait <select id="wait"><option value="1500">1.5 s</option><option value="2500" selected>2.5 s</option><option value="4000">4 s</option></select></label>
-            <button class="btn btn-small" id="skipBtn" type="button" hidden>Skip wait</button>
-            <div class="scrub">
-              <div class="scrub-marks" id="marks" aria-hidden="true"></div>
-              <input type="range" id="scrubber" min="0" max="0" step="1" value="0" aria-label="Replay position">
-            </div>
-            <span class="hint" id="stepNote"></span>
-            <span class="hint mono" id="clock">0:00 / 0:00</span>
           </div>
         </section>
         <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize inspector" aria-controls="inspector" tabindex="0" title="Drag, or use arrow keys. Double-click to reset."></div>
@@ -79,6 +86,7 @@
     </div>
   </main>
 </div>
+<input type="file" id="importFile" accept=".fwrec" hidden>
 <div class="drop-zone" id="dropZone" hidden>Drop a .fwrec file to import it</div>
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="dialog-backdrop" id="dialog" hidden></div>
