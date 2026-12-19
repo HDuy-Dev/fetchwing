@@ -4,13 +4,6 @@
 .grow { flex: 1; }
 .panel-head { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 4px; border-bottom: 1px solid var(--divider); flex-shrink: 0; overflow: hidden; }
 
-/* Fold toggle: a window glyph with the panel's side shaded; filled and accent while the panel is open. */
-.ptg { display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; padding: 0; flex-shrink: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); }
-.ptg:hover { background: var(--hover); color: var(--text); }
-.ptg svg { width: 16px; height: 16px; display: block; stroke-width: 1.8; }
-.ptg .bar { fill: transparent; stroke: none; }
-.ptg[aria-expanded="true"] { color: var(--accent); }
-.ptg[aria-expanded="true"] .bar { fill: var(--accent); }
 
 /* Library: playlist rows, vertical scroll with the scrollbar hidden */
 .lib-side { width: 320px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--surface); border-right: 1px solid var(--divider); min-height: 0; }
@@ -42,8 +35,10 @@
 .lib-more svg.i { width: 16px; height: 16px; }
 @media (max-width: 1200px) { .lib-side { width: 240px; } .lib-thumb { width: 92px; } }
 
-/* Folded panels: a 48px icon rail. Names show in a tooltip beside the tile. */
+/* The collapsed dock: a 44px icon rail. Names show in a tooltip beside the tile. */
 .fold-rail { display: none; flex: 1; min-height: 0; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0 8px; }
+.fold-rail .ibtn { width: 32px; height: 32px; }
+.fold-rail .ibtn svg.i { width: 16px; height: 16px; }
 .fold-rail hr { width: 20px; margin: 4px 0; border: 0; border-top: 1px solid var(--divider); }
 .tile { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0; flex-shrink: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: 600 11px/1 var(--mono); }
 .tile svg { width: 16px; height: 16px; display: block; }
@@ -53,13 +48,14 @@
 .tile::after { content: attr(data-tip); position: absolute; z-index: 40; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 4px 8px; border: 1px solid var(--divider); border-radius: var(--r-sm); background: var(--surface-2); box-shadow: var(--shadow); color: var(--text); font: 12px/1.4 system-ui, sans-serif; text-align: left; white-space: pre; pointer-events: none; opacity: 0; transition: opacity .12s; }
 .tile:hover::after, .tile:focus-visible::after { opacity: 1; }
 .rec-inspect .tile::after { left: auto; right: calc(100% + 12px); }
-.rec-inspect .tile[aria-current="true"]::before { left: auto; right: -8px; }
+.rec-inspect .tile[aria-current="true"]::before { left: auto; right: -6px; }
 @media (prefers-reduced-motion: reduce) { .tile::after { transition: none; } }
 
-/* The inspector folded: a 48px icon rail. DevTools off (rail button): no inspector at all. */
-.viewer.insp-off .rec-inspect .panel-head { justify-content: center; padding: 0; border-bottom-color: transparent; }
-.viewer.insp-off .rec-inspect > .fold-rail { display: flex; }
-.viewer.tools-off .rec-inspect, .viewer.tools-off .resizer { display: none; }
+/* DevTools dock states: open, collapsed (icon rail only), closed (gone). */
+.viewer[data-dock="collapsed"] .rec-inspect { width: 44px !important; } /* !important: beats a dragged inline width */
+.viewer[data-dock="collapsed"] .rec-inspect > :not(.fold-rail) { display: none; }
+.viewer[data-dock="collapsed"] .rec-inspect > .fold-rail { display: flex; }
+.viewer[data-dock="closed"] .rec-inspect, .viewer:not([data-dock="open"]) .resizer { display: none; }
 
 .rec-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .rec-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -142,14 +138,31 @@
 .resizer:hover, .resizer:focus-visible, .viewer.dragging .resizer { background: var(--accent-soft); outline: 0; }
 .resizer:hover::after, .resizer:focus-visible::after, .viewer.dragging .resizer::after { background: var(--accent); }
 .viewer.dragging { cursor: col-resize; user-select: none; }
-.viewer.insp-off .resizer { display: none; }
 
-.rec-inspect { width: 400px; flex-shrink: 0; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--divider); background: var(--surface); min-height: 0; container: insp / inline-size; }
+.rec-inspect { width: 420px; flex-shrink: 0; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--divider); background: var(--surface); min-height: 0; container: insp / inline-size; }
 .rec-inspect .panel-head { padding: 0 4px 0 10px; }
 .rec-inspect .subtabs { flex: 1 1 0; min-width: 0; overflow: hidden; border-bottom: 0; gap: 14px; }
 .rec-inspect .subtab { flex-shrink: 0; white-space: nowrap; height: 36px; padding: 0; }
-.viewer.insp-off .rec-inspect { width: 48px !important; } /* !important: beats a dragged inline width */
-.viewer.insp-off .rec-inspect > :not(.panel-head):not(.fold-rail), .viewer.insp-off .rec-inspect .panel-head > :not(.ptg) { display: none; }
+.rec-inspect .subtab:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -3px; border-radius: 6px; }
+.dock-ctl { display: flex; align-items: center; gap: 2px; padding-left: 6px; border-left: 1px solid var(--divider); flex-shrink: 0; }
+.dock-ctl .ibtn { width: 28px; height: 28px; }
+.dock-ctl .ibtn svg.i { width: 16px; height: 16px; }
+
+/* Steps: one row per page, click, input, failed request or console error */
+.steps-pane { overflow-y: auto; }
+.step-list { padding: 4px 8px 12px; }
+.step-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left; }
+.step-row:hover { background: var(--hover); }
+.step-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.step-row[aria-current="true"] { background: var(--accent-soft); }
+.step-ico { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--surface-2); color: var(--muted); flex-shrink: 0; }
+.step-ico svg.i { width: 14px; height: 14px; }
+.step-row.bad .step-ico { background: color-mix(in srgb, var(--err) 14%, transparent); color: var(--err); }
+.step-tx { flex: 1; min-width: 0; }
+.step-tx b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-tx span { display: block; color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-tm { padding-top: 2px; font: 11px var(--mono); color: var(--faint); }
+.step-row.past .step-tm { color: var(--muted); }
 .insp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ipane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ipane[hidden] { display: none; }

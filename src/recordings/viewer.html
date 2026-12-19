@@ -15,7 +15,7 @@
     <span class="mark" id="detLogo"></span>
     <button class="ibtn" id="homeBtn" type="button" aria-label="All recordings" title="All recordings"></button>
     <button class="ibtn" id="libBtn" type="button" aria-label="Library" title="Library" aria-pressed="true" aria-controls="side"></button>
-    <button class="ibtn" id="toolsBtn" type="button" aria-label="DevTools" title="DevTools" aria-pressed="true" aria-controls="inspector"></button>
+    <button class="ibtn" id="toolsBtn" type="button" aria-label="Hide DevTools" title="DevTools" aria-pressed="true" aria-controls="inspector"></button>
   </nav>
   <aside class="lib-side" id="side" aria-label="Library">
     <div class="lib-head"><b>Library</b><span class="hint" id="libHint"></span></div>
@@ -65,22 +65,30 @@
             </div>
           </div>
         </section>
-        <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize inspector" aria-controls="inspector" tabindex="0" title="Drag, or use arrow keys. Double-click to reset."></div>
-        <section class="rec-inspect" id="inspector" aria-label="Inspector">
+        <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize DevTools" aria-controls="inspector" tabindex="0" title="Drag, or use arrow keys. Double-click to reset."></div>
+        <section class="rec-inspect" id="inspector" aria-label="DevTools">
           <div class="panel-head">
-            <div class="subtabs" role="tablist" aria-label="Inspector">
-              <button class="subtab" role="tab" type="button" data-tab="api" aria-selected="true">API</button>
-              <button class="subtab" role="tab" type="button" data-tab="app" aria-selected="false">Application</button>
-              <button class="subtab" role="tab" type="button" data-tab="console" aria-selected="false">Console</button>
+            <div class="subtabs" role="tablist" aria-label="DevTools">
+              <button class="subtab" role="tab" type="button" id="tab-steps" aria-controls="stepsPane" data-tab="steps" aria-selected="true">Steps</button>
+              <button class="subtab" role="tab" type="button" id="tab-api" aria-controls="apiPane" data-tab="api" aria-selected="false" tabindex="-1">API</button>
+              <button class="subtab" role="tab" type="button" id="tab-app" aria-controls="appPane" data-tab="app" aria-selected="false" tabindex="-1">Application</button>
+              <button class="subtab" role="tab" type="button" id="tab-console" aria-controls="consolePane" data-tab="console" aria-selected="false" tabindex="-1">Console</button>
             </div>
-            <button class="ptg" id="inspToggle" type="button" aria-expanded="true" aria-controls="inspBody"></button>
+            <div class="dock-ctl">
+              <button class="ibtn" id="dockCollapse" type="button" aria-label="Collapse DevTools to icons" title="Collapse to icons"></button>
+              <button class="ibtn" id="dockClose" type="button" aria-label="Close DevTools" title="Close"></button>
+            </div>
           </div>
           <div class="insp-body" id="inspBody">
-            <div class="ipane" id="apiPane" role="tabpanel"></div>
-            <div class="ipane" id="appPane" role="tabpanel" hidden></div>
-            <div class="ipane" id="consolePane" role="tabpanel" hidden></div>
+            <div class="ipane steps-pane noscroll" id="stepsPane" role="tabpanel" aria-labelledby="tab-steps"></div>
+            <div class="ipane" id="apiPane" role="tabpanel" aria-labelledby="tab-api" hidden></div>
+            <div class="ipane" id="appPane" role="tabpanel" aria-labelledby="tab-app" hidden></div>
+            <div class="ipane" id="consolePane" role="tabpanel" aria-labelledby="tab-console" hidden></div>
           </div>
-          <nav class="fold-rail" id="inspRail" aria-label="Inspector sections (folded)"></nav>
+          <nav class="fold-rail" id="inspRail" aria-label="DevTools, collapsed">
+            <button class="ibtn" id="dockExpand" type="button" aria-label="Expand DevTools" title="Expand"></button>
+            <hr>
+          </nav>
         </section>
       </div>
     </div>

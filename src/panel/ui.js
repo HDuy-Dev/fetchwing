@@ -80,6 +80,12 @@ const ICONS = {
   fwd10: '<path d="M20 12a8 8 0 1 1-3-6.2M20 4v4h-4"/><text x="12" y="15.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">10</text>',
   fullscreen: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   fullscreenExit: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  click: '<path d="m9 9 11 4-5 2-2 5z"/><path d="M5 5l2 2M4 11h3M11 4v3"/>',
+  type: '<path d="M4 7V5h16v2M12 5v14M9 19h6"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  dockIn: '<path d="m6 6 6 6-6 6M13 6l6 6-6 6"/>',
+  dockOut: '<path d="m18 6-6 6 6 6M11 6l-6 6 6 6"/>',
   eyeoff: '<path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15.5 15.5 0 0 1-3 3.4M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6a9 9 0 0 0 4.3-1.1"/>',
 };
 

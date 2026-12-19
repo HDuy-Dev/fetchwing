@@ -1,8 +1,8 @@
-// Right side of the viewer: API | Application | Console at the replay's moment.
+// The DevTools dock of the viewer: Steps | API | Application | Console at the replay's moment.
 // API and Application are Network/Application-style tables; a click opens a detail panel
 // beside the list, and the list shrinks to its Name column while the detail is open.
 
-import { countUpTo, requestRows, timeline, stringPairs } from '../lib/recording.js';
+import { countUpTo, requestRows, timeline, stringPairs, stepList } from '../lib/recording.js';
 import { el, icon } from '../panel/ui.js';
 import { parseJson, renderJsonView } from '../panel/json-view.js';
 import { formatSize } from '../panel/response-view.js';
@@ -10,13 +10,19 @@ import { formatSize } from '../panel/response-view.js';
 const $ = id => document.getElementById(id);
 const gapText = g => `Not recorded: ${g.url} (no access to this site)`;
 const hint = text => el('div', { class: 'pane-hint' }, icon('info'), el('span', {}, text));
-const TABS = [['api', 'API', 'api'], ['app', 'Application', 'db'], ['console', 'Console', 'terminal']];
+const TABS = [['steps', 'Steps', 'list'], ['api', 'API', 'api'], ['app', 'Application', 'db'], ['console', 'Console', 'terminal']];
+const STEP_ICONS = { page: 'globe', click: 'click', input: 'type', 'request-failed': 'api', error: 'warn' };
+const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const STORAGE = [['local', 'Local storage', 'Local'], ['session', 'Session storage', 'Session'], ['cookies', 'Cookies', 'Cookies']];
 
-// onSeek(at) moves the replay to an absolute time; onUnfold() opens the inspector when a folded rail icon is clicked.
+// onSeek(at, play) moves the replay to an absolute time, then plays (true), pauses (false) or leaves it;
+// onUnfold() opens the dock when a collapsed rail icon is clicked.
 export function createInspector({ onSeek, onUnfold }) {
-  const panes = { api: $('apiPane'), app: $('appPane'), console: $('consolePane') };
-  let tab = 'api';
+  const panes = { steps: $('stepsPane'), api: $('apiPane'), app: $('appPane'), console: $('consolePane') };
+  let tab = 'steps';
+  let steps = []; // stepList rows, with abs = absolute time
+  let stepRows = [];
+  let curStep = -2;
   let rec = null;
   let now = {}; // counts due at the replay's moment
   let selected = null; // request id shown in the API detail
@@ -30,17 +36,30 @@ export function createInspector({ onSeek, onUnfold }) {
   let reqTab = 'headers';
 
   const rail = $('inspRail');
-  rail.replaceChildren(...TABS.map(([k, name, ic]) => el('button', { type: 'button', class: 'tile', 'data-tab-rail': k, 'aria-label': name, 'data-tip': name, onclick: () => { onUnfold(); pick(k); } }, icon(ic))));
+  const tabBtns = [...document.querySelectorAll('#inspector .panel-head [role=tab]')];
+  const tabBtn = k => tabBtns.find(b => b.dataset.tab === k);
+  rail.append(...TABS.map(([k, name, ic]) => el('button', { type: 'button', class: 'tile', 'data-tab-rail': k, 'aria-label': name, 'data-tip': name, onclick: () => { onUnfold(); pick(k); tabBtn(k).focus(); } }, icon(ic))));
 
   function pick(k) {
     tab = k;
-    for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === k));
-    for (const b of rail.children) b.setAttribute('aria-current', String(b.dataset.tabRail === k));
+    for (const b of tabBtns) { b.setAttribute('aria-selected', String(b.dataset.tab === k)); b.tabIndex = b.dataset.tab === k ? 0 : -1; }
+    for (const b of rail.querySelectorAll('[data-tab-rail]')) b.setAttribute('aria-current', String(b.dataset.tabRail === k));
     for (const [name, pane] of Object.entries(panes)) pane.hidden = name !== k;
     draw();
+    if (k === 'steps') stepRows[curStep]?.scrollIntoView({ block: 'nearest' });
   }
-  for (const btn of document.querySelectorAll('[data-tab]')) btn.addEventListener('click', () => pick(btn.dataset.tab));
-  rail.children[0].setAttribute('aria-current', 'true');
+  for (const btn of tabBtns) btn.addEventListener('click', () => pick(btn.dataset.tab));
+  // ARIA tabs: arrows, Home and End move between the tabs and select them.
+  tabBtns[0].parentElement.addEventListener('keydown', e => {
+    const i = tabBtns.indexOf(e.target);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabBtns.length - 1 }[e.key];
+    if (i < 0 || to === undefined) return;
+    e.preventDefault();
+    const b = tabBtns[(to + tabBtns.length) % tabBtns.length];
+    pick(b.dataset.tab);
+    b.focus();
+  });
+  pick(tab);
 
   // ---------- shared pieces ----------
 
@@ -89,6 +108,7 @@ export function createInspector({ onSeek, onUnfold }) {
     storageKey = null;
     now = {};
     for (const pane of Object.values(panes)) pane.textContent = '';
+    buildSteps();
     const jump = el('button', { type: 'button', class: 'ibtn', 'aria-label': 'Go to this moment', title: 'Go to this moment in the replay', onclick: () => { const r = rec.requests.find(x => x.id === selected); if (r) onSeek(r.at); } }, icon('play'));
     apiUi = splitView(panes.api, { headerButtons: [jump], label: 'Request details', tabs: [['headers', 'Headers'], ['payload', 'Payload'], ['response', 'Response']], onTab: k => { reqTab = k; drawDetail(); } });
     apiUi.closeBtn.onclick = closeRequest;
@@ -101,7 +121,39 @@ export function createInspector({ onSeek, onUnfold }) {
   function update(t) {
     if (!rec) return;
     now = { req: countUpTo(rec.requests, t), con: countUpTo(rec.console, t), gap: countUpTo(rec.gaps, t), sto: countUpTo(rec.storage, t) };
+    markStep(countUpTo(steps, t) - 1);
     draw();
+  }
+
+  // ---------- Steps ----------
+
+  function buildSteps() {
+    steps = stepList(rec).map(st => ({ ...st, at: rec.meta.startedAt + st.at, off: st.at }));
+    curStep = -2;
+    stepRows = steps.map(st => el('button', {
+      type: 'button', class: `step-row${st.kind === 'request-failed' || st.kind === 'error' ? ' bad' : ''}`, 'aria-current': 'false',
+      title: st.kind === 'request-failed' ? 'Go to this moment and show the request' : 'Play from this moment',
+      onclick: () => {
+        if (st.kind !== 'request-failed') { onSeek(st.at, true); return; }
+        onSeek(st.at, false);
+        select(st.id);
+        pick('api');
+        api?.rows.get(st.id)?.scrollIntoView({ block: 'nearest' });
+        tabBtn('api').focus();
+      },
+    },
+    el('span', { class: 'step-ico' }, icon(STEP_ICONS[st.kind])),
+    el('span', { class: 'step-tx' }, el('b', {}, st.title), st.detail ? el('span', {}, st.detail) : null),
+    el('span', { class: 'step-tm' }, clock(st.off))));
+    panes.steps.replaceChildren(stepRows.length ? el('div', { class: 'step-list', 'aria-label': 'Steps' }, stepRows) : hint('No steps recorded'));
+  }
+
+  // The current step is the latest one at or before the replay's moment.
+  function markStep(i) {
+    if (i === curStep) return;
+    curStep = i;
+    stepRows.forEach((r, k) => { r.setAttribute('aria-current', String(k === i)); r.classList.toggle('past', k < i); });
+    if (tab === 'steps') stepRows[i]?.scrollIntoView({ block: 'nearest' });
   }
 
   function draw() {
@@ -251,7 +303,7 @@ export function createInspector({ onSeek, onUnfold }) {
     appUi.origin.textContent = String(s?.url ?? '');
     appUi.origin.title = appUi.origin.textContent;
     for (const b of panes.app.querySelectorAll('.grp button')) b.setAttribute('aria-label', `${STORAGE.find(x => x[0] === b.dataset.group)[1]}${s ? `, ${rowsOf(s).length}` : ''}`);
-    if (!s) { appUi.host.replaceChildren(hint('No storage snapshot yet at this moment')); appUi.split.classList.remove('open'); return; }
+    if (!s) { appUi.host.replaceChildren(hint('No storage saved yet at this moment')); appUi.split.classList.remove('open'); return; }
     const rows = rowsOf(s);
     if (!rows.some(([k]) => k === storageKey)) storageKey = null;
     const body = el('tbody', {}, rows.map(([k, v]) => el('tr', {

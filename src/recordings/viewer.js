@@ -52,7 +52,10 @@ let openedFor = null; // 'id\nfolder key' of the group last opened automatically
 const durations = new Map(); // id -> ms, for unfinished recordings once loaded
 
 const layout = setupLayout();
-const inspector = createInspector({ onSeek: at => seek(at - start), onUnfold: layout.unfoldInspector });
+const inspector = createInspector({
+  onSeek: (at, play) => { seek(at - start); if (play !== undefined && play !== playing) togglePlay(); },
+  onUnfold: layout.openDock,
+});
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 $('detLogo').append(icon('logo'));
 $('homeBtn').append(icon('home'));
