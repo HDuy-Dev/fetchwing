@@ -70,6 +70,9 @@
 .nr-opt:hover { border-color: var(--control); }
 .nr-opt[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .nr-opt svg.i { width: 22px; height: 22px; color: var(--accent); }
+.nr-opt:disabled { opacity: .55; cursor: not-allowed; }
+.nr-opt:disabled:hover { border-color: var(--divider); }
+.nr-hint { margin: 0; color: var(--muted); font-size: 12px; }
 .nr-opt span { color: var(--muted); font-size: 12px; }
 .nr-row { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .nr-sel { height: 30px; padding: 0 8px; border: 1px solid var(--control); border-radius: var(--r-md); background: var(--bg); color: var(--text); }

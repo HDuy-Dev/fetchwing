@@ -88,7 +88,7 @@ test('saveRecording stores meta under a new id and the chunks', async () => {
   const rec = { version: 1, meta: { id: 'old', name: 'x', startedAt: 5 }, events: [{ timestamp: 5 }], requests: [], console: [{ at: 6, level: 'log', text: 'a' }], storage: [], gaps: [], segments: [] };
   const id = await saveRecording(store, rec);
   assert.notEqual(id, 'old');
-  assert.deepEqual(store.calls[0], ['create', { id, name: 'x', startedAt: 5 }]);
+  assert.deepEqual(store.calls[0], ['create', { id, name: 'x', startedAt: 5, folder: null }]);
   assert.equal(store.calls[1][1], id);
   assert.deepEqual(store.calls[1][2].map(c => c.kind), ['rrweb', 'console']);
 });

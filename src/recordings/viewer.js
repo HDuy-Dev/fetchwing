@@ -598,8 +598,7 @@ const home = mountHome({
   store,
   folders,
   onOpen: id => openDetail(id).catch(report),
-  // shortcut: a tab recording still starts from the popup; a later task replaces this toast.
-  onNew: (source, folder) => (source === 'desktop' ? openCapture(folder).catch(report) : toast('Open the Fetchwing popup on the page and press Record')),
+  onNew: (_source, folder) => openCapture(folder).catch(report),
   back: list => {
     const m = backTo && list.find(x => x.id === backTo.id);
     if (!m) { backTo = null; return null; } // deleted meanwhile: no stale way back

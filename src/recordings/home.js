@@ -112,16 +112,17 @@ export function mountHome({ store, folders, onOpen, onNew, back = () => null }) 
   }
 
   function newRecording() {
-    let source = 'tab';
-    const opt = (value, ico, label, text) => el('button', { type: 'button', class: 'nr-opt', 'aria-pressed': String(value === source), dataset: { src: value },
+    let source = 'desktop'; // a tab recording starts from the toolbar popup, so only Desktop is startable here
+    const opt = (value, ico, label, text, off) => el('button', { type: 'button', class: 'nr-opt', 'aria-pressed': String(value === source), dataset: { src: value }, disabled: off || null, 'aria-describedby': off ? 'nrTabHint' : null,
       onclick: e => { source = value; for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } },
     icon(ico), el('b', {}, label), el('span', {}, text));
     const select = el('select', { class: 'nr-sel', id: 'saveTo' }, el('option', { value: '' }, 'No folder'),
       ...names.map(n => el('option', { value: n, selected: n === folder }, n)));
     modal((box, done) => box.append(
       el('h2', {}, 'New recording'),
-      el('p', { class: 'dlg-text' }, 'Pick what to record. A 3 second countdown follows.'),
-      el('div', { class: 'nr-opts' }, opt('tab', 'browserTab', 'This tab', 'Page, clicks, requests and console'), opt('desktop', 'desktop', 'Desktop', 'Screen or window video, you pick it next')),
+      el('p', { class: 'dlg-text' }, 'Record a screen, window or tab as a video.'),
+      el('div', { class: 'nr-opts' }, opt('tab', 'browserTab', 'This tab', 'Page, clicks, requests and console', true), opt('desktop', 'desktop', 'Desktop', 'You pick it next, then a 3 second countdown starts')),
+      el('p', { class: 'nr-hint', id: 'nrTabHint' }, 'Start it from the Fetchwing popup on the page'),
       names.length ? el('div', { class: 'nr-row' }, el('label', { for: 'saveTo' }, 'Save to'), select) : null,
       el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => done(null) }, 'Cancel'),
         el('button', { type: 'button', class: 'btn-primary', onclick: () => done(source) }, 'Start recording')),
