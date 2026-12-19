@@ -48,6 +48,10 @@ const ICONS = {
   dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
   checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  home: '<path d="m3 11 9-8 9 8M5 10v10h14V10"/>',
+  browserTab: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/>',
+  desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   up: '<path d="m6 15 6-6 6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -139,7 +143,9 @@ export function toast(message, ms = 2600, action) {
 export function showMenu(x, y, items, onClose) {
   const menu = document.getElementById('menu');
   menu.textContent = '';
+  let closed = false;
   const close = () => {
+    closed = true;
     menu.hidden = true;
     document.removeEventListener('mousedown', outside, true);
     document.removeEventListener('keydown', onKey, true);
@@ -180,10 +186,9 @@ export function showMenu(x, y, items, onClose) {
   const rect = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(4, Math.min(x, innerWidth - rect.width - 4))}px`;
   menu.style.top = `${Math.max(4, Math.min(y, innerHeight - rect.height - 4))}px`;
-  setTimeout(() => {
-    document.addEventListener('mousedown', outside, true);
-    document.addEventListener('keydown', onKey, true);
-  });
+  // Only the outside press waits a tick, so the press that opened the menu does not close it.
+  setTimeout(() => { if (!closed) document.addEventListener('mousedown', outside, true); });
+  document.addEventListener('keydown', onKey, true);
   menu.querySelector('button')?.focus();
   return close;
 }

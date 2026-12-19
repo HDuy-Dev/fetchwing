@@ -54,3 +54,18 @@ export function nextAfterDelete(metas, deletedId) {
   if (i < 0) return null;
   return (metas[i + 1] ?? metas[i - 1])?.id ?? null;
 }
+
+// Card date: "Just now", "5m ago", "3h ago", "Yesterday", "4 days ago", then "6 Dec" (with the year when not this year).
+export function relativeDate(ts, now = Date.now()) {
+  const min = Math.floor((now - ts) / 60000);
+  if (min < 1) return 'Just now';
+  if (min < 60) return `${min}m ago`;
+  const day = (t) => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000; };
+  const days = day(now) - day(ts);
+  if (days < 1) return `${Math.floor(min / 60)}h ago`;
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  const d = new Date(ts);
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return `${d.getDate()} ${d.toLocaleString('en', { month: 'short' })}${sameYear ? '' : ` ${d.getFullYear()}`}`;
+}

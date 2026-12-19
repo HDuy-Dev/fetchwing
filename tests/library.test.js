@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { UNSORTED, cleanFolderName, filterRecordings, folderCounts, folderKey, folderList, nextAfterDelete, thumbStyle } from '../src/lib/library.js';
+import { UNSORTED, cleanFolderName, filterRecordings, folderCounts, folderKey, folderList, nextAfterDelete, relativeDate, thumbStyle } from '../src/lib/library.js';
 
 const metas = [
   { id: '1', name: 'Checkout (bug)', origin: 'https://shop.example.com', folder: 'A' },
@@ -47,4 +47,15 @@ test('nextAfterDelete: the following recording, else the previous, else null', (
   assert.equal(nextAfterDelete(list, 'c'), 'b');
   assert.equal(nextAfterDelete([{ id: 'a' }], 'a'), null);
   assert.equal(nextAfterDelete(list, 'zz'), null);
+});
+
+test('relativeDate: minutes, hours, yesterday, days, then a short date', () => {
+  const now = new Date(2026, 11, 19, 15, 0).getTime();
+  assert.equal(relativeDate(now - 20e3, now), 'Just now');
+  assert.equal(relativeDate(now - 5 * 60e3, now), '5m ago');
+  assert.equal(relativeDate(now - 3 * 3600e3, now), '3h ago');
+  assert.equal(relativeDate(new Date(2026, 11, 18, 23, 0).getTime(), now), 'Yesterday');
+  assert.equal(relativeDate(new Date(2026, 11, 15, 9, 0).getTime(), now), '4 days ago');
+  assert.equal(relativeDate(new Date(2026, 11, 6, 9, 0).getTime(), now), '6 Dec');
+  assert.equal(relativeDate(new Date(2025, 10, 20, 9, 0).getTime(), now), '20 Nov 2025');
 });

@@ -6,9 +6,15 @@
 <link rel="stylesheet" href="../panel/panel.css">
 <link rel="stylesheet" href="../vendor/rrweb.css">
 <link rel="stylesheet" href="viewer.css">
+<link rel="stylesheet" href="home.css">
 </head>
 <body>
-<div class="app viewer" id="viewer">
+<div class="app h-home" id="home" hidden></div>
+<div class="app viewer" id="viewer" hidden>
+  <nav class="det-rail" aria-label="Navigation">
+    <span class="mark" id="detLogo"></span>
+    <button class="ibtn" id="homeBtn" type="button" aria-label="All recordings" title="All recordings"></button>
+  </nav>
   <aside class="rec-side" id="side" aria-label="Recordings">
     <div class="panel-head">
       <button class="ptg" id="sideToggle" type="button" aria-expanded="true" aria-controls="recList"></button>
@@ -72,8 +78,9 @@
       </div>
     </div>
   </main>
-  <div class="drop-zone" id="dropZone" hidden>Drop a .fwrec file to import it</div>
 </div>
+<div class="drop-zone" id="dropZone" hidden>Drop a .fwrec file to import it</div>
+<div class="menu" id="menu" role="menu" hidden></div>
 <div class="dialog-backdrop" id="dialog" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="module" src="viewer.js"></script>

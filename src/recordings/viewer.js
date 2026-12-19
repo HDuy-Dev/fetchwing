@@ -10,6 +10,10 @@ import { packRecording, encodeRecording, decodeRecording, markers, summarize, de
 import { el, icon, iconButton, toast, openDialog, hasFiles } from '../panel/ui.js';
 import { createInspector } from './inspector.js';
 import { setupLayout } from './layout.js';
+import { mountHome } from './home.js';
+import { moveDialog, deleteDialog } from './actions.js';
+import { createFolderStore } from '../lib/folder-store.js';
+import { nextAfterDelete } from '../lib/library.js';
 
 const LEAD_MS = 150; // the replay stops this long before a click or input, so the cue is up before it happens
 const FIRE_MS = 500;
@@ -17,6 +21,7 @@ const WAITS = ['1500', '2500', '4000'];
 
 const $ = id => document.getElementById(id);
 const store = openRecordingStore();
+const folders = createFolderStore(chrome.storage.local);
 const stage = $('stage');
 const scrubber = $('scrubber');
 const playBtn = $('playBtn');
@@ -45,6 +50,9 @@ const durations = new Map(); // id -> ms, for unfinished recordings once loaded
 const layout = setupLayout();
 const inspector = createInspector({ onSeek: at => seek(at - start), onUnfold: layout.unfoldInspector });
 $('importBtn').append(icon('import'));
+$('detLogo').append(icon('logo'));
+$('homeBtn').append(icon('home'));
+$('homeBtn').addEventListener('click', () => goHome());
 
 const clock = ms => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -137,9 +145,11 @@ function openMenu(button, m) {
   const same = menu?.button === button;
   closeMenu(false);
   if (same) return;
-  const item = (name, label, run, cls = '') => el('button', { type: 'button', role: 'menuitem', class: cls, onclick: () => { closeMenu(name !== 'export'); run(); } }, icon(name === 'rename' ? 'edit' : name === 'delete' ? 'trash' : 'export'), label);
+  const icons = { rename: 'edit', move: 'folder', delete: 'trash', export: 'export' };
+  const item = (name, label, run, cls = '') => el('button', { type: 'button', role: 'menuitem', class: cls, onclick: () => { closeMenu(name !== 'export'); run(); } }, icon(icons[name]), label);
   const box = el('div', { class: 'menu', role: 'menu', 'aria-label': 'Recording actions' },
     item('rename', 'Rename', () => startRename(m.id)),
+    item('move', 'Move to folder…', async () => { if (await moveDialog(m, folders)) await refreshList(); }),
     item('export', 'Export…', () => exportRecording(m)),
     el('div', { class: 'sep' }),
     item('delete', 'Delete…', () => confirmDelete(m), 'danger'));
@@ -163,24 +173,17 @@ async function refreshList(preferId) {
   const list = await store.list();
   if (renaming) return; // a refresh would drop the field being typed in
   metas = list;
+  if (!metas.length) { history.replaceState(null, '', location.pathname); await route(); return; } // nothing left to show: Home
   renderList();
   const want = metas.some(m => m.id === preferId) ? preferId : metas.some(m => m.id === currentId) ? currentId : metas[0]?.id ?? null;
   if (want !== currentId) await select(want);
 }
 
-function confirmDelete(m) {
-  openDialog((box, close) => box.append(
-    el('h2', {}, 'Delete recording?'),
-    el('p', {}, `"${m.name}" will be deleted from this device. This cannot be undone.`),
-    el('div', { class: 'actions' },
-      el('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
-      el('button', { type: 'button', class: 'btn danger', onclick: async () => {
-        close();
-        // Through the background: it also stops the recording if this one is still running.
-        const res = await chrome.runtime.sendMessage({ type: 'deleteRecording', id: m.id });
-        if (!res?.ok) toast(res?.error || 'Could not delete the recording');
-        await refreshList();
-      } }, 'Delete'))));
+// Deleting the open recording shows the next one (else the previous), or Home when none is left.
+async function confirmDelete(m) {
+  const next = m.id === currentId ? nextAfterDelete(metas, m.id) : currentId;
+  if (await deleteDialog(m) !== 'deleted') return;
+  await refreshList(next);
 }
 
 // ---------- import / export ----------
@@ -195,7 +198,7 @@ async function importFile(file) {
     toast(err?.message === NOT_A_RECORDING ? NOT_A_RECORDING : `Import failed: ${err?.message || err}`);
     return;
   }
-  await refreshList(id);
+  await openDetail(id);
   toast('Recording imported');
 }
 
@@ -537,6 +540,51 @@ $('stage').addEventListener('click', e => {
   toast('Not part of the recording. Try the marked target.');
 });
 
+// ---------- views: Home (no ?id=) and Detail (?id=<id>) ----------
+
+let backTo = null; // { id, off } the recording Detail showed when the user went Home
+const report = err => toast(String(err?.message || err));
+
+const home = mountHome({
+  store,
+  folders,
+  onOpen: id => openDetail(id).catch(report),
+  // shortcut: no way yet to start a recording from this page; later tasks replace these toasts.
+  onNew: source => toast(source === 'desktop' ? 'Desktop recording is coming soon' : 'Open the Fetchwing popup on the page and press Record'),
+  back: list => {
+    const m = backTo && list.find(x => x.id === backTo.id);
+    if (!m) { backTo = null; return null; } // deleted meanwhile: no stale way back
+    const { off } = backTo;
+    return { id: m.id, label: `Back to “${m.name}”`, go: () => openDetail(m.id, off).catch(report) };
+  },
+});
+
+function route() {
+  const id = new URLSearchParams(location.search).get('id');
+  $('home').hidden = Boolean(id);
+  $('viewer').hidden = !id;
+  if (id) return refreshList(id);
+  if (currentId) backTo = { id: currentId, off: current() };
+  select(null);
+  return home.refresh();
+}
+
+async function openDetail(id, off) {
+  backTo = null;
+  history.pushState(null, '', `?id=${encodeURIComponent(id)}`);
+  await route();
+  if (off && currentId === id) seek(off);
+}
+
+function goHome() {
+  history.pushState(null, '', location.pathname);
+  route().catch(report);
+}
+
+addEventListener('popstate', () => route().catch(report));
 // The store has no change events: re-read the list when the page comes back into view.
-addEventListener('focus', () => !renaming && refreshList().catch(err => toast(String(err?.message || err))));
-refreshList(new URLSearchParams(location.search).get('id')).catch(err => toast(String(err?.message || err)));
+addEventListener('focus', () => {
+  if (!$('home').hidden) home.refresh().catch(report);
+  else if (!renaming) refreshList().catch(report);
+});
+route().catch(report);
