@@ -1,4 +1,5 @@
 import { isSecretHeader } from './postman.js';
+import { STATUS_TEXT } from './mock-runtime.js';
 
 export const RECORDING_VERSION = 1;
 
@@ -7,6 +8,10 @@ const INCREMENTAL = 3;
 const SOURCE_MOUSE = 2;
 const MOUSE_CLICK = 2;
 const SOURCE_INPUT = 5;
+const FULL_SNAPSHOT = 2;
+const SOURCE_MUTATION = 0;
+const ELEMENT = 2;
+const TEXT = 3;
 
 const byAt = (a, b) => a.at - b.at;
 const NOT_A_RECORDING = 'Not a Fetchwing recording';
@@ -86,6 +91,53 @@ export function interactionSteps(events) {
     }
   }
   return steps;
+}
+
+// Recorded nodes by id, from full snapshots and added nodes.
+// shortcut: later text and attribute changes are not applied; upgrade if step labels show stale text.
+function nodeIndex(events) {
+  const byId = new Map();
+  const walk = n => { if (!n) return; byId.set(n.id, n); n.childNodes?.forEach(walk); };
+  for (const e of events) {
+    if (e.type === FULL_SNAPSHOT) walk(e.data?.node);
+    else if (e.type === INCREMENTAL && e.data?.source === SOURCE_MUTATION) e.data.adds?.forEach(a => walk(a.node));
+  }
+  return byId;
+}
+
+const textOf = n => (n.type === TEXT ? n.textContent ?? '' : (n.childNodes ?? []).map(textOf).join(' '));
+
+// A short name for an element, like the viewer's cue: never an input's value, so nothing typed leaks into a title.
+function nodeLabel(n) {
+  if (n?.type !== ELEMENT) return 'element';
+  const a = n.attributes ?? {};
+  const button = /^(button|submit|reset)$/i.test(a.type ?? '');
+  const t = [a['aria-label'], textOf(n), button ? a.value : '', a.placeholder, a.name, a.title, n.tagName]
+    .map(x => String(x ?? '').trim().replace(/\s+/g, ' ')).find(Boolean);
+  return t.length > 40 ? `${t.slice(0, 39)}…` : t;
+}
+
+// The Steps list of the viewer: pages, clicks, inputs, failed requests and console errors,
+// with `at` in ms from meta.startedAt. A failed request row carries the request's id.
+export function stepList(recording) {
+  const t0 = recording.meta.startedAt;
+  const nodes = nodeIndex(recording.events);
+  const out = recording.segments.map((s, i) => (i === 0
+    ? { at: s.at - t0, kind: 'page', title: 'Opened page', detail: pathOf(s.url) }
+    : { at: s.at - t0, kind: 'page', title: `Went to ${pathOf(s.url)}`, detail: s.title || '' }));
+  for (const st of interactionSteps(recording.events)) {
+    const label = nodeLabel(nodes.get(st.id));
+    out.push(st.kind === 'click'
+      ? { at: st.at - t0, kind: 'click', title: `Clicked “${label}”`, detail: '' }
+      : { at: st.at - t0, kind: 'input', title: `Typed in “${label}”`, detail: st.text ?? '' });
+  }
+  for (const r of recording.requests) {
+    if (!(r.status >= 400 || r.error)) continue;
+    const detail = r.error || `${r.status} ${r.statusText || STATUS_TEXT[r.status] || ''}`.trim();
+    out.push({ at: r.at - t0, kind: 'request-failed', title: `${r.method} ${pathOf(r.url)} failed`, detail, id: r.id });
+  }
+  for (const c of recording.console) if (c.level === 'error') out.push({ at: c.at - t0, kind: 'error', title: 'Console error', detail: String(c.text ?? '') });
+  return out.sort(byAt);
 }
 
 export function markers(recording) {

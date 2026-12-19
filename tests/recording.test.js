@@ -109,3 +109,38 @@ test('summarize counts console errors and failed requests with their first time'
   assert.deepEqual(summarize(rec), { errors: 1, failed: 2, firstError: 60, firstFailed: 40 });
   assert.equal(describeAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0 Safari/537.36'), 'Chrome 131 on macOS');
 });
+
+test('stepList lists pages, clicks, inputs, failed requests and console errors in time order', async () => {
+  const { stepList } = await import('../src/lib/recording.js');
+  assert.deepEqual(stepList(packRecording(meta, [])), []);
+  const t0 = meta.startedAt;
+  const text = (id, textContent) => ({ type: 3, id, textContent });
+  const node = (id, tagName, attributes, childNodes = []) => ({ type: 2, id, tagName, attributes, childNodes });
+  const rec = packRecording(meta, [
+    { kind: 'segment', segment: { at: t0 + 5, url: 'https://shop.test/checkout', title: 'Checkout' } },
+    { kind: 'rrweb', events: [
+      { type: 2, timestamp: t0 + 5, data: { node: { type: 0, id: 1, childNodes: [
+        node(2, 'button', {}, [text(3, ' Apply ')]),
+        node(4, 'input', { placeholder: 'Coupon' }),
+        node(5, 'input', { type: 'password', name: 'pw' }),
+      ] } } },
+      { type: 3, timestamp: t0 + 10, data: { source: 5, id: 4, text: 'SAVE10' } },
+      { type: 3, timestamp: t0 + 20, data: { source: 2, type: 2, id: 2 } },
+      { type: 3, timestamp: t0 + 25, data: { source: 5, id: 5, text: '******' } },
+    ] },
+    { kind: 'request', request: { id: 'r1', at: t0 + 30, method: 'POST', url: 'https://shop.test/api/coupon?x=1', status: 500, statusText: 'Internal Server Error', requestHeaders: [], responseHeaders: [] } },
+    { kind: 'request', request: { id: 'r2', at: t0 + 32, method: 'GET', url: 'https://shop.test/ok', status: 200, requestHeaders: [], responseHeaders: [] } },
+    { kind: 'console', entry: { at: t0 + 40, level: 'error', text: 'boom' } },
+    { kind: 'console', entry: { at: t0 + 45, level: 'log', text: 'fine' } },
+    { kind: 'segment', segment: { at: t0 + 50, url: 'https://shop.test/cart', title: 'Cart' } },
+  ]);
+  assert.deepEqual(stepList(rec), [
+    { at: 5, kind: 'page', title: 'Opened page', detail: '/checkout' },
+    { at: 10, kind: 'input', title: 'Typed in “Coupon”', detail: 'SAVE10' },
+    { at: 20, kind: 'click', title: 'Clicked “Apply”', detail: '' },
+    { at: 25, kind: 'input', title: 'Typed in “pw”', detail: '******' },
+    { at: 30, kind: 'request-failed', title: 'POST /api/coupon?x=1 failed', detail: '500 Internal Server Error', id: 'r1' },
+    { at: 40, kind: 'error', title: 'Console error', detail: 'boom' },
+    { at: 50, kind: 'page', title: 'Went to /cart', detail: 'Cart' },
+  ]);
+});

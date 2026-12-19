@@ -7,7 +7,7 @@
 const NULL_BODY_STATUS = [101, 103, 204, 205, 304];
 // One JSON document: a stream such as application/x-ndjson must not be held back.
 const JSON_TYPE = /[/+]json\s*($|;)/i;
-const STATUS_TEXT = {
+export const STATUS_TEXT = {
   200: 'OK', 201: 'Created', 202: 'Accepted', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found',
   304: 'Not Modified', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found',
   405: 'Method Not Allowed', 409: 'Conflict', 422: 'Unprocessable Entity', 429: 'Too Many Requests',
