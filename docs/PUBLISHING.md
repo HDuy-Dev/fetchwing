@@ -60,8 +60,8 @@ The extension is live: <https://chromewebstore.google.com/detail/nldlolapofkggdn
 2. Bump `version` in `manifest.json` and `package.json`, then `npm test` and `npm run build`.
 3. Developer Dashboard → Fetchwing → **Package → Upload new package** → `dist/fetchwing-<version>.zip`.
 4. **Store listing:** replace the detailed description (English and Vietnamese), the screenshots and both promo tiles.
-5. **Privacy practices:** update the single purpose and justifications from `docs/COMPLIANCE.md` (1.2.0 adds the `offscreen` permission, which has no install warning; add recordings to the single purpose and to the Website content disclosure, and justify the first Desktop recording asking for all sites).
-6. Submit for review. Installed users update automatically; 1.2.0 adds no permission warning (`offscreen` and the optional all-sites access show none at install).
+5. **Privacy practices:** update the single purpose and justifications from `docs/COMPLIANCE.md` (1.3.0 adds the `offscreen` permission, which has no install warning; add recordings to the single purpose and to the Website content disclosure, and justify the first Desktop recording asking for all sites).
+6. Submit for review. Installed users update automatically; 1.3.0 adds no permission warning (`offscreen` and the optional all-sites access show none at install).
 
 ## Store listing text
 
@@ -72,8 +72,9 @@ Name and short description come from `_locales/{en,vi}/messages.json`, so they c
 ```text
 See what your page requests, change what it gets back, and replay any call, all without leaving Chrome DevTools.
 
-★ NEW IN 1.2
-• Recordings: click Record in the toolbar popup and pick Tab or Desktop. A Tab recording replays the page with its requests, console, storage and DOM; a Desktop recording is a video of your screen with a pause and stop bar and a pointer highlight. Export it as a file to share
+★ NEW IN 1.3
+• Recordings: click Record in the toolbar popup and pick Tab or Desktop. A Tab recording replays the page with its requests, console, storage and DOM; a Desktop recording is a video of your screen with a pause and stop bar and a pointer highlight, and DevTools beside it
+• Share a recording as one web page: a single file anyone can open in a browser, with no extension and no import
 
 ★ ALSO IN 1.1
 • Network⁺: every request your page makes, ready to open, save, mock or copy as cURL
@@ -100,10 +101,11 @@ MOCK API RESPONSES
 
 RECORD AND REPLAY
 • Record and Stop from the toolbar popup, no DevTools needed; the badge shows REC
-• Keeps the page (DOM replay), fetch and XHR requests with bodies, console output and errors, and local storage, session storage and cookies
-• Password fields are masked; only the top frame is recorded; a recording stops at 200 MB
-• Viewer: replay with clicks highlighted, a timeline with markers, and API, Application, Elements and Console tabs that follow the replay
-• Export and import .fwrec files, optionally without secret headers and cookies
+• Tab: keeps the page (DOM replay), fetch and XHR requests with bodies, console output and errors, and local storage, session storage and cookies
+• Desktop: a video of the screen, window or tab you pick, with a bar to pause and stop that follows you across pages, a ring around your pointer, and the page's requests and console beside it
+• Password fields are masked; only the top frame of a tab is recorded; a recording stops at 200 MB
+• Viewer: a library with folders and multi-select, a timeline with markers, and Steps (each click shows the element it hit), API, Application and Console tabs that follow the replay
+• Export a recording as a .fwrec file to import into Fetchwing, or as one web page anyone can open; both can leave out secret headers and cookies
 • Recordings stay in this browser: no sync, no backup, no upload
 
 SYNC (OPTIONAL)
@@ -125,8 +127,9 @@ Dashboard: **Store listing → language → Vietnamese**. Reuse the same screens
 ```text
 Xem trang của bạn đang gọi gì, đổi dữ liệu nó nhận về và gửi lại bất kỳ request nào, ngay trong Chrome DevTools.
 
-★ MỚI TRONG BẢN 1.2
-• Ghi hình: bấm Record trên popup, dùng trang như bình thường, rồi phát lại cùng request, console, storage và DOM. Xuất ra file để chia sẻ
+★ MỚI TRONG BẢN 1.3
+• Ghi hình: bấm Record trên popup và chọn Tab hoặc Desktop. Bản ghi Tab phát lại trang cùng request, console, storage và DOM; bản ghi Desktop là video màn hình có thanh tạm dừng, dừng và vòng sáng quanh con trỏ, kèm DevTools bên cạnh
+• Chia sẻ bản ghi thành một trang web: một file duy nhất ai cũng mở được bằng trình duyệt, không cần extension, không cần nhập
 
 ★ CÓ TỪ BẢN 1.1
 • Network⁺: mọi request trang đang gọi, mở, lưu, mock hoặc copy thành cURL ngay tại chỗ
@@ -153,10 +156,11 @@ MOCK API RESPONSE
 
 GHI VÀ PHÁT LẠI
 • Record và Stop ngay trên popup, không cần mở DevTools; biểu tượng hiện REC khi đang ghi
-• Lưu lại trang (phát lại DOM), request fetch và XHR kèm body, console, lỗi chưa bắt, cùng local storage, session storage và cookie
-• Ô mật khẩu được che; chỉ ghi khung trên cùng; bản ghi tự dừng ở 200 MB
-• Trình xem: phát lại với thao tác bấm được tô sáng, timeline có đánh dấu, và các tab API, Application, Elements, Console chạy theo thời điểm phát lại
-• Xuất và nhập file .fwrec, có thể bỏ header bí mật và cookie
+• Tab: lưu lại trang (phát lại DOM), request fetch và XHR kèm body, console, lỗi chưa bắt, cùng local storage, session storage và cookie
+• Desktop: video màn hình, cửa sổ hoặc tab bạn chọn, có thanh tạm dừng và dừng đi theo bạn qua các trang, vòng sáng quanh con trỏ, kèm request và console của trang bên cạnh
+• Ô mật khẩu được che; tab chỉ ghi khung trên cùng; bản ghi tự dừng ở 200 MB
+• Trình xem: thư viện có thư mục và chọn nhiều bản, timeline có đánh dấu, và các tab Steps (mỗi lần bấm hiện phần tử đã bấm), API, Application, Console chạy theo thời điểm phát lại
+• Xuất bản ghi thành file .fwrec để nhập vào Fetchwing, hoặc thành một trang web ai cũng mở được; cả hai đều có thể bỏ header bí mật và cookie
 • Bản ghi chỉ nằm trong trình duyệt này: không đồng bộ, không sao lưu, không tải lên
 
 ĐỒNG BỘ (TÙY CHỌN)
