@@ -125,7 +125,7 @@ function recMenu(m, kebab, x, y) {
       if (m.id !== currentId) await select(m.id); // the replay is re-recorded from the open recording
       return downloadReplayVideo(m);
     } },
-    { label: 'Export…', icon: 'export', title: 'A Fetchwing file to import, or a web page anyone can open', action: () => exportDialog(m) },
+    { label: 'Export…', icon: 'share', title: 'A Fetchwing file to import, or a web page anyone can open', action: () => exportDialog(m) },
     'sep',
     { label: 'Delete', icon: 'trash', danger: true, action: () => confirmDelete(m).catch(report) },
   ], () => kebab.setAttribute('aria-expanded', 'false'));
@@ -311,7 +311,7 @@ function exportDialog(m) {
   let format = isVideo ? 'html' : 'fwrec';
   const secrets = el('input', { type: 'checkbox', checked: true });
   const opts = [
-    ['fwrec', 'export', 'Fetchwing file', isVideo ? 'Not available for a desktop video' : 'A .fwrec to import into Fetchwing on another computer', isVideo],
+    ['fwrec', 'file', 'Fetchwing file', isVideo ? 'Not available for a desktop video' : 'A .fwrec to import into Fetchwing on another computer', isVideo],
     ['html', 'browserTab', 'Web page', 'One .html file anyone can open in a browser, with no extension. A long video makes a big file'],
   ].map(([key, ico, label, text, off]) => el('button', { type: 'button', class: 'nr-opt', 'aria-pressed': String(key === format), disabled: off || null, dataset: { format: key },
     onclick: () => { format = key; for (const b of opts) b.setAttribute('aria-pressed', String(b.dataset.format === format)); } },
