@@ -125,8 +125,7 @@ function recMenu(m, kebab, x, y) {
       if (m.id !== currentId) await select(m.id); // the replay is re-recorded from the open recording
       return downloadReplayVideo(m);
     } },
-    { label: 'Share as web page (.html)', icon: 'export', title: 'One file anyone can open in a browser, no extension needed', action: () => exportHtml(m) },
-    ...(m.kind === 'video' ? [] : [{ label: 'Export .fwrec', icon: 'export', title: 'Share the recording with its requests and console', action: () => exportRecording(m) }]),
+    { label: 'Export…', icon: 'export', title: 'A Fetchwing file to import, or a web page anyone can open', action: () => exportDialog(m) },
     'sep',
     { label: 'Delete', icon: 'trash', danger: true, action: () => confirmDelete(m).catch(report) },
   ], () => kebab.setAttribute('aria-expanded', 'false'));
@@ -289,12 +288,37 @@ async function downloadReplayVideo(m) {
 
 const webm = chunks => new Blob(chunks, { type: chunks[0]?.type || 'video/webm' });
 
-// One .html file with the player, the video and the DevTools data: opens in any browser, nothing to install or import.
-function exportHtml(m) {
+// The two ways out of Fetchwing: a .fwrec for another Fetchwing to import, or one .html page anyone can open.
+async function saveFwrec(m, blankSecrets) {
+  const found = await store.load(m.id);
+  if (!found) throw new Error('Recording not found');
+  const packed = packRecording(found.meta, found.chunks);
+  download(await encodeRecording(packed, { blankSecrets }), fileName(packed.meta));
+}
+
+async function saveHtml(m, blankSecrets) {
+  const [found, linked, template] = await Promise.all([
+    store.load(m.id),
+    m.tab ? store.load(m.tab).catch(() => null) : null,
+    fetch(chrome.runtime.getURL('src/vendor/shared-player.html')).then(r => r.text()),
+  ]);
+  if (!found) throw new Error('Recording not found');
+  download(await assembleHtml(template, buildShared(found, linked, { blankSecrets })), fileName(m, 'html'));
+}
+
+function exportDialog(m) {
+  const isVideo = m.kind === 'video'; // a .fwrec is JSON: the video Blobs would become {}
+  let format = isVideo ? 'html' : 'fwrec';
   const secrets = el('input', { type: 'checkbox', checked: true });
+  const opts = [
+    ['fwrec', 'export', 'Fetchwing file', isVideo ? 'Not available for a desktop video' : 'A .fwrec to import into Fetchwing on another computer', isVideo],
+    ['html', 'browserTab', 'Web page', 'One .html file anyone can open in a browser, with no extension. A long video makes a big file'],
+  ].map(([key, ico, label, text, off]) => el('button', { type: 'button', class: 'nr-opt', 'aria-pressed': String(key === format), disabled: off || null, dataset: { format: key },
+    onclick: () => { format = key; for (const b of opts) b.setAttribute('aria-pressed', String(b.dataset.format === format)); } },
+  icon(ico), el('b', {}, label), el('span', {}, text)));
   openDialog((box, close) => box.append(
-    el('h2', {}, 'Share as a web page'),
-    el('p', { class: 'dlg-text' }, 'Saves one .html file with the player, the recording and its DevTools data. Anyone can open it in a browser, with no extension and no import. A long video makes a big file.'),
+    el('h2', {}, 'Export recording'),
+    el('div', { class: 'nr-opts' }, ...opts),
     el('label', { class: 'check' }, secrets, 'Leave out secret headers and cookies'),
     el('div', { class: 'actions' },
       el('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
@@ -303,43 +327,12 @@ function exportHtml(m) {
         btn.disabled = true;
         btn.textContent = 'Preparing…';
         try {
-          const [found, linked, template] = await Promise.all([
-            store.load(m.id),
-            m.tab ? store.load(m.tab).catch(() => null) : null,
-            fetch(chrome.runtime.getURL('src/vendor/shared-player.html')).then(r => r.text()),
-          ]);
-          if (!found) throw new Error('Recording not found');
-          download(await assembleHtml(template, buildShared(found, linked, { blankSecrets: secrets.checked })), fileName(m, 'html'));
-          close();
-        } catch (err) {
-          toast(`Could not make the page: ${err?.message || err}`);
-          btn.disabled = false;
-          btn.textContent = 'Save';
-        }
-      } }, 'Save'))));
-}
-
-function exportRecording(m) {
-  if (m.kind === 'video') return; // a .fwrec is JSON: the video Blobs would become {}
-  const secrets = el('input', { type: 'checkbox' });
-  openDialog((box, close) => box.append(
-    el('h2', {}, 'Export recording'),
-    el('label', { class: 'check' }, secrets, 'Leave out secret headers and cookies'),
-    el('div', { class: 'actions' },
-      el('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
-      el('button', { type: 'button', class: 'btn-primary', onclick: async e => {
-        const btn = e.currentTarget;
-        btn.disabled = true;
-        try {
-          const found = await store.load(m.id);
-          if (!found) throw new Error('Recording not found');
-          const packed = packRecording(found.meta, found.chunks);
-          download(await encodeRecording(packed, { blankSecrets: secrets.checked }), fileName(packed.meta));
+          await (format === 'html' ? saveHtml : saveFwrec)(m, secrets.checked);
           close();
         } catch (err) {
           toast(`Export failed: ${err?.message || err}`);
-        } finally {
           btn.disabled = false;
+          btn.textContent = 'Export';
         }
       } }, 'Export'))));
 }
