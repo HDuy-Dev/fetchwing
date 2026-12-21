@@ -10,39 +10,83 @@
     <span class="mark" id="mark"></span>
     <h1>Fetchwing</h1>
     <span class="version" id="version"></span>
-    <button type="button" class="btn icon push" id="openApp" title="Open Fetchwing" aria-label="Open Fetchwing in a tab"></button>
+    <span class="grow"></span>
+    <button type="button" class="hbtn" id="openApp" title="Open the workspace in a new tab" aria-label="Open the workspace"></button>
   </header>
-  <div class="tabs" id="tabs" role="tablist" aria-label="Feature">
-    <button type="button" class="tab" role="tab" id="tab-requests" data-tab="requests" aria-controls="panel-requests"><span class="ti" data-icon="mock"></span>Mocks<b></b></button>
-    <button type="button" class="tab" role="tab" id="tab-overrides" data-tab="overrides" aria-controls="panel-overrides"><span class="ti" data-icon="edit"></span>Overrides<b></b></button>
-    <button type="button" class="tab" role="tab" id="tab-record" data-tab="record" aria-controls="panel-record"><span class="ti" id="recIcon" data-icon="recordOff"></span>Record</button>
-  </div>
   <div class="error top" id="topError" role="alert" hidden></div>
   <div class="banner" id="banner" hidden>
     <span><span id="bannerWhat"></span> <b id="bannerSite"></b></span>
     <button type="button" class="btn push" id="enableHere">Enable here</button>
   </div>
   <div class="warnbar" id="duplicates" role="alert" hidden></div>
-  <div class="search" id="searchBox" hidden>
-    <span id="searchIcon"></span>
-    <input type="search" id="search" placeholder="Search mocks" aria-label="Search mocks" autocomplete="off" spellcheck="false">
-    <button type="button" class="clear" id="clearSearch" aria-label="Clear search" hidden></button>
-  </div>
-  <main>
-    <div class="panel" id="panel-requests" role="tabpanel" aria-labelledby="tab-requests">
+  <main id="cards">
+    <section class="card" id="card-record">
+      <div class="card-h">
+        <button type="button" class="card-main" id="recStart"></button>
+        <span class="card-chip" id="chip-record"></span><span class="card-vr"></span>
+        <button type="button" class="card-chev" id="chev-record" data-tab="record" aria-expanded="false" aria-controls="panel-record" aria-label="Show record options"></button>
+      </div>
+    <div class="panel card-b" id="panel-record" role="region" aria-labelledby="recStart" hidden>
+      <div class="hero recbar" id="recBar" data-state="idle">
+        <span class="ring"><span class="rec-dot" aria-hidden="true"></span></span>
+        <p class="title" id="recTitle"></p>
+        <p id="recText" role="status" aria-live="polite"></p>
+        <div class="area" id="srcMenu">
+          <span id="areaLbl">Record area</span>
+          <div class="seg" role="radiogroup" aria-labelledby="areaLbl">
+            <button type="button" role="radio" data-src="tab">Tab</button>
+            <button type="button" role="radio" data-src="desktop">Desktop</button>
+          </div>
+        </div>
+        <button type="button" class="btn lg" id="recStop" hidden></button>
+        <button type="button" class="btn lg primary" id="recOpen" hidden>Open recording</button>
+        <button type="button" class="btn" id="recAllow" hidden>Allow this site</button>
+      </div>
+      <div class="recent" id="recent" hidden>
+        <p class="lbl">Recent</p>
+        <div id="recentList"></div>
+        <button type="button" class="more" id="openRecordings">Open the library</button>
+      </div>
+    </div>
+
+    </section>
+    <section class="card" id="card-requests">
+      <div class="card-h">
+        <button type="button" class="card-main" id="tab-requests" data-tab="requests" aria-expanded="false" aria-controls="panel-requests"><span class="ti" data-icon="mock"></span>Mocks</button>
+        <span class="card-chip" id="chip-requests"></span><span class="card-vr"></span>
+        <button type="button" class="card-chev" id="chev-requests" data-tab="requests" aria-expanded="false" aria-controls="panel-requests" aria-label="Show requests options"></button>
+      </div>
+    <div class="panel card-b" id="panel-requests" role="region" aria-labelledby="tab-requests" hidden>
       <div class="sec">
         <div class="t"><b id="mockTitle">Mocks</b><small>Fake responses for matching requests</small></div>
         <button type="button" class="btn push" id="pauseAll" disabled></button>
       </div>
       <div class="envrow"><label class="env">Environment <select id="env"></select></label></div>
+      <div class="search" id="searchBox" hidden>
+        <span id="searchIcon"></span>
+        <input type="search" id="search" placeholder="Search mocks" aria-label="Search mocks" autocomplete="off" spellcheck="false">
+        <button type="button" class="clear" id="clearSearch" aria-label="Clear search" hidden></button>
+      </div>
       <ul id="list" aria-label="Mocks"></ul>
       <div class="empty" id="empty" hidden>
         <p class="title">No mocks yet</p>
         <p>Paste a cURL command in Fetchwing, or save a request from Network⁺ in DevTools.</p>
         <button type="button" class="btn primary" id="emptyOpen"></button>
       </div>
+      <div class="nomatch" id="noMatch" hidden>
+        <p class="title" id="noMatchTitle"></p>
+        <p id="noMatchHint"></p>
+        <button type="button" class="btn" id="noMatchClear">Clear search</button>
+      </div>
     </div>
-    <div class="panel" id="panel-overrides" role="tabpanel" aria-labelledby="tab-overrides" hidden>
+    </section>
+    <section class="card" id="card-overrides">
+      <div class="card-h">
+        <button type="button" class="card-main" id="tab-overrides" data-tab="overrides" aria-expanded="false" aria-controls="panel-overrides"><span class="ti" data-icon="edit"></span>Overrides</button>
+        <span class="card-chip" id="chip-overrides"></span><span class="card-vr"></span>
+        <button type="button" class="card-chev" id="chev-overrides" data-tab="overrides" aria-expanded="false" aria-controls="panel-overrides" aria-label="Show overrides options"></button>
+      </div>
+    <div class="panel card-b" id="panel-overrides" role="region" aria-labelledby="tab-overrides" hidden>
       <div class="sec">
         <div class="t"><b id="overrideTitle">Overrides</b><small>Edited values in real responses</small></div>
         <button type="button" class="btn push" id="removeOverrides" disabled></button>
@@ -53,23 +97,7 @@
         <p>Change a value in a response in Network⁺ to add one.</p>
       </div>
     </div>
-    <div class="nomatch" id="noMatch" hidden>
-      <p class="title" id="noMatchTitle"></p>
-      <p id="noMatchHint"></p>
-      <button type="button" class="btn" id="noMatchClear">Clear search</button>
-    </div>
-    <div class="panel" id="panel-record" role="tabpanel" aria-labelledby="tab-record" hidden>
-      <div class="hero recbar" id="recBar" data-state="idle">
-        <span class="ring"><span class="rec-dot" aria-hidden="true"></span></span>
-        <p class="title" id="recTitle"></p>
-        <p id="recText" role="status" aria-live="polite"></p>
-        <button type="button" class="btn lg danger" id="recStart"></button>
-        <button type="button" class="btn lg" id="recStop" hidden></button>
-        <button type="button" class="btn lg primary" id="recOpen" hidden>Open recording</button>
-        <button type="button" class="btn" id="recAllow" hidden>Allow this site</button>
-      </div>
-      <button type="button" class="linkrow" id="openRecordings"><span id="recListIcon"></span>All recordings<span class="go">View</span></button>
-    </div>
+    </section>
   </main>
   <div class="undo" id="undoBar" role="status" hidden>
     <span id="undoText"></span>
@@ -79,6 +107,7 @@
     <span id="resultCount" aria-live="polite"></span>
     <span id="siteState"></span>
   </footer>
+  <div class="menu" id="recMenu" role="menu" hidden></div>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

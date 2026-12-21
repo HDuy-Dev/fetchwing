@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Popup: recording entry options</title>
+<style>
+:root { --surface:#151d2b; --surface-2:#1b2536; --bg:#0b1018; --hover:#222e42; --divider:#2a3648; --control:#5b6b82; --text:#e6ebf2; --muted:#a3afc2; --faint:#7d8aa0; --accent:#2dd4bf; --err:#f87171; --mock:#fb7185; --blue:#60a5fa; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 13px/1.45 Inter, -apple-system, "Segoe UI", sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+h2 { margin: 0 0 4px; font-size: 15px; }
+.lead { color: var(--muted); margin: 0 0 20px; max-width: 760px; }
+.grid { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.opt { width: 400px; }
+.cap { margin: 10px 2px 0; color: var(--muted); font-size: 12px; }
+.cap b { color: var(--text); }
+.tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: var(--accent); color: #0f1520; font-size: 11px; font-weight: 700; }
+.pop { height: 520px; overflow: hidden; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface); display: flex; flex-direction: column; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+header { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 12px; border-bottom: 1px solid var(--divider); flex-shrink: 0; }
+.mark { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #2dd4bf, #0f766e); }
+h1 { margin: 0; font-size: 13px; }
+.sp { margin-left: auto; }
+.tabs { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--divider); flex-shrink: 0; }
+.tab { height: 36px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 5px; }
+.tab.on { border-bottom-color: var(--accent); color: var(--text); }
+.body { flex: 1; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--control); background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+.btn.rec { background: var(--err); border-color: var(--err); color: #1a0b0b; font-weight: 700; }
+.btn.big { height: 40px; font-size: 14px; }
+.ic { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lbl { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin: 2px 2px -2px; }
+
+/* A: two labelled doors in the header */
+.doors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--divider); }
+.door { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface-2); text-align: left; }
+.door:hover { border-color: var(--accent); }
+.door .ic { width: 20px; height: 20px; color: var(--accent); }
+.door b { display: block; font-size: 12.5px; }
+.door small { color: var(--muted); font-size: 11px; }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--divider); border-radius: 12px; background: var(--surface-2); text-align: left; }
+.card:hover { border-color: var(--err); }
+.card .ic { width: 22px; height: 22px; color: var(--err); }
+.card b { font-size: 13px; }
+.card small { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.linkrow { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px dashed var(--control); border-radius: 10px; background: none; text-align: left; }
+.linkrow .go { margin-left: auto; color: var(--accent); font-weight: 600; }
+
+/* B: split record button + recents */
+.split { display: flex; }
+.split .btn.rec { flex: 1; border-radius: 8px 0 0 8px; }
+.split .arrow { width: 38px; padding: 0; border-radius: 0 8px 8px 0; background: #ef6b6b; border-color: var(--err); color: #1a0b0b; }
+.menu { margin-top: -6px; border: 1px solid var(--control); border-radius: 10px; background: var(--surface-2); overflow: hidden; box-shadow: 0 10px 24px rgba(0,0,0,.45); }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border: 0; background: none; text-align: left; }
+.menu button:hover, .menu button.on { background: var(--hover); }
+.menu small { display: block; color: var(--muted); font-size: 11px; }
+.menu .tick { margin-left: auto; color: var(--accent); font-weight: 700; }
+.rec-item { display: flex; gap: 10px; align-items: center; padding: 6px; border-radius: 8px; }
+.rec-item:hover { background: var(--hover); }
+.th { width: 72px; aspect-ratio: 16/9; border-radius: 6px; flex-shrink: 0; position: relative; }
+.th i { position: absolute; right: 3px; bottom: 3px; padding: 0 4px; border-radius: 4px; background: rgba(0,0,0,.7); font: 10px ui-monospace, monospace; font-style: normal; color: #fff; }
+.rec-item b { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+.rec-item small { color: var(--muted); font-size: 11px; }
+
+/* C: launcher */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tile { display: flex; flex-direction: column; gap: 8px; min-height: 104px; padding: 12px; border: 1px solid var(--divider); border-radius: 12px; background: var(--surface-2); text-align: left; position: relative; }
+.tile:hover { border-color: var(--accent); }
+.tile .ic { width: 24px; height: 24px; }
+.tile b { font-size: 13px; }
+.tile small { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.tile kbd { position: absolute; right: 10px; top: 10px; padding: 0 6px; border: 1px solid var(--control); border-radius: 5px; font: 11px ui-monospace, monospace; color: var(--muted); }
+.tile.t-app .ic { color: var(--blue); } .tile.t-lib .ic { color: var(--accent); } .tile.t-rec .ic { color: var(--err); }
+.tile.t-rec { border-color: color-mix(in srgb, var(--err) 45%, var(--divider)); }
+.note { margin: 2px; color: var(--faint); font-size: 11.5px; }
+</style>
+</head>
+<body>
+<h2>Popup: how to reach Recordings</h2>
+<p class="lead">Recordings opens as its own page, separate from the Fetchwing workspace tab. Three ways to make that clear in the popup, so a click never lands on the wrong page and starting a recording takes one decision.</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-app" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 14h3"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol>
+  <symbol id="i-tab" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/></symbol>
+  <symbol id="i-desk" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+</defs></svg>
+<template id="tpl-head"><header><span class="mark"></span><h1>Fetchwing</h1></header></template>
+
+<div class="grid">
+
+<!-- A -->
+<section class="opt">
+  <div class="pop">
+    <header><span class="mark"></span><h1>Fetchwing</h1></header>
+    <div class="doors">
+      <button class="door" type="button"><svg class="ic"><use href="#i-app"/></svg><span><b>Workspace</b><small>Requests, mocks, flows</small></span></button>
+      <button class="door" type="button"><svg class="ic"><use href="#i-lib"/></svg><span><b>Recordings</b><small>12 saved · watch &amp; share</small></span></button>
+    </div>
+    <div class="tabs"><button class="tab" type="button">Mocks</button><button class="tab" type="button">Overrides</button><button class="tab on" type="button">Record</button></div>
+    <div class="body">
+      <div class="lbl">Start a new recording</div>
+      <div class="cards">
+        <button class="card" type="button"><svg class="ic"><use href="#i-tab"/></svg><b>This tab</b><small>Page, clicks, requests and console. Reloads the page first.</small></button>
+        <button class="card" type="button"><svg class="ic"><use href="#i-desk"/></svg><b>Desktop</b><small>Video of a screen or window you pick.</small></button>
+      </div>
+      <button class="linkrow" type="button"><svg class="ic"><use href="#i-lib"/></svg>All recordings<span class="go">Open library ↗</span></button>
+    </div>
+  </div>
+  <div class="cap"><b>A. Two labelled doors.</b> The two pages get fixed, named buttons in the header on every tab, so "where does this open?" is answered before the click. Recording source is a one-tap choice on the card.</div>
+</section>
+
+<!-- B -->
+<section class="opt">
+  <div class="pop">
+    <header><span class="mark"></span><h1>Fetchwing</h1><button class="btn sp" type="button" title="Opens the workspace in a tab"><svg class="ic"><use href="#i-app"/></svg>Workspace ↗</button></header>
+    <div class="tabs"><button class="tab" type="button">Mocks</button><button class="tab" type="button">Overrides</button><button class="tab on" type="button">Record</button></div>
+    <div class="body">
+      <div class="split"><button class="btn rec big" type="button"><svg class="ic"><use href="#i-rec"/></svg>Record this tab</button><button class="btn big arrow" type="button" aria-label="Choose what to record"><svg class="ic"><use href="#i-chev"/></svg></button></div>
+      <div class="menu" role="menu">
+        <button class="on" type="button"><svg class="ic"><use href="#i-tab"/></svg><span>This tab<small>Page, clicks, requests, console</small></span><span class="tick">✓</span></button>
+        <button type="button"><svg class="ic"><use href="#i-desk"/></svg><span>Desktop<small>Screen or window as a video</small></span></button>
+      </div>
+      <div class="lbl">Recent recordings</div>
+      <button class="rec-item" type="button" style="border:0;background:none;text-align:left"><span class="th" style="background:linear-gradient(135deg,#3b82f6,#1e3a8a)"><i>0:08</i></span><span><b>Best Devices and Data Plan Deals in Malaysia</b><small>Just now · Tab</small></span></button>
+      <button class="rec-item" type="button" style="border:0;background:none;text-align:left"><span class="th" style="background:linear-gradient(135deg,#a855f7,#581c87)"><i>1:26</i></span><span><b>Desktop 20/12/2026, 16:02</b><small>Yesterday · Desktop</small></span></button>
+      <button class="btn" type="button" style="margin-top:auto"><svg class="ic"><use href="#i-lib"/></svg>All recordings ↗</button>
+    </div>
+  </div>
+  <div class="cap"><b>B. Split record button + recents.</b> One red button that remembers your last choice (tab or desktop), the arrow switches it. Latest recordings sit right below, so "watch the one I just made" is one click. Library and Workspace are plainly labelled buttons.</div>
+</section>
+
+<!-- C -->
+<section class="opt">
+  <div class="pop">
+    <header><span class="mark"></span><h1>Fetchwing</h1></header>
+    <div class="body">
+      <div class="lbl">Open</div>
+      <div class="tiles">
+        <button class="tile t-app" type="button"><svg class="ic"><use href="#i-app"/></svg><b>Workspace</b><small>Requests, mocks and flows in a full tab</small></button>
+        <button class="tile t-lib" type="button"><svg class="ic"><use href="#i-lib"/></svg><b>Recordings</b><small>Watch, search and share saved recordings</small></button>
+      </div>
+      <div class="lbl">Record</div>
+      <div class="tiles">
+        <button class="tile t-rec" type="button"><kbd>⌥⇧R</kbd><svg class="ic"><use href="#i-tab"/></svg><b>This tab</b><small>Page, clicks, requests and console</small></button>
+        <button class="tile t-rec" type="button"><svg class="ic"><use href="#i-desk"/></svg><b>Desktop</b><small>Screen or window as a video</small></button>
+      </div>
+      <div class="lbl">Tools on this page</div>
+      <div class="tabs" style="padding:0;border:0"><button class="tab on" type="button">Mocks</button><button class="tab" type="button">Overrides</button></div>
+      <p class="note">3 mocks on localhost:3000 · 1 override</p>
+    </div>
+  </div>
+  <div class="cap"><b>C. Launcher home.</b> The popup opens on four equal tiles in two groups: Open (Workspace, Recordings) and Record (This tab, Desktop). Mocks and Overrides move down to a compact strip. Cleanest split between the pages, but changes the popup's current shape the most.</div>
+</section>
+
+</div>
+<p class="lead" style="margin-top:24px"><b>Recommendation: A</b> keeps today's popup, adds the missing "Recordings" door and makes the source choice explicit. B is best if you record often and want one-click repeat. C is best if the popup should become a launcher.</p>
+</body>
+</html>

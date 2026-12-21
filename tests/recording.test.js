@@ -141,9 +141,9 @@ test('stepList lists pages, clicks, inputs, failed requests and console errors i
   ]);
   assert.deepEqual(stepList(rec), [
     { at: 5, kind: 'page', title: 'Opened page', detail: '/checkout' },
-    { at: 10, kind: 'input', title: 'Typed in “Coupon”', detail: 'SAVE10' },
-    { at: 20, kind: 'click', title: 'Clicked “Apply”', detail: '' },
-    { at: 25, kind: 'input', title: 'Typed in “pw”', detail: '******' },
+    { at: 10, kind: 'input', title: 'Typed in “Coupon”', detail: 'SAVE10', el: { tag: 'input', attrs: [['placeholder', 'Coupon']] } },
+    { at: 20, kind: 'click', title: 'Clicked “Apply”', detail: '', el: { tag: 'button', attrs: [] } },
+    { at: 25, kind: 'input', title: 'Typed in “pw”', detail: '******', el: { tag: 'input', attrs: [['type', 'password'], ['name', 'pw']] } },
     { at: 30, kind: 'request-failed', title: 'POST /api/coupon?x=1 failed', detail: '500 Internal Server Error', id: 'r1' },
     { at: 40, kind: 'error', title: 'Console error', detail: 'boom' },
     { at: 50, kind: 'page', title: 'Went to /cart', detail: 'Cart' },
@@ -164,6 +164,21 @@ test('stepList labels each step from its own page when node ids repeat after a n
     { type: 3, timestamp: 40, data: { source: 2, type: 2, id: 9 } },
   ] }]);
   assert.deepEqual(stepList(rec).map(s => s.title), ['Clicked “Apply”', 'Clicked “Cart”', 'Clicked “Help”']);
+});
+
+test('stepList carries the clicked element: tag and identifying attributes, never a typed value or rrweb internals', async () => {
+  const { stepList } = await import('../src/lib/recording.js');
+  const rec = packRecording(meta, [{ kind: 'rrweb', events: [
+    { type: 2, timestamp: 1, data: { node: { type: 0, id: 1, childNodes: [
+      { type: 2, id: 2, tagName: 'BUTTON', attributes: { class: 'btn primary', style: 'color:red', rr_width: '10px', value: '', type: 'button', id: 'buy' }, childNodes: [] },
+      { type: 2, id: 3, tagName: 'input', attributes: { value: 'secret', name: 'q' }, childNodes: [] },
+    ] } } },
+    { type: 3, timestamp: 10, data: { source: 2, type: 2, id: 2 } },
+    { type: 3, timestamp: 20, data: { source: 2, type: 2, id: 3 } },
+  ] }]);
+  const [a, b] = stepList(rec);
+  assert.deepEqual(a.el, { tag: 'button', attrs: [['id', 'buy'], ['class', 'btn primary'], ['type', 'button'], ['value', '']] });
+  assert.deepEqual(b.el, { tag: 'input', attrs: [['name', 'q']] });
 });
 
 test('stepList keeps a sane title for a failed request with no method or status', async () => {

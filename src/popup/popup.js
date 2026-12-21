@@ -6,6 +6,9 @@ import { popupView, siteStep, filterRows, matchRanges, displayUrl, recordBar } f
 import { grantPath } from '../lib/grant-follow-up.js';
 import { openEditorTab } from '../lib/editor-window.js';
 import { el, icon } from '../panel/ui.js';
+import { openRecordingStore } from '../lib/recording-store.js';
+import { packRecording, fileName } from '../lib/recording.js';
+import { relativeDate, sourceLabel, thumbStyle } from '../lib/library.js';
 import { injectCountdown, cancelCountdown } from '../lib/countdown-overlay.js';
 
 const UNREACHABLE = 'Could not reach Fetchwing.';
@@ -22,7 +25,8 @@ let latestRead = 0;
 let lastView = null;
 let query = '';
 let searchFocused = false;
-let tab = null; // chosen on the first paint
+let tab = null; // the open card: 'requests', 'overrides', 'record' or null (all folded)
+let touched = false; // the user opened or folded a card, so it is no longer chosen for them
 let removed = {}; // overrides removed since the popup opened, for Undo
 
 // Text with the query's matches wrapped in <mark>, built from text nodes only.
@@ -167,9 +171,7 @@ const TABS = ['requests', 'overrides', 'record'];
 
 function paint(view) {
   lastView = view;
-  // Open on Overrides when they are the only thing running.
-  tab ??= view.overrideCount && !view.rows.some(r => r.enabled) ? 'overrides' : 'requests';
-  const listed = tab !== 'record';
+  const listed = tab === 'requests' || tab === 'overrides';
 
   $('mockTitle').textContent = [
     view.liveCount ? `${plural(view.liveCount, 'mock')} on` : 'Mocks',
@@ -179,7 +181,7 @@ function paint(view) {
   $('pauseAll').disabled = !(view.liveCount + view.idleCount);
   $('removeOverrides').disabled = !view.overrideCount;
 
-  $('banner').hidden = !view.showBanner || !listed;
+  $('banner').hidden = !view.showBanner;
   $('bannerWhat').textContent = view.liveCount ? 'Mocks are not running on' : 'Overrides are not applied on';
   $('bannerSite').textContent = (context.tabOrigin ?? '').replace(/^https?:\/\//, '');
   const warning = view.duplicates.length
@@ -191,12 +193,15 @@ function paint(view) {
   const all = { requests: view.rows, overrides: view.overrideRows };
   const found = { requests: filterRows(view.rows, query), overrides: filterRows(view.overrideRows, query) };
   for (const name of TABS) {
-    const button = $(`tab-${name}`);
-    button.setAttribute('aria-selected', String(name === tab));
-    button.tabIndex = name === tab ? 0 : -1;
-    if (all[name]) button.querySelector('b').textContent = String(all[name].length);
-    $(`panel-${name}`).hidden = name !== tab;
+    const open = name === tab;
+    $(`card-${name}`).classList.toggle('open', open);
+    $(`chev-${name}`).setAttribute('aria-expanded', String(open));
+    if (name !== 'record') $(`tab-${name}`).setAttribute('aria-expanded', String(open));
+    $(`panel-${name}`).hidden = !open;
   }
+  $('chip-requests').textContent = view.liveCount ? `${view.liveCount} on` : String(view.rows.length);
+  $('chip-requests').classList.toggle('on', view.liveCount > 0);
+  $('chip-overrides').textContent = String(view.overrideCount);
   paintMocks(view, new Set(found.requests.map(r => r.id)));
   paintOverrides(found.overrides);
 
@@ -207,7 +212,11 @@ function paint(view) {
   $('noOverrides').hidden = view.overrideRows.length > 0;
   $('searchBox').hidden = !total;
   // One shared box, shown under the header of whichever list is open.
-  if (listed) { const list = $(tab === 'requests' ? 'list' : 'overrideList'); if (list.previousElementSibling !== $('searchBox')) list.before($('searchBox')); }
+  if (listed) {
+    const list = $(tab === 'requests' ? 'list' : 'overrideList');
+    if (list.previousElementSibling !== $('searchBox')) list.before($('searchBox'));
+    if (list.nextElementSibling !== $('noMatch') && list.nextElementSibling !== $('empty') && list.nextElementSibling !== $('noOverrides')) list.after($('noMatch'));
+  }
   const label = tab === 'requests' ? 'mocks' : 'overrides';
   $('search').placeholder = `Search ${label}`;
   $('search').setAttribute('aria-label', `Search ${label}`);
@@ -250,6 +259,7 @@ async function enableSite() {
   if (step === 'grant') {
     // The new window takes focus and usually closes this popup; it finishes the job itself.
     await chrome.windows.create({ url: chrome.runtime.getURL(grantPath(origin)), type: 'popup', width: 440, height: 260 });
+    window.close();
     return ALLOW;
   }
   if (step === 'add') {
@@ -342,16 +352,20 @@ function clearSearch() {
 // Recording controls. The permission request must run inside the click handler (user gesture).
 // pending: access was just granted here and the background is starting the recording.
 let rec = { session: null, ended: null, tab: null, access: false, pending: false };
+let recSource = 'tab'; // what the Record button starts: 'tab' or 'desktop' (remembered)
 
 
 function paintRec() {
-  const bar = recordBar(rec.session, rec.tab, Date.now(), rec.access, rec.ended);
+  // No "saved" state: the page's bar says it, and a reopened popup starts clean.
+  const bar = recordBar(rec.session, rec.tab, Date.now(), rec.access, null);
   const starting = bar.mode === 'starting' || (rec.pending && bar.mode === 'idle');
-  const state = starting ? 'starting' : bar.mode === 'idle' && bar.saved ? 'saved' : bar.mode;
+  let state = starting ? 'starting' : bar.mode === 'idle' && bar.saved ? 'saved' : bar.mode;
+  // Desktop recording does not depend on the page, so an unsupported page is fine for it.
+  if (state === 'unsupported' && recSource === 'desktop') state = 'idle';
   const saved = bar.saved;
   const copy = {
-    idle: ['Record this tab', 'The page reloads first, then every request is captured.'],
-    starting: rec.session ? ['Starting…', 'The page is reloading'] : ['Get ready…', 'Recording starts in 3 seconds. Press Esc on the page to cancel.'],
+    idle: ['', ''],
+    starting: rec.session ? ['Starting…', ''] : ['Get ready…', 'Starts in 3 seconds. Esc on the page cancels.'],
     recording: ['Recording this tab', bar.elapsed],
     saved: ['Recording saved', saved?.stopReason === 'size' ? 'Stopped at the size limit.'
       : saved?.stopReason === 'tab-closed' ? 'The tab was closed.' : ''],
@@ -362,10 +376,15 @@ function paintRec() {
   document.body.toggleAttribute('data-recording', state === 'recording' || state === 'starting');
   $('recTitle').textContent = copy[0];
   $('recText').textContent = copy[1];
-  $('recStart').hidden = !['idle', 'saved', 'unsupported'].includes(state);
-  $('recStart').disabled = state === 'unsupported';
+  // The card's title is the Record button while nothing runs; while something does, it names what is happening.
+  const canStart = ['idle', 'saved', 'unsupported'].includes(state);
+  $('recStart').disabled = !canStart || state === 'unsupported';
   $('recStart').title = state === 'unsupported' ? 'Can\'t record this page' : '';
-  $('recStart').lastChild.textContent = state === 'saved' ? 'Record again' : 'Record';
+  $('recStart').lastChild.textContent = !canStart ? copy[0] : state === 'saved' ? 'Record again' : recSource === 'desktop' ? 'Record desktop' : 'Record tab';
+  $('srcMenu').hidden = !canStart;
+  // Something is running: show it without making the user open the card.
+  if (!canStart && !touched && tab === null) { tab = 'record'; if (lastView) paint(lastView); }
+  for (const b of $('srcMenu').querySelectorAll('[data-src]')) b.setAttribute('aria-checked', String(b.dataset.src === recSource));
   $('recOpen').hidden = state !== 'saved';
   $('recStop').hidden = !['starting', 'recording', 'other-tab'].includes(state);
   $('recAllow').hidden = !bar.allowSite;
@@ -394,6 +413,26 @@ async function requestThenLeave(origin, pending) {
 $('recStart').append(icon('recordOff'), document.createTextNode('Record'));
 $('recStart').addEventListener('click', async () => {
   clearErrors();
+  if (recSource === 'desktop') { // Chrome's own dialog asks what to share over the page; the bar there shows the rest
+    // The page it starts from is recorded too, so the recording has DevTools beside the video.
+    const t = rec.tab;
+    const linkable = t && recordBar(rec.session, t, Date.now(), rec.access, null).mode === 'idle';
+    // The recording bar has to follow the user to every page, which needs access to all sites. Declining still records,
+    // with the bar only on this page.
+    const ALL_SITES = { origins: ['http://*/*', 'https://*/*'] };
+    if (!(await chrome.permissions.contains(ALL_SITES))) {
+      chrome.storage.session.set({ pendingRecord: { kind: 'desktop', all: true, origin: '', tabId: linkable ? t.id : null, url: linkable ? t.url : null, at: Date.now() } });
+      if (await chrome.permissions.request(ALL_SITES).catch(() => false)) return window.close(); // the background starts it on the grant
+      chrome.storage.session.remove('pendingRecord');
+    }
+    if (linkable && !rec.access) {
+      // Needs this site's permission first; the grant finishes the job in the background (the prompt may close this popup).
+      if (await requestThenLeave(new URL(t.url).origin, { kind: 'desktop', tabId: t.id, url: t.url })) return window.close();
+    }
+    const res = await send({ type: 'desktopStart', folder: null, link: linkable && rec.access ? { tabId: t.id, url: t.url } : null });
+    if (!res.ok) return showError($('topError'), res.error ?? UNREACHABLE);
+    return window.close();
+  }
   const { tab: t } = rec;
   if (!t) return; // state not loaded yet
   const origin = new URL(t.url).origin;
@@ -401,11 +440,11 @@ $('recStart').addEventListener('click', async () => {
     // The page counts down, then asks the background to start (this popup may be gone by then).
     try { await injectCountdown(t.id, t.url); } catch { return showError($('topError'), 'Can\'t record this page'); }
     rec.pending = true;
-    return paintRec();
+    return window.close(); // the page now counts down; the floating bar takes over
   }
   if (await requestThenLeave(origin, { kind: 'start', tabId: t.id, url: t.url })) {
     rec.pending = true;
-    paintRec();
+    window.close(); // the page counts down and its bar takes over
   }
 });
 $('recStop').append(icon('stop'), 'Stop and save');
@@ -439,8 +478,100 @@ $('recAllow').addEventListener('click', async () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && (changes.recording || changes.recordingEnded)) refreshRec();
 });
-$('recListIcon').replaceWith(icon('play'));
-$('openRecordings').addEventListener('click', () => { chrome.tabs.create({ url: chrome.runtime.getURL('src/recordings/viewer.html') }); window.close(); });
+
+// What to record: the arrow opens a two-item menu; the choice is remembered.
+$('srcMenu').addEventListener('click', e => {
+  const b = e.target.closest('[data-src]');
+  if (!b) return;
+  recSource = b.dataset.src;
+  chrome.storage.local.set({ recSource });
+  paintRec();
+});
+chrome.storage.local.get('recSource').then(({ recSource: saved }) => { if (saved === 'desktop') { recSource = 'desktop'; paintRec(); } });
+
+const clockOf = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const recStore = openRecordingStore();
+const openRecording = id => { chrome.tabs.create({ url: chrome.runtime.getURL(`src/recordings/viewer.html${id ? `?id=${encodeURIComponent(id)}` : ''}`) }); window.close(); };
+
+async function downloadVideo(m) {
+  const found = await recStore.load(m.id);
+  if (!found) return showError($('topError'), 'Recording not found');
+  const chunks = packRecording(found.meta, found.chunks).videoChunks;
+  const a = el('a', { href: URL.createObjectURL(new Blob(chunks, { type: chunks[0]?.type || 'video/webm' })), download: fileName(found.meta, 'webm') });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// One small menu shared by the rows; it closes on an outside click, Esc or a choice.
+function recMenu(m, kebab, row) {
+  const menu = $('recMenu');
+  const close = () => { menu.hidden = true; kebab.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', onKey, true); };
+  const outside = e => { if (!menu.contains(e.target) && e.target !== kebab) close(); };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); kebab.focus(); } };
+  const item = (label, ic, run, cls = '') => el('button', { type: 'button', role: 'menuitem', class: cls, onclick: e => run(e) }, icon(ic), label);
+  const del = item('Delete', 'trash', async e => {
+    // The first click asks, the second deletes: it cannot be undone.
+    if (!e.currentTarget.classList.contains('ask')) { e.currentTarget.classList.add('ask'); e.currentTarget.lastChild.textContent = 'Click again to delete'; return; }
+    close();
+    const res = await send({ type: 'deleteRecording', id: m.id });
+    if (!res.ok) return showError($('topError'), res.error ?? 'Could not delete the recording');
+    paintRecent();
+  }, 'danger');
+  menu.replaceChildren(
+    item('Open', 'play', () => openRecording(m.id)),
+    item('Rename', 'edit', () => { close(); renameRow(m, row); }),
+    ...(m.kind === 'video' ? [item('Download video', 'download', () => { close(); downloadVideo(m).catch(err => showError($('topError'), `Download failed: ${err?.message || err}`)); })] : []),
+    el('div', { class: 'sep' }), del);
+  menu.hidden = false;
+  const r = kebab.getBoundingClientRect();
+  menu.style.top = `${Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 8)}px`;
+  menu.style.left = `${Math.max(8, r.right - menu.offsetWidth)}px`;
+  kebab.setAttribute('aria-expanded', 'true');
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', onKey, true);
+  menu.querySelector('button').focus();
+}
+
+// The title becomes a text box in place: Enter saves, Esc leaves it as it was.
+function renameRow(m, row) {
+  const title = row.querySelector('.tx b');
+  const input = el('input', { type: 'text', class: 'rec-rename', value: m.name, maxlength: '120', 'aria-label': 'Recording name', autocomplete: 'off' });
+  const done = async save => {
+    const name = input.value.trim();
+    input.onblur = null;
+    if (save && name && name !== m.name) await recStore.finish(m.id, { name }).catch(err => showError($('topError'), `Rename failed: ${err?.message || err}`));
+    paintRecent();
+  };
+  input.onblur = () => done(true);
+  input.onkeydown = e => { if (e.key === 'Enter') done(true); else if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+  row.querySelector('.rec-item').disabled = true;
+  title.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+// The two latest recordings, one click from watching.
+function paintRecent() {
+  return recStore.list().then(list => {
+    const latest = list.slice(0, 2);
+    $('recent').hidden = !latest.length;
+    $('chip-record').textContent = list.length ? `${list.length} saved` : '';
+    $('recentList').replaceChildren(...latest.map(m => {
+      const { hue } = thumbStyle(m.origin);
+      const kebab = el('button', { type: 'button', class: 'rec-kebab', 'aria-label': `Actions for ${m.name}`, title: 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => recMenu(m, kebab, row) }, icon('dots'));
+      const row = el('div', { class: 'rec-row' },
+        el('button', { type: 'button', class: 'rec-item', title: m.name, onclick: () => openRecording(m.id) },
+          el('span', { class: 'th', style: `--h:${hue}` }, m.thumb ? el('img', { src: m.thumb, alt: '' }) : null, m.endedAt ? el('i', {}, clockOf(m.endedAt - m.startedAt)) : null),
+          el('span', { class: 'tx' }, el('b', {}, m.name), el('small', {}, `${relativeDate(m.startedAt)} · ${sourceLabel(m)}`))),
+        kebab);
+      return row;
+    }));
+  }).catch(() => {});
+}
+paintRecent();
+$('openRecordings').addEventListener('click', () => openRecording());
 // Only a running recording has a clock to update.
 setInterval(() => { if (rec.session) paintRec(); }, 1000);
 refreshRec();
@@ -478,19 +609,12 @@ $('env').addEventListener('change', e => {
   runFromHeader(e.target, () => mutate({ type: 'setActiveEnv', id })).then(() => $('env').focus());
 });
 function selectTab(name) {
-  tab = name;
+  tab = tab === name ? null : name;
+  touched = true;
   if (lastView) paint(lastView);
 }
-for (const node of $('tabs').querySelectorAll('.ti')) node.replaceChildren(icon(node.dataset.icon));
-for (const button of $('tabs').querySelectorAll('.tab')) button.addEventListener('click', () => selectTab(button.dataset.tab));
-$('tabs').addEventListener('keydown', e => {
-  const at = TABS.indexOf(tab);
-  const next = { ArrowLeft: TABS[(at + 2) % 3], ArrowRight: TABS[(at + 1) % 3], Home: TABS[0], End: TABS[2] }[e.key];
-  if (!next) return;
-  e.preventDefault();
-  selectTab(next);
-  $(`tab-${next}`).focus();
-});
+for (const node of document.querySelectorAll('.ti')) node.replaceChildren(icon(node.dataset.icon));
+for (const button of document.querySelectorAll('[data-tab]')) { if (button.classList.contains('card-chev')) button.append(icon('chevron')); button.addEventListener('click', () => selectTab(button.dataset.tab)); }
 $('enableHere').addEventListener('click', e => runFromHeader(e.currentTarget, () => enableSite()));
 
 chrome.storage.onChanged.addListener((changes, area) => {

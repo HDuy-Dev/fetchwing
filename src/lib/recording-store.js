@@ -41,10 +41,15 @@ export function openRecordingStore(idb = indexedDB) {
       const req = m.get(id);
       req.onsuccess = () => { if (req.result) m.put({ ...req.result, ...patch }); };
     }),
+    async meta(id) {
+      let req;
+      await run('readonly', m => { req = m.get(id); });
+      return req.result ?? null;
+    },
     async list() {
       let req;
       await run('readonly', m => { req = m.getAll(); });
-      return req.result.sort((a, b) => b.startedAt - a.startedAt);
+      return req.result.filter(m => !m.partOf).sort((a, b) => b.startedAt - a.startedAt); // partOf: the page recording inside a desktop one
     },
     async load(id) {
       let meta, chunks;
@@ -67,7 +72,7 @@ export async function saveRecording(store, rec) {
   const chunks = chunksOf(rec);
   const id = crypto.randomUUID();
   try {
-    const { kind, ...meta } = rec.meta; // a crafted file must not become a video recording
+    const { kind, tab, partOf, ...meta } = rec.meta; // a crafted file must not become a video recording or point at another one
     await store.create({ ...meta, id, folder: null }); // folders are local to each device
     await store.append(id, chunks);
   } catch (err) {

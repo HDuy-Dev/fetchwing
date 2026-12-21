@@ -113,14 +113,22 @@ function targetLabels(events) {
 
 const textOf = n => (n.type === TEXT ? n.textContent ?? '' : (n.childNodes ?? []).map(textOf).join(' '));
 
-// A short name for an element, like the viewer's cue: never an input's value, so nothing typed leaks into a title.
+// What a step says about an element: its visible name (never an input's value, so nothing typed leaks
+// into a title) and its tag with the attributes that identify it, for finding it in the page's code.
+const ATTR_FIRST = ['id', 'class', 'type', 'name', 'role', 'aria-label', 'href', 'data-testid'];
+const HIDDEN_ATTR = /^(style|rr_.*|_cssText|data-rr.*)$/;
 function nodeLabel(n) {
-  if (n?.type !== ELEMENT) return 'element';
+  if (n?.type !== ELEMENT) return { text: '', tag: 'element', attrs: [] };
   const a = n.attributes ?? {};
   const button = /^(button|submit|reset)$/i.test(a.type ?? '');
-  const t = [a['aria-label'], textOf(n), button ? a.value : '', a.placeholder, a.name, a.title, n.tagName]
-    .map(x => String(x ?? '').trim().replace(/\s+/g, ' ')).find(Boolean);
-  return t.length > 40 ? `${t.slice(0, 39)}…` : t;
+  const clean = x => String(x ?? '').trim().replace(/\s+/g, ' ');
+  let text = [a['aria-label'], textOf(n), button ? a.value : '', a.placeholder, a.name, a.title].map(clean).find(Boolean) ?? '';
+  if (text.length > 40) text = `${text.slice(0, 39)}…`;
+  const keys = Object.keys(a).filter(k => !HIDDEN_ATTR.test(k) && typeof a[k] !== 'object' && a[k] !== false && (k !== 'value' || button));
+  const rank = k => { const i = ATTR_FIRST.indexOf(k); return i < 0 ? ATTR_FIRST.length : i; };
+  const attrs = keys.sort((x, y) => rank(x) - rank(y)).slice(0, 12)
+    .map(k => [k, clean(a[k]).length > 120 ? `${clean(a[k]).slice(0, 119)}…` : String(a[k] ?? '')]);
+  return { text, tag: String(n.tagName ?? 'element').toLowerCase(), attrs };
 }
 
 // The Steps list of the viewer: pages, clicks, inputs, failed requests and console errors,
@@ -132,10 +140,12 @@ export function stepList(recording) {
     ? { at: s.at - t0, kind: 'page', title: 'Opened page', detail: pathOf(s.url) }
     : { at: s.at - t0, kind: 'page', title: `Went to ${pathOf(s.url)}`, detail: s.title || '' }));
   for (const st of interactionSteps(recording.events)) {
-    const label = labels.get(`${st.at}:${st.id}`) ?? 'element';
+    const { text, tag, attrs } = labels.get(`${st.at}:${st.id}`) ?? { text: '', tag: 'element', attrs: [] };
+    const el = { tag, attrs };
+    const name = text ? ` “${text}”` : '';
     out.push(st.kind === 'click'
-      ? { at: st.at - t0, kind: 'click', title: `Clicked “${label}”`, detail: '' }
-      : { at: st.at - t0, kind: 'input', title: `Typed in “${label}”`, detail: st.text ?? '' });
+      ? { at: st.at - t0, kind: 'click', title: `Clicked${name}`, detail: '', el }
+      : { at: st.at - t0, kind: 'input', title: `Typed in${name}`, detail: st.text ?? '', el });
   }
   for (const r of recording.requests) {
     if (!(r.status >= 400 || r.error)) continue;
@@ -187,6 +197,7 @@ export function requestRows(requests) {
     at: r.at,
     method: r.method,
     path: pathOf(r.url),
+    url: r.url,
     status: r.error ? '(failed)' : r.status ? String(r.status) : '—',
     timeLabel: msLabel(Math.max(0, (r.endAt ?? r.at) - r.at)),
     sizeLabel: r.error ? '' : bytesLabel(r.size || 0),

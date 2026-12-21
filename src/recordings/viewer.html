@@ -15,10 +15,15 @@
     <span class="mark" id="detLogo"></span>
     <button class="ibtn" id="homeBtn" type="button" aria-label="All recordings" title="All recordings"></button>
     <button class="ibtn" id="libBtn" type="button" aria-label="Library" title="Library" aria-pressed="true" aria-controls="side"></button>
-    <button class="ibtn" id="toolsBtn" type="button" aria-label="Hide DevTools" title="DevTools" aria-pressed="true" aria-controls="inspector"></button>
   </nav>
   <aside class="lib-side" id="side" aria-label="Library">
     <div class="lib-head"><b>Library</b><span class="hint" id="libHint"></span></div>
+    <div class="lib-bulk" id="bulkBar" hidden>
+      <b id="bulkCount"></b><span class="grow"></span>
+      <button class="btn" id="bulkMove" type="button">Move</button>
+      <button class="btn danger" id="bulkDel" type="button">Delete</button>
+      <button class="ibtn" id="bulkClear" type="button" aria-label="Clear selection" title="Clear selection (Esc)"></button>
+    </div>
     <div class="lib-list noscroll" id="recList"></div>
     <button class="lib-more" id="seeMore" type="button">See more</button>
   </aside>
@@ -29,14 +34,9 @@
         <h2 id="recName"></h2>
         <span class="hint" id="recInfo"></span>
         <span class="grow"></span>
-        <div class="rec-tools" role="toolbar" aria-label="Recording actions">
-          <button class="ibtn" id="renameBtn" type="button" aria-label="Rename" title="Rename"></button>
-          <button class="ibtn" id="moveBtn" type="button" aria-label="Move to folder" title="Move to folder"></button>
-          <button class="ibtn" id="deleteBtn" type="button" aria-label="Delete" title="Delete"></button>
-          <button class="btn btn-small" id="exportBtn" type="button" title="Save this recording as a .fwrec file">Export .fwrec</button>
-        </div>
-        <button class="rec-find" id="searchBtn" type="button" aria-label="Search recordings"><span class="rf-text">Search recordings</span><span class="kbd" id="searchKbd"></span></button>
-        <button class="btn-primary rec-new" id="newBtn" type="button" title="New recording"><span class="rf-text">New recording</span></button>
+        <button class="ibtn" id="searchBtn" type="button" aria-label="Search recordings" title="Search recordings"></button>
+        <button class="ibtn" id="toolsBtn" type="button" aria-label="Hide DevTools" title="DevTools" aria-pressed="true" aria-controls="inspector"></button>
+        <button class="btn-primary rec-new" id="newBtn" type="button" title="New recording"><span class="rf-text">New</span></button>
       </header>
       <div class="rec-sum" id="recSum"></div>
       <div class="rec-banner" id="sizeBanner" role="status" hidden>Recording stopped: it reached the 200 MB limit</div>
@@ -54,7 +54,6 @@
                 <button class="pb" id="rwBtn" type="button" aria-label="Back 10 seconds" title="Back 10 seconds"></button>
                 <button class="pb" id="fwBtn" type="button" aria-label="Forward 10 seconds" title="Forward 10 seconds"></button>
                 <span class="p-time" id="clock">0:00 / 0:00</span>
-                <button class="btn btn-small p-skip" id="skipBtn" type="button" hidden>Skip wait</button>
                 <span class="grow"></span>
                 <div class="p-speed">
                   <button class="pb p-spdbtn" id="speedBtn" type="button" aria-label="Speed" aria-haspopup="menu" aria-expanded="false" aria-controls="speedMenu">1×</button>
@@ -76,7 +75,6 @@
             </div>
             <div class="dock-ctl">
               <button class="ibtn" id="dockCollapse" type="button" aria-label="Collapse DevTools to icons" title="Collapse to icons"></button>
-              <button class="ibtn" id="dockClose" type="button" aria-label="Close DevTools" title="Close"></button>
             </div>
           </div>
           <div class="insp-body" id="inspBody">
@@ -99,6 +97,7 @@
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="dialog-backdrop" id="dialog" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="../content/desk-bar.js"></script>
 <script type="module" src="viewer.js"></script>
 </body>
 </html>

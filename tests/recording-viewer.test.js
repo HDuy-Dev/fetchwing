@@ -7,7 +7,7 @@ const base = { id: 'q1', at: 1000, endAt: 2200, method: 'POST', url: 'https://a.
 
 test('requestRows: path without origin, status, time and size labels', () => {
   const [row] = requestRows([base]);
-  assert.deepEqual(row, { id: 'q1', at: 1000, method: 'POST', path: '/api/pay?x=1', status: '200', timeLabel: '1.2 s', sizeLabel: '3.4 KB', tag: null, failed: false });
+  assert.deepEqual(row, { id: 'q1', at: 1000, method: 'POST', path: '/api/pay?x=1', url: 'https://a.test/api/pay?x=1', status: '200', timeLabel: '1.2 s', sizeLabel: '3.4 KB', tag: null, failed: false });
 });
 
 test('requestRows: short times in ms, small sizes in B, tag kept', () => {

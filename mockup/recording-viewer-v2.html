@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recording viewer mockup v2</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../src/panel/panel.css">
+<style>
+  body { height: 100vh; overflow: hidden; }
+  .v { display: flex; height: 100vh; min-width: 0; }
+  .spacer { flex: 1; }
+  .cnt { padding: 0 6px; border-radius: 9px; background: var(--hover); color: var(--muted); font: 11px/1.6 var(--mono); font-weight: 400; }
+
+  /* Classic, always-visible vertical scrollbars; nothing scrolls sideways. */
+  .scroll { overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+  .scroll::-webkit-scrollbar { width: 10px; }
+  .scroll::-webkit-scrollbar-thumb { background: var(--control); border-radius: 5px; border: 2px solid var(--surface); }
+  .scroll::-webkit-scrollbar-track { background: transparent; }
+
+  /* Panel toggles: each lives in its own panel's outer corner. The glyph is a window with
+     the panel's side shaded: left bar = recordings, right bar = inspector. Filled = open. */
+  .ptg { display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; padding: 0; flex-shrink: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); }
+  .ptg:hover { background: var(--hover); color: var(--text); }
+  .ptg:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ptg svg { width: 16px; height: 16px; display: block; stroke-width: 1.8; }
+  .ptg .bar { fill: transparent; stroke: none; }
+  /* open: the panel's side is filled in accent; folded: outline only, so the state reads at a glance */
+  .ptg[aria-expanded="true"] { color: var(--accent); }
+  .ptg[aria-expanded="true"] .bar { fill: var(--accent); }
+
+  /* ---------- recordings sidebar ---------- */
+  .rside { width: 232px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--surface); border-right: 1px solid var(--divider); }
+  .phead { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 4px; border-bottom: 1px solid var(--divider); flex-shrink: 0; }
+  .v.side-off .rside { width: 48px; }
+  .v.side-off .rside > :not(.phead):not(.rail), .v.side-off .rside .phead > :not(.ptg) { display: none; }
+  .v.side-off .rside .phead, .v.insp-off .insp .phead { justify-content: center; padding: 0; border-bottom-color: transparent; }
+  .v.side-off .rside > .rail, .v.insp-off .insp > .rail { display: flex; }
+
+  /* folded rail (icon-rail pattern): toggle on top, then one tile per item. The current item is tinted
+     with an accent bar, names appear in a tooltip next to the tile. */
+  .rail { display: none; flex: 1; min-height: 0; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0 8px; }
+  .rail hr { width: 20px; margin: 4px 0; border: 0; border-top: 1px solid var(--divider); }
+  .tile { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0; flex-shrink: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: 600 11px/1 var(--mono); letter-spacing: .02em; }
+  .tile svg { width: 16px; height: 16px; display: block; }
+  .tile:hover { background: var(--hover); color: var(--text); }
+  .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .tile[aria-current="true"] { background: var(--accent-soft); color: var(--accent); }
+  .tile[aria-current="true"]::before { content: ""; position: absolute; left: -8px; top: 7px; bottom: 7px; width: 2px; border-radius: 1px; background: var(--accent); }
+  .tile::after { content: attr(data-tip); position: absolute; z-index: 40; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 4px 8px; border: 1px solid var(--divider); border-radius: var(--r-sm); background: var(--surface-2); box-shadow: var(--shadow); color: var(--text); font: 12px/1.4 system-ui, sans-serif; text-align: left; white-space: pre; pointer-events: none; opacity: 0; transition: opacity .12s; }
+  .tile:hover::after, .tile:focus-visible::after { opacity: 1; }
+  .insp .tile::after { left: auto; right: calc(100% + 12px); }
+  .insp .tile[aria-current="true"]::before { left: auto; right: -8px; }
+  @media (prefers-reduced-motion: reduce) { .tile::after { transition: none; } }
+  .list { list-style: none; margin: 0; padding: 4px; flex: 1; }
+  .item { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 8px; border-radius: var(--r-md); cursor: pointer; }
+  .item:hover { background: var(--hover); }
+  .item[aria-selected="true"] { background: var(--select); box-shadow: inset 2px 0 0 var(--accent); }
+  .item .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .item .name, .item .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .name { font-weight: 600; }
+  .item .meta { font-size: 11px; color: var(--muted); }
+  .item input { width: 100%; height: 22px; padding: 0 4px; border: 1px solid var(--accent-line); border-radius: var(--r-sm); background: var(--bg); font-weight: 600; }
+  /* opacity, not visibility: the button stays reachable with Tab */
+  .item .more { opacity: 0; flex-shrink: 0; }
+  .item:hover .more, .item:focus-within .more, .item[aria-selected="true"] .more, .more[aria-expanded="true"] { opacity: 1; }
+  .menu { position: fixed; z-index: 30; min-width: 160px; padding: 4px; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-md); box-shadow: var(--shadow); }
+  .menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; }
+  .menu button:hover, .menu button:focus-visible { background: var(--hover); outline: 0; }
+  .menu .danger { color: var(--err); }
+  .menu kbd { margin-left: auto; color: var(--muted); font: 11px var(--mono); }
+  .menu hr { border: 0; border-top: 1px solid var(--divider); margin: 4px 0; }
+
+  /* ---------- stage ---------- */
+  .stage-col { flex: 1; min-width: 360px; display: flex; flex-direction: column; background: var(--surface-2); }
+  .head { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--divider); white-space: nowrap; min-width: 0; }
+  .head h1 { margin: 0; font-size: 13px; flex-shrink: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+  .head .hint { overflow: hidden; text-overflow: ellipsis; }
+  .stage { flex: 1; min-height: 0; padding: 8px; display: flex; }
+  .stage .page { flex: 1; background: #fff; border-radius: var(--r-sm); display: grid; place-items: center; color: #111827; }
+  /* replay highlight: a box over the element being typed in or clicked; the mouse cursor and its tail are not drawn */
+  .fake { width: min(360px, 80%); display: flex; flex-direction: column; gap: 14px; font: 14px/1.4 system-ui, sans-serif; }
+  .fake h2 { margin: 0; font-size: 18px; }
+  .fake label { display: flex; flex-direction: column; gap: 4px; }
+  .fi { height: 34px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; background: #fff; color: #111827; }
+  .fb { align-self: flex-start; height: 34px; padding: 0 18px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; font: inherit; }
+  .fnote { margin: 0; font-size: 12px; color: #6b7280; }
+  .fi, .fb { position: relative; }
+  .fi::after, .fb::after { content: ""; }
+  @keyframes hl-in  { 0%, 45% { box-shadow: 0 0 0 2px #2dd4bf, 0 0 0 6px rgba(45,212,191,.18); } 55%, 100% { box-shadow: none; } }
+  @keyframes hl-btn { 0%, 45% { box-shadow: none; } 50%, 95% { box-shadow: 0 0 0 2px #2dd4bf, 0 0 0 6px rgba(45,212,191,.18); } 100% { box-shadow: none; } }
+  .fi { animation: hl-in 3.2s infinite; }
+  .fb { animation: hl-btn 3.2s infinite; }
+  @media (prefers-reduced-motion: reduce) { .fi, .fb { animation: none; } .fi { box-shadow: 0 0 0 2px #2dd4bf; } }
+  .ctl { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-top: 1px solid var(--divider); background: var(--surface); }
+  .ctl input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+
+  /* ---------- resize handle ---------- */
+  .resize { position: relative; width: 6px; margin: 0 -3px; z-index: 2; flex-shrink: 0; cursor: col-resize; touch-action: none; }
+  .resize::after { content: ""; position: absolute; left: 2px; top: 50%; width: 2px; height: 36px; margin-top: -18px; border-radius: 1px; background: var(--control); }
+  .resize:hover, .resize:focus-visible, .resize.drag { background: var(--accent-soft); outline: 0; }
+  .resize:hover::after, .resize:focus-visible::after, .resize.drag::after { background: var(--accent); }
+  body.dragging { cursor: col-resize; user-select: none; }
+
+  /* ---------- inspector ---------- */
+  .insp { width: 360px; flex-shrink: 0; min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--divider); container: insp / inline-size; }
+  .insp .phead { padding: 0 4px 0 10px; gap: 8px; overflow: hidden; }
+  .insp .phead [role=tablist] { display: flex; flex: 1 1 0; min-width: 0; overflow: hidden; gap: 14px; }
+  .insp .phead .spacer { display: none; }
+  .insp .subtab { flex-shrink: 0; }
+  @container insp (max-width: 340px) { .insp .phead [role=tablist] { gap: 10px; } }
+  .insp .subtab { white-space: nowrap; padding: 0; height: 36px; }
+  .v.insp-off .insp { width: 48px !important; } /* !important: beats a dragged inline width */
+  .v.insp-off .insp > :not(.phead):not(.rail), .v.insp-off .insp .phead > :not(.ptg), .v.insp-off .resize { display: none; }
+  .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  /* tables: fixed layout, cells ellipsize, never wider than their pane */
+  .split { flex: 1; min-height: 0; display: flex; }
+  .tbl { flex: 1; min-width: 0; }
+  table.t { width: 100%; table-layout: fixed; border-collapse: collapse; font: 12px/20px var(--mono); }
+  .t th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); color: var(--muted); font-weight: 600; text-align: left; padding: 2px 8px; border-bottom: 1px solid var(--divider); border-right: 1px solid var(--divider); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t td { padding: 2px 8px; border-bottom: 1px solid var(--divider); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t tbody tr { cursor: pointer; }
+  .t tbody tr:hover { background: var(--hover); }
+  .t tbody tr[aria-selected="true"] { background: var(--select); }
+  .t tbody tr:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+  .t .num { text-align: right; color: var(--muted); }
+  .t tr.fail td { color: var(--err); }
+  .t tr.fut td { color: var(--muted); font-style: italic; }
+  .m-GET { color: var(--get); } .m-POST { color: var(--post); } .m-PUT { color: var(--put); } .m-DELETE { color: var(--delete); }
+  .tag { padding: 0 4px; border-radius: var(--r-sm); background: var(--mock-soft); color: var(--mock); font-size: 11px; }
+  .w-method { width: 64px; } .w-status { width: 56px; } .w-time { width: 64px; } .w-size { width: 68px; } .w-key { width: 40%; }
+  @container insp (max-width: 520px) { .c-size { display: none; } }
+  @container insp (max-width: 430px) { .c-time { display: none; } }
+  /* Network-style: with details open the list keeps only Name (method and status inline) */
+  .split.open .tbl { flex: 0 0 clamp(96px, 30%, 220px); border-right: 1px solid var(--divider); }
+  .split.open .x { display: none; }
+  .inl { display: none; }
+  .split.open .inl { display: inline; }
+  .split:not(.open) .detail { display: none; }
+
+  .detail { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  /* like Chrome: the close button sits first, so it can never be pushed out of view */
+  .dhead { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 4px; overflow: hidden; border-bottom: 1px solid var(--divider); flex-shrink: 0; }
+  .dhead .subtab { padding: 0; height: 30px; white-space: nowrap; }
+  .dhead .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); color: var(--muted); }
+  .dhead .ibtn { width: 26px; height: 26px; flex-shrink: 0; }
+  .dbody { flex: 1; min-height: 0; padding: 8px 10px; font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+  .dbody h3 { margin: 10px 0 4px; font-size: 12px; font-family: inherit; }
+  .dbody h3:first-child { margin-top: 0; }
+  .kv { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; margin: 0; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; }
+  .pre { margin: 0; padding: 8px; border-radius: var(--r-md); background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+
+  /* Application: storage-type switch on one line; labels shorten before they could wrap */
+  .grp { display: flex; gap: 2px; margin: 6px 8px; padding: 2px; border-radius: var(--r-md); background: var(--surface-2); flex-shrink: 0; }
+  .grp button { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); white-space: nowrap; }
+  .grp button > .lbl { overflow: hidden; text-overflow: ellipsis; }
+  .grp button:hover { color: var(--text); }
+  .grp button[aria-pressed="true"] { background: var(--select); color: var(--text); font-weight: 600; }
+  .grp .long { display: none; }
+  @container insp (min-width: 470px) { .grp .long { display: inline; } .grp .short { display: none; } }
+  .origin { padding: 0 10px 4px; font: 11px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
+
+  .con { list-style: none; margin: 0; padding: 0; font: 12px/1.5 var(--mono); }
+  .con li { display: flex; gap: 8px; padding: 2px 10px; border-bottom: 1px solid var(--divider); overflow-wrap: anywhere; }
+  .con li span:first-child { color: var(--muted); flex-shrink: 0; }
+  .con li.warn { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); }
+  .con li.error { background: var(--err-soft); color: var(--err); }
+  /* JSON tree: formatted, coloured with the --j-* tokens, every object/array folds */
+  .jbar { display: flex; gap: 2px; margin-bottom: 6px; }
+  .jbar .ibtn { width: 24px; height: 24px; }
+  .jtree { padding: 6px 8px; border-radius: var(--r-md); background: var(--bg); font: 12px/1.6 var(--mono); overflow-wrap: anywhere; }
+  .jtree .jr { padding-left: 14px; }
+  .jtree .jc { padding-left: 14px; }
+  .jtree .jp { color: var(--muted); }
+  .jn > summary { position: relative; padding-left: 14px; list-style: none; cursor: pointer; border-radius: var(--r-sm); }
+  .jn > summary::-webkit-details-marker { display: none; }
+  .jn > summary::before { content: ""; position: absolute; left: 3px; top: .62em; border: 4px solid transparent; border-left: 6px solid var(--muted); border-right: 0; }
+  .jn[open] > summary::before { transform: rotate(90deg); left: 2px; }
+  .jn > summary:hover { background: var(--hover); }
+  .jn > summary:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -1px; }
+  .jn[open] > summary .jsum, .jn[open] > summary .jcl { display: none; }
+  .jsum { color: var(--faint); font-style: italic; }
+  .empty { padding: 16px; color: var(--muted); text-align: center; }
+
+  .modes { display: flex; flex-shrink: 0; gap: 4px; padding: 3px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--divider); font-size: 11px; }
+  .modes button { border: 0; background: transparent; padding: 2px 8px; border-radius: var(--r-sm); color: var(--muted); }
+  .modes button[aria-pressed="true"] { background: var(--select); color: var(--text); }
+</style>
+</head>
+<body>
+<div class="v" id="v">
+  <aside class="rside" id="side" aria-label="Recordings">
+    <div class="phead">
+      <button class="ptg" id="tgSide" type="button" aria-expanded="true" aria-controls="recList" data-i="panelL"></button>
+      <span class="spacer"></span>
+      <button class="ibtn" id="imp" type="button" aria-label="Import recording (.fwrec)" title="Import recording (.fwrec)" data-i="import"></button>
+    </div>
+    <ul class="list scroll" id="recList" role="listbox" aria-label="Recordings"></ul>
+    <nav class="rail" id="rail" aria-label="Recordings (folded)"></nav>
+  </aside>
+
+  <section class="stage-col" aria-label="Replay">
+    <header class="head"><h1 id="recTitle"></h1><span class="hint" id="recMeta"></span></header>
+    <div class="stage"><div class="page" aria-label="Replayed page (mock)">
+      <div class="fake">
+        <h2>Checkout</h2>
+        <label>Coupon code<input class="fi" value="WINTER2026" tabindex="-1" readonly aria-hidden="true" id="fakeInput"></label>
+        <button class="fb" type="button" tabindex="-1" aria-hidden="true" id="fakeBtn">Apply</button>
+        <p class="fnote">Mock page: the highlight alternates between the input being typed in and the button being clicked. No mouse cursor, no trail.</p>
+      </div></div></div>
+    <div class="ctl">
+      <button class="ibtn" type="button" aria-label="Play" title="Play (Space)" data-i="play"></button>
+      <input type="range" min="0" max="72" value="32" aria-label="Replay position">
+      <span class="hint mono">0:32 / 1:12</span>
+      <div class="modes" role="group" aria-label="Mockup theme"><button type="button" data-m="dark" aria-pressed="true">Dark</button><button type="button" data-m="light" aria-pressed="false">Light</button></div>
+    </div>
+  </section>
+
+  <div class="resize" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize inspector" aria-controls="insp" tabindex="0" title="Drag, or use arrow keys. Double-click to reset."></div>
+
+  <section class="insp" id="insp" aria-label="Inspector">
+    <div class="phead">
+      <div role="tablist" aria-label="Inspector">
+        <button class="subtab" role="tab" id="t-api" aria-controls="api" aria-selected="true">API</button>
+        <button class="subtab" role="tab" id="t-app" aria-controls="app" aria-selected="false" tabindex="-1">Application</button>
+        <button class="subtab" role="tab" id="t-con" aria-controls="con" aria-selected="false" tabindex="-1">Console</button>
+      </div>
+      <span class="spacer"></span>
+      <button class="ptg" id="tgInsp" type="button" aria-expanded="true" aria-controls="insp" data-i="panelR"></button>
+    </div>
+    <nav class="rail" id="irail" aria-label="Inspector sections (folded)"></nav>
+
+    <div class="pane" id="api" role="tabpanel" aria-labelledby="t-api">
+      <div class="split" id="apiSplit">
+        <div class="tbl scroll">
+          <table class="t" aria-label="Requests"><thead><tr><th>Name</th><th class="x w-method">Method</th><th class="x w-status">Status</th><th class="x w-time num c-time">Time</th><th class="x w-size num c-size">Size</th></tr></thead><tbody id="apiRows"></tbody></table>
+        </div>
+        <div class="detail" aria-label="Request details">
+          <div class="dhead">
+            <button class="ibtn" id="closeReq" type="button" aria-label="Close details" title="Close details (Esc)" data-i="x"></button>
+            <div role="tablist" aria-label="Request details" style="display:flex;gap:12px">
+              <button class="subtab" role="tab" data-d="h" aria-selected="true">Headers</button>
+              <button class="subtab" role="tab" data-d="p" aria-selected="false" tabindex="-1">Payload</button>
+              <button class="subtab" role="tab" data-d="r" aria-selected="false" tabindex="-1">Response</button>
+            </div>
+          </div>
+          <div class="dbody scroll" id="reqBody" role="tabpanel"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" id="app" role="tabpanel" aria-labelledby="t-app" hidden>
+      <div class="grp" role="group" aria-label="Storage type">
+        <button type="button" data-g="local" aria-pressed="true"><span class="lbl"><span class="long">Local storage</span><span class="short">Local</span></span></button>
+        <button type="button" data-g="session" aria-pressed="false"><span class="lbl"><span class="long">Session storage</span><span class="short">Session</span></span></button>
+        <button type="button" data-g="cookies" aria-pressed="false"><span class="lbl">Cookies</span></button>
+      </div>
+      <div class="origin" title="https://shop.example.com">https://shop.example.com</div>
+      <div class="split" id="appSplit">
+        <div class="tbl scroll">
+          <table class="t" id="appTable"><thead><tr><th class="w-key">Key</th><th class="x">Value</th></tr></thead><tbody id="appRows"></tbody></table>
+        </div>
+        <div class="detail" aria-label="Value">
+          <div class="dhead">
+            <span class="title" id="valKey"></span><span class="spacer"></span>
+            <button class="ibtn" type="button" aria-label="Copy value" title="Copy value" data-i="copy"></button>
+            <button class="ibtn" id="closeVal" type="button" aria-label="Close value" title="Close value (Esc)" data-i="x"></button>
+          </div>
+          <div class="dbody scroll" id="valBody"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane scroll" id="con" role="tabpanel" aria-labelledby="t-con" hidden>
+      <ul class="con">
+        <li><span>0:02</span><span>App booted v4.2.1</span></li>
+        <li class="warn"><span>0:18</span><span>Deprecated API: document.domain setter</span></li>
+        <li class="error"><span>0:31</span><span>GET https://shop.example.com/api/coupon?code=X 404 (Not Found)</span></li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<div class="menu" id="menu" role="menu" aria-label="Recording actions" hidden>
+  <button type="button" role="menuitem" data-a="rename"><span data-i="edit"></span>Rename<kbd>F2</kbd></button>
+  <button type="button" role="menuitem" data-a="export"><span data-i="export"></span>Export…</button>
+  <hr>
+  <button type="button" role="menuitem" data-a="delete" class="danger"><span data-i="trash"></span>Delete…<kbd>Del</kbd></button>
+</div>
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const P = {
+  panelL: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><rect class="bar" x="4" y="5" width="4" height="14" rx="1"/>',
+  panelR: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><rect class="bar" x="16" y="5" width="4" height="14" rx="1"/>',
+  import: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3"/>',
+  export: '<path d="M12 15V3M7 8l5-5 5 5M5 21h14"/>',
+  api: '<path d="M7 7h12M7 7l3-3M7 7l3 3M17 17H5M17 17l-3-3M17 17l-3 3"/>',
+  db: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
+  term: '<path d="m5 8 4 4-4 4M12 16h7"/>',
+  collapse: '<path d="m7 15 5-5 5 5"/><path d="M7 20h10M7 4h10"/>',
+  expand: '<path d="m7 9 5 5 5-5"/><path d="M7 20h10M7 4h10"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  dots: '<circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/>',
+  play: '<path d="M7 5v14l11-7z" fill="currentColor"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+};
+const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const paint = root => root.querySelectorAll('[data-i]').forEach(n => { n.insertAdjacentHTML('afterbegin', icon(n.dataset.i)); n.removeAttribute('data-i'); });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------- recordings ---------- */
+const recs = [
+  { name: 'Checkout flow', meta: 'Dec 18 09:41 · 1:12 · 2.4 MB', host: 'shop.example.com' },
+  { name: 'Login bug repro', meta: 'Dec 17 18:20 · 0:21 · 380 KB', host: 'auth.example.com' },
+  { name: 'Search page with a very long recording name that must ellipsize', meta: 'Dec 17 16:02 · 0:48 · 810 KB', host: 'shop.example.com' },
+];
+let cur = 0, renaming = -1;
+// Folded sidebar: one tile per recording (initials), current one tinted; click selects it without unfolding.
+function renderRail() {
+  const ini = n => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  rail.innerHTML = `<button class="tile" type="button" data-tip="Import recording (.fwrec)" aria-label="Import recording (.fwrec)" data-i="import"></button><hr>`
+    + recs.map((r, i) => `<button class="tile" type="button" data-r="${i}" aria-current="${i === cur}" aria-label="${esc(r.name)}" data-tip="${esc(r.name)}&#10;${esc(r.meta)}">${esc(ini(r.name))}</button>`).join('');
+  paint(rail);
+  rail.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { cur = +b.dataset.r; renderRecs(); });
+}
+function renderRecs() {
+  recList.innerHTML = recs.map((r, i) => `<li class="item" role="option" tabindex="${i === cur ? 0 : -1}" aria-selected="${i === cur}" data-r="${i}" title="${esc(r.name)}&#10;${esc(r.meta)} · ${esc(r.host)}">
+    <span class="txt">${i === renaming ? `<input value="${esc(r.name)}" aria-label="Recording name"><span class="meta">Enter to save · Esc to cancel</span>`
+      : `<span class="name">${esc(r.name)}</span><span class="meta">${esc(r.meta)} · ${esc(r.host)}</span>`}</span>
+    ${i === renaming ? '' : `<button class="ibtn more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${esc(r.name)}" title="More actions" data-i="dots"></button>`}</li>`).join('');
+  paint(recList);
+  renderRail();
+  $('#recTitle').textContent = recs[cur]?.name || 'No recording';
+  $('#recMeta').textContent = recs[cur] ? `${recs[cur].meta} · ${recs[cur].host}` : '';
+  const inp = recList.querySelector('input');
+  if (inp) { inp.focus(); inp.select(); }
+}
+const focusRec = i => recList.querySelector(`[data-r="${i}"]`)?.focus();
+function startRename(i) { renaming = i; renderRecs(); }
+function endRename(save) {
+  const inp = recList.querySelector('input');
+  if (save && inp.value.trim()) recs[renaming].name = inp.value.trim();
+  const i = renaming; renaming = -1; renderRecs(); focusRec(i);
+}
+function del(i) {
+  if (!confirm(`Delete "${recs[i].name}"? This cannot be undone.`)) return focusRec(i);
+  recs.splice(i, 1); cur = Math.min(cur, recs.length - 1); renderRecs(); focusRec(cur);
+}
+recList.addEventListener('click', e => {
+  const li = e.target.closest('.item'); if (!li || e.target.closest('input')) return;
+  const i = +li.dataset.r;
+  if (e.target.closest('.more')) return openMenu(e.target.closest('.more'), i);
+  cur = i; renderRecs(); focusRec(i);
+});
+recList.addEventListener('dblclick', e => { const li = e.target.closest('.item'); if (li && !e.target.closest('.more,input')) startRename(+li.dataset.r); });
+recList.addEventListener('keydown', e => {
+  if (e.target.matches('input')) { if (e.key === 'Enter') endRename(true); if (e.key === 'Escape') endRename(false); return; }
+  const li = e.target.closest('.item'); if (!li || e.target.closest('.more')) return;
+  const i = +li.dataset.r;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = Math.max(0, Math.min(recs.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))); cur = n; renderRecs(); focusRec(n); }
+  else if (e.key === 'F2') { e.preventDefault(); startRename(i); }
+  else if (e.key === 'Delete') del(i);
+});
+recList.addEventListener('focusout', e => { if (e.target.matches('input') && renaming >= 0) setTimeout(() => renaming >= 0 && endRename(true)); });
+
+/* 3-dot menu */
+let menuFor = null;
+function openMenu(btn, i) {
+  const same = menuFor && menuFor.btn === btn; closeMenu(false); if (same) return;
+  menuFor = { btn, i }; btn.setAttribute('aria-expanded', 'true'); menu.hidden = false;
+  const r = btn.getBoundingClientRect();
+  menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + 'px';
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.querySelector('button').focus();
+}
+function closeMenu(back) { if (!menuFor) return; menu.hidden = true; menuFor.btn.setAttribute('aria-expanded', 'false'); if (back) menuFor.btn.focus(); menuFor = null; }
+menu.addEventListener('click', e => {
+  const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+  const { i } = menuFor; closeMenu(a === 'export');
+  if (a === 'rename') startRename(i); else if (a === 'delete') del(i); else if (a === 'export') console.log('export', recs[i].name);
+});
+menu.addEventListener('keydown', e => {
+  const items = [...menu.querySelectorAll('button')], k = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(k + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+  if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(true); }
+});
+document.addEventListener('pointerdown', e => { if (menuFor && !menu.contains(e.target) && e.target.closest('.more') !== menuFor.btn) closeMenu(false); });
+
+/* ---------- panel toggles ---------- */
+function bindToggle(btn, cls, what) {
+  const sync = () => {
+    const open = !v.classList.contains(cls);
+    btn.setAttribute('aria-expanded', String(open));
+    const t = `${open ? 'Collapse' : 'Expand'} ${what}`; btn.title = t; btn.setAttribute('aria-label', t);
+  };
+  btn.onclick = () => { v.classList.toggle(cls); sync(); if (window.setW) setW(parseInt(insp.style.width)); }; // re-clamp so the replay keeps its minimum
+  sync();
+}
+// Folded inspector: one icon per section; a click unfolds the inspector straight onto that tab.
+const sections = [['api', 'API', 'api'], ['app', 'Application', 'db'], ['con', 'Console', 'term']];
+irail.innerHTML = sections.map(([k, n, ic]) => `<button class="tile" type="button" data-s="${k}" aria-label="${n}" data-tip="${n}" data-i="${ic}"></button>`).join('');
+paint(irail);
+const syncIrail = () => { const on = $('#insp .phead [role=tab][aria-selected=true]')?.id.slice(2); irail.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-current', String(b.dataset.s === on))); };
+irail.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { tgInsp.click(); $('#t-' + b.dataset.s).click(); });
+insp.addEventListener('click', syncIrail);
+syncIrail();
+// Narrow windows start with the recordings folded so the replay keeps most of the width.
+if (innerWidth < 1100) v.classList.add('side-off');
+bindToggle(tgSide, 'side-off', 'recordings');
+bindToggle(tgInsp, 'insp-off', 'inspector');
+
+/* ---------- inspector resize (drag, arrows, double-click reset) ---------- */
+const INSP_DEF = 360, INSP_MIN = 300, STAGE_MIN = 360;
+const maxW = () => Math.max(INSP_MIN, v.clientWidth - side.offsetWidth - STAGE_MIN);
+window.setW = function (px) {
+  const w = Math.round(Math.min(maxW(), Math.max(INSP_MIN, px)));
+  insp.style.width = w + 'px';
+  resizer.setAttribute('aria-valuenow', w); resizer.setAttribute('aria-valuemin', INSP_MIN); resizer.setAttribute('aria-valuemax', maxW());
+}
+setW(INSP_DEF);
+resizer.onpointerdown = e => { resizer.setPointerCapture(e.pointerId); resizer.classList.add('drag'); document.body.classList.add('dragging'); };
+resizer.onpointermove = e => { if (resizer.hasPointerCapture(e.pointerId)) setW(v.getBoundingClientRect().right - e.clientX); };
+resizer.onpointerup = resizer.onpointercancel = () => { resizer.classList.remove('drag'); document.body.classList.remove('dragging'); };
+resizer.ondblclick = () => setW(INSP_DEF);
+resizer.onkeydown = e => {
+  const d = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
+  if (d) { e.preventDefault(); setW(insp.offsetWidth + d); }
+  if (e.key === 'Home') setW(INSP_MIN); if (e.key === 'End') setW(maxW());
+};
+addEventListener("resize", () => setW(parseInt(insp.style.width)));
+
+/* ---------- tabs (roving focus) ---------- */
+function tabs(list, onPick) {
+  const ts = [...list.querySelectorAll('[role=tab]')];
+  const pick = t => { ts.forEach(x => { x.setAttribute('aria-selected', x === t); x.tabIndex = x === t ? 0 : -1; }); onPick(t); };
+  ts.forEach((t, k) => {
+    t.onclick = () => pick(t);
+    t.onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { const n = ts[(k + d + ts.length) % ts.length]; n.focus(); pick(n); } };
+  });
+}
+tabs($('.insp [role=tablist]'), t => ['api', 'app', 'con'].forEach(id => document.getElementById(id).hidden = t.getAttribute('aria-controls') !== id));
+
+/* ---------- selectable table rows ---------- */
+function rowsNav(tbody, split, onOpen) {
+  const pick = tr => {
+    tbody.querySelectorAll('tr').forEach(x => { x.setAttribute('aria-selected', x === tr); x.tabIndex = x === tr ? 0 : -1; });
+    split.classList.add('open'); onOpen(+tr.dataset.k);
+  };
+  tbody.onclick = e => { const tr = e.target.closest('tr'); if (tr) pick(tr); };
+  tbody.onkeydown = e => {
+    const tr = e.target.closest('tr'); if (!tr) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = e.key === 'ArrowDown' ? tr.nextElementSibling : tr.previousElementSibling; if (n) { n.focus(); pick(n); } }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(tr); }
+    if (e.key === 'Escape') close(split, tbody);
+  };
+}
+function close(split, tbody) { split.classList.remove('open'); tbody.querySelector('[aria-selected=true]')?.focus(); }
+
+/* JSON tree builder: objects and arrays are <details>, so fold/unfold works from the keyboard too */
+function jt(v, key, depth = 0, last = true) {
+  const k = key === undefined ? '' : `<span class="k">${typeof key === 'number' ? key : '"' + esc(key) + '"'}</span><span class="jp">: </span>`;
+  const comma = last ? '' : '<span class="jp">,</span>';
+  if (v === null || typeof v !== 'object') {
+    const cls = typeof v === 'string' ? 's' : typeof v === 'number' ? 'n' : 'l';
+    return `<div class="jr">${k}<span class="${cls}">${typeof v === 'string' ? '"' + esc(v) + '"' : String(v)}</span>${comma}</div>`;
+  }
+  const arr = Array.isArray(v), [o, c] = arr ? ['[', ']'] : ['{', '}'], ents = Object.entries(v);
+  if (!ents.length) return `<div class="jr">${k}<span class="jp">${o}${c}</span>${comma}</div>`;
+  const n = ents.length + (arr ? (ents.length === 1 ? ' item' : ' items') : (ents.length === 1 ? ' key' : ' keys'));
+  return `<details class="jn"${depth < 2 ? ' open' : ''}><summary>${k}<span class="jp">${o}</span><span class="jsum"> ${n} </span><span class="jp jcl">${c}${comma}</span></summary>`
+    + `<div class="jc">${ents.map(([kk, vv], i) => jt(vv, arr ? Number(kk) : kk, depth + 1, i === ents.length - 1)).join('')}</div>`
+    + `<div class="jr"><span class="jp">${c}${comma}</span></div></details>`;
+}
+// Text -> fold toolbar + tree when it is a JSON object/array, else plain text.
+function bodyView(text) {
+  let v; try { v = JSON.parse(text); } catch { v = undefined; }
+  if (v === null || typeof v !== 'object') return `<pre class="pre">${esc(text)}</pre>`;
+  return `<div class="jbar"><button class="ibtn" type="button" data-j="collapse" aria-label="Collapse all" title="Collapse all" data-i="collapse"></button><button class="ibtn" type="button" data-j="expand" aria-label="Expand all" title="Expand all" data-i="expand"></button></div><div class="jtree" role="tree" aria-label="JSON">${jt(v)}</div>`;
+}
+function wireTree(root) {
+  paint(root);
+  root.querySelectorAll('[data-j]').forEach(b => b.onclick = () => root.querySelectorAll('.jn').forEach(d => { d.open = b.dataset.j === 'expand'; }));
+}
+
+/* API */
+const reqs = [
+  { m: 'GET', url: '/api/cart', st: 200, t: '86 ms', sz: '1.2 KB', res: '{"items":[{"id":42,"qty":2}],"total":59.8}' },
+  { m: 'POST', url: '/api/pay', st: 200, t: '1.2 s', sz: '3.4 KB', body: '{"method":"card","amount":59.8}', res: '{"ok":true,"order":991}' },
+  { m: 'GET', url: '/api/coupon?code=WINTER2026-SUPER-LONG-COUPON-CODE-THAT-NEVER-BREAKS', st: 404, t: '45 ms', sz: '120 B', res: '{"error":"not_found"}', fail: 1 },
+  { m: 'GET', url: '/api/me', st: 200, t: '12 ms', sz: '640 B', res: '{"id":7,"name":"Demo"}', mock: 1 },
+  { m: 'GET', url: '/api/order/991', st: '—', fut: 1 },
+];
+apiRows.innerHTML = reqs.map((r, k) => `<tr data-k="${k}" tabindex="${k ? -1 : 0}" aria-selected="false" class="${r.fail ? 'fail' : ''}${r.fut ? ' fut' : ''}" ${r.fut ? 'title="Not reached yet at this point of the replay"' : `title="${esc(r.m + ' ' + r.url)}"`}>
+  <td><span class="inl m-${r.m}">${r.m} </span>${esc(r.url)}<span class="inl"> · ${r.st}</span>${r.mock ? ' <span class="tag">mock</span>' : ''}</td>
+  <td class="x m-${r.m}">${r.m}</td><td class="x">${r.st}</td><td class="x num c-time">${r.t || ''}</td><td class="x num c-size">${r.sz || ''}</td></tr>`).join('');
+let reqK = 0, reqTab = 'h';
+function renderReq() {
+  const r = reqs[reqK];
+  reqBody.innerHTML = reqTab === 'h'
+    ? `<h3>General</h3><dl class="kv"><dt>URL</dt><dd>https://shop.example.com${esc(r.url)}</dd><dt>Method</dt><dd>${r.m}</dd><dt>Status</dt><dd>${r.st}</dd></dl>
+       <h3>Request headers</h3><dl class="kv"><dt>accept</dt><dd>application/json</dd><dt>x-csrf</dt><dd>9f2a0c7d1e4b8a63f5d2c9e0b7a4f1d8</dd></dl>
+       <h3>Response headers</h3><dl class="kv"><dt>content-type</dt><dd>application/json</dd><dt>cache-control</dt><dd>no-store</dd></dl>`
+    : reqTab === 'p' ? (r.body ? bodyView(r.body) : '<div class="empty">No payload</div>')
+    : (r.res ? bodyView(r.res) : '<div class="empty">Not reached yet</div>');
+  wireTree(reqBody);
+}
+rowsNav(apiRows, apiSplit, k => { reqK = k; renderReq(); });
+tabs($('.detail [role=tablist]'), t => { reqTab = t.dataset.d; renderReq(); });
+closeReq.onclick = () => close(apiSplit, apiRows);
+
+/* Application */
+const store = {
+  local: [['cart', '{"items":[{"id":42,"qty":2,"opts":{"gift":false,"note":null,"tags":["a","b"]}},{"id":7,"qty":1,"opts":{}}],"total":59.8,"coupon":"WINTER"}'], ['theme', 'dark'], ['token', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkRlbW8iLCJpYXQiOjE1MTYyMzkwMjJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'], ['lang', 'en']],
+  session: [['checkoutStep', '3']],
+  cookies: [['sid', 'a8f3c2e91b', { Domain: '.example.com', Path: '/', Expires: 'Session', HttpOnly: '✓', Secure: '✓', SameSite: 'Lax' }],
+            ['_ga', 'GA1.2.1234567890.1702890000', { Domain: '.example.com', Path: '/', Expires: '2027-12-18', HttpOnly: '', Secure: '', SameSite: '' }],
+            ['consent', 'analytics=0', { Domain: 'shop.example.com', Path: '/', Expires: '2027-06-18', HttpOnly: '', Secure: '✓', SameSite: 'Strict' }]],
+};
+const names = { local: 'Local storage', session: 'Session storage', cookies: 'Cookies' };
+let grp = 'local';
+$$('.grp button').forEach(b => { const n = store[b.dataset.g].length; b.setAttribute('aria-label', `${names[b.dataset.g]}, ${n} ${n === 1 ? 'item' : 'items'}`); b.title = names[b.dataset.g]; });
+function renderStore() {
+  appTable.setAttribute('aria-label', names[grp]);
+  appTable.querySelector('th').textContent = grp === 'cookies' ? 'Name' : 'Key';
+  appRows.innerHTML = store[grp].map(([k, val], i) => `<tr data-k="${i}" tabindex="${i ? -1 : 0}" aria-selected="false" title="${esc(k)}"><td>${esc(k)}</td><td class="x">${esc(val)}</td></tr>`).join('')
+    || '<tr><td colspan="2" class="empty">No entries</td></tr>';
+  appSplit.classList.remove('open');
+}
+function renderVal(i) {
+  const [k, val, attrs] = store[grp][i];
+  valKey.textContent = k; valKey.title = k;
+  // cookie attributes go here instead of extra table columns, so the table never needs to scroll sideways
+  valBody.innerHTML = bodyView(val) + (attrs ? `<h3>Attributes</h3><dl class="kv">${Object.entries(attrs).map(([a, x]) => `<dt>${a}</dt><dd>${esc(x || '—')}</dd>`).join('')}</dl>` : '');
+  wireTree(valBody);
+}
+$$('.grp button').forEach(b => b.onclick = () => { grp = b.dataset.g; $$('.grp button').forEach(x => x.setAttribute('aria-pressed', x === b)); renderStore(); });
+rowsNav(appRows, appSplit, renderVal);
+closeVal.onclick = () => close(appSplit, appRows);
+
+/* mockup-only theme switch */
+$$('.modes button').forEach(b => b.onclick = () => { document.documentElement.dataset.mode = b.dataset.m; $$('.modes button').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+
+paint(document);
+renderRecs(); renderStore();
+apiRows.querySelector('tr').click();
+</script>
+</body>
+</html>

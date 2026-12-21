@@ -42,12 +42,10 @@ export function setupLayout() {
   }
 
   $('dockCollapse').append(icon('dockIn'));
-  $('dockClose').append(icon('x'));
   $('dockExpand').append(icon('dockOut'));
   toolsBtn.addEventListener('click', () => setDock(root.dataset.dock === 'closed' ? 'open' : 'closed'));
   $('dockCollapse').addEventListener('click', () => { setDock('collapsed'); $('dockExpand').focus(); });
   $('dockExpand').addEventListener('click', () => { setDock('open'); $('dockCollapse').focus(); });
-  $('dockClose').addEventListener('click', () => { setDock('closed'); toolsBtn.focus(); });
 
   const savedWidth = () => Number(read(KEYS.width)) || DOCK_DEF;
   const maxWidth = () => Math.max(DOCK_MIN, Math.min(DOCK_MAX, root.clientWidth - $('side').offsetWidth - STAGE_MIN));

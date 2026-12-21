@@ -68,11 +68,16 @@ export function renameDialog(meta) {
 }
 
 // folders: the folder store ({ list, add }) from ../lib/folder-store.js.
-export async function moveDialog(meta, folders) {
+// `target` is one recording or an array of them (then the radios start unchosen unless they share a folder).
+export async function moveDialog(target, folders) {
+  const targets = [].concat(target);
+  const meta = targets[0];
   const metas = await store.list();
   const names = folderList(await folders.list(), metas);
   const counts = folderCounts(metas, names);
-  const current = names.find(n => meta.folder && folderKey(n) === folderKey(meta.folder)) ?? '';
+  const folderOf = m => names.find(n => m.folder && folderKey(n) === folderKey(m.folder)) ?? '';
+  const same = targets.every(m => folderOf(m) === folderOf(meta));
+  const current = same ? folderOf(meta) : null;
   const radio = value => el('input', { type: 'radio', name: 'mv', value, checked: value === current });
   const opts = [['', 'No folder'], ...names.map(n => [n, n])].map(([value, label]) =>
     el('label', { class: 'mv-opt' }, radio(value), el('span', { class: 'mv-name' }, label), value ? el('span', { class: 'cnt' }, String(counts.byFolder[value])) : null));
@@ -90,13 +95,14 @@ export async function moveDialog(meta, folders) {
         else if (res.error === 'exists') to = names.find(n => folderKey(n) === folderKey(f.input.value));
         else return f.fail("Name can't be empty");
       } else to = list.querySelector('input:checked')?.value ?? current;
-      if (folderKey(to) === folderKey(current)) return done(null);
-      try { await store.finish(meta.id, { folder: to || null }); } catch (err) { return f.fail(`Move failed: ${err?.message || err}`); }
+      if (to == null) return f.fail('Pick a folder');
+      if (current !== null && folderKey(to) === folderKey(current)) return done(null);
+      try { for (const m of targets) await store.finish(m.id, { folder: to || null }); } catch (err) { return f.fail(`Move failed: ${err?.message || err}`); }
       toast(to ? `Moved to ${to}` : 'Removed from folder');
       done('moved');
     };
     f.input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-    box.append(el('h2', {}, 'Move to folder'), el('div', { class: 'mv-rec', title: meta.name }, meta.name), list,
+    box.append(el('h2', {}, 'Move to folder'), el('div', { class: 'mv-rec', title: meta.name }, targets.length > 1 ? `${targets.length} recordings` : meta.name), list,
       el('label', { class: 'fld-lbl', for: 'mvNew' }, 'Or create a new folder'), Object.assign(f.input, { id: 'mvNew' }), f.err,
       actionsRow(cancelBtn(done), el('button', { type: 'button', class: 'btn-primary', onclick: go }, 'Move')));
   }, () => document.querySelector('.mv-list input:checked')?.focus());
@@ -114,4 +120,21 @@ export function deleteDialog(meta) {
       toast('Recording deleted');
       done('deleted');
     } }, 'Delete'))));
+}
+
+// Deletes several recordings after one question; resolves 'deleted' when any went.
+export function deleteManyDialog(metas) {
+  return modal((box, done) => box.append(
+    el('h2', {}, `Delete ${metas.length} recordings?`),
+    el('p', { class: 'dlg-text' }, 'They will be removed from this browser. This can\'t be undone.'),
+    actionsRow(cancelBtn(done), el('button', { type: 'button', class: 'btn danger-fill', onclick: async e => {
+      e.currentTarget.disabled = true;
+      let gone = 0;
+      for (const m of metas) {
+        const res = await chrome.runtime.sendMessage({ type: 'deleteRecording', id: m.id }).catch(() => null);
+        if (res?.ok) gone++;
+      }
+      toast(gone === metas.length ? `${gone} recordings deleted` : `${gone} of ${metas.length} deleted`);
+      done(gone ? 'deleted' : null);
+    } }, 'Delete all'))));
 }

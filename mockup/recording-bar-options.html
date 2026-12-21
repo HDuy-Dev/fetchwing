@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Countdown and recording bar options</title>
+<style>
+:root { --bg:#0b1018; --surface:#151d2b; --surface-2:#1b2536; --divider:#2a3648; --text:#e6ebf2; --muted:#a3afc2; --faint:#7d8aa0; --accent:#2dd4bf; --err:#ef4444; --ok:#4ade80; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 13px/1.45 Inter, -apple-system, "Segoe UI", sans-serif; }
+h1 { margin: 0 0 4px; font-size: 16px; }
+.lead { margin: 0 0 20px; color: var(--muted); max-width: 780px; }
+.opt { margin-bottom: 36px; }
+.opt h2 { margin: 0 0 2px; font-size: 14px; }
+.opt h2 .tag { margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: var(--accent); color: #0f1520; font-size: 11px; font-weight: 700; }
+.opt > p { margin: 0 0 10px; color: var(--muted); max-width: 780px; }
+.row { display: flex; gap: 14px; flex-wrap: wrap; }
+.frame { position: relative; width: 340px; height: 210px; border-radius: 10px; overflow: hidden; border: 1px solid var(--divider); background: #fff; color: #111827; }
+.frame .cap { position: absolute; left: 8px; top: 6px; z-index: 0; font: 600 10px system-ui; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; }
+.page { position: absolute; inset: 0; padding: 26px 18px 0; }
+.page i { display: block; height: 10px; border-radius: 5px; background: #e5e7eb; margin-bottom: 8px; }
+.page i.h { width: 50%; height: 16px; background: #d1d5db; margin-bottom: 14px; }
+.page .blk { height: 56px; border-radius: 8px; background: #eef2ff; margin: 12px 0; }
+.sys { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); flex-shrink: 0; animation: p 1.4s ease-in-out infinite; }
+@keyframes p { 50% { opacity: .35; } }
+.stop { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 99px; background: var(--err); color: #fff; font: 600 12px system-ui; }
+.tm { font: 600 13px ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+/* 1 · quiet corner */
+.c1-count { position: absolute; right: 12px; top: 12px; display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border-radius: 14px; background: #0f172a; color: #f8fafc; box-shadow: 0 8px 24px rgba(0,0,0,.3); font: 600 12px system-ui; }
+.c1-count .n { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #1e293b; color: #fbbf24; font: 700 16px ui-monospace, monospace; }
+.c1-count small { display: block; color: #94a3b8; font-weight: 400; font-size: 11px; }
+.c1-bar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; border-radius: 99px; background: #0f172a; color: #f8fafc; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.c1-bar .stop { padding: 5px 10px; }
+.c1-saved { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 99px; background: #0f172a; color: #f8fafc; font: 500 12px system-ui; white-space: nowrap; }
+.c1-saved b { color: var(--ok); }
+.c1-saved .go { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 99px; background: #14b8a6; color: #042f2e; font-weight: 700; }
+
+/* 2 · centre ring + live bar */
+.veil { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(15,23,42,.6); }
+.ring { position: relative; width: 104px; height: 104px; display: grid; place-items: center; border-radius: 50%; background: rgba(15,23,42,.92); color: #fff; box-shadow: 0 16px 40px rgba(0,0,0,.35); }
+.ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.ring .n { font: 700 44px/1 system-ui; font-variant-numeric: tabular-nums; }
+.ring .h { position: absolute; bottom: -26px; color: #e2e8f0; font: 500 11px system-ui; white-space: nowrap; }
+.c2-bar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 12px; background: #0f172a; color: #f8fafc; box-shadow: 0 8px 24px rgba(0,0,0,.3); font: 500 12px system-ui; white-space: nowrap; }
+.c2-bar .sep { width: 1px; height: 18px; background: #334155; }
+.c2-bar .stat { color: #cbd5e1; } .c2-bar .stat b { color: #f8fafc; } .c2-bar .stat.bad b { color: #f87171; }
+.c2-card { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: 290px; display: grid; grid-template-columns: 86px 1fr; gap: 10px; padding: 10px; border-radius: 14px; background: #0f172a; color: #f8fafc; box-shadow: 0 8px 24px rgba(0,0,0,.3); font: 500 12px system-ui; }
+.c2-card .th { aspect-ratio: 16/9; border-radius: 6px; background: linear-gradient(135deg,#3b82f6,#1e3a8a); position: relative; }
+.c2-card .th i { position: absolute; right: 3px; bottom: 3px; padding: 0 4px; border-radius: 4px; background: rgba(0,0,0,.7); font: 10px ui-monospace, monospace; font-style: normal; }
+.c2-card b { display: block; font-size: 13px; } .c2-card small { color: #94a3b8; }
+.c2-card .btns { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; }
+.c2-card button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 99px; background: #1e293b; font-weight: 600; }
+.c2-card button.go { background: #14b8a6; color: #042f2e; }
+
+/* 3 · corner widget */
+.w { position: absolute; right: 12px; bottom: 12px; width: 168px; border-radius: 14px; background: #0f172a; color: #f8fafc; box-shadow: 0 10px 28px rgba(0,0,0,.35); font: 500 12px system-ui; overflow: hidden; }
+.w .top { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; color: #cbd5e1; }
+.w .big { padding: 0 12px 8px; font: 700 30px/1.1 ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.w .big.warn { color: #fbbf24; }
+.w .foot { display: flex; gap: 6px; padding: 0 8px 8px; }
+.w .foot button { all: unset; flex: 1; text-align: center; cursor: pointer; padding: 7px 0; border-radius: 8px; background: #1e293b; font-weight: 600; }
+.w .foot button.s { background: var(--err); color: #fff; }
+.w .foot button.go { background: #14b8a6; color: #042f2e; }
+.w .prog { height: 3px; background: #1e293b; } .w .prog i { display: block; height: 100%; width: 66%; background: #fbbf24; }
+.w .ok { color: var(--ok); font-weight: 700; }
+.note { margin: 8px 0 0; color: var(--faint); font-size: 12px; max-width: 780px; }
+</style>
+</head>
+<body>
+<h1>Tab recording: countdown, bar and "saved" card</h1>
+<p class="lead">Three ways to design the three moments a user sees on the recorded page: the 3-2-1 before it starts, the bar while it records, and the card when it ends. All three keep Stop reachable by keyboard and respect reduced motion.</p>
+
+<!-- OPTION 1 -->
+<section class="opt">
+  <h2>1 · Quiet <span class="tag">least intrusive</span></h2>
+  <p>No veil over the page: the countdown is a small chip in the corner, so the page stays visible and clickable until recording starts. The bar is a slim pill, the saved message is the same pill turning into a confirmation.</p>
+  <div class="row sys">
+    <div class="frame"><span class="cap">Countdown</span><div class="page"><i class="h"></i><i></i><i></i><div class="blk"></div><i></i></div>
+      <div class="c1-count"><span class="n">3</span><span>Recording starts<small>Esc to cancel</small></span></div></div>
+    <div class="frame"><span class="cap">Recording</span><div class="page"><i class="h"></i><i></i><i></i><div class="blk"></div><i></i></div>
+      <div class="c1-bar"><span class="dot"></span><span class="tm">0:42</span><button class="stop" type="button">Stop</button></div></div>
+    <div class="frame"><span class="cap">Saved</span><div class="page"><i class="h"></i><i></i><i></i><div class="blk"></div><i></i></div>
+      <div class="c1-saved"><b>✓ Saved</b><span>All recordings</span><button class="go" type="button">View</button></div></div>
+  </div>
+</section>
+
+<!-- OPTION 2 -->
+<section class="opt">
+  <h2>2 · Focus + live <span class="tag">recommended</span></h2>
+  <p>A dimmed page and a big ring that empties over three seconds make the start unmistakable. While recording, the bar shows live counters (requests and errors captured), so the user knows it is working. The saved card carries a thumbnail.</p>
+  <div class="row sys">
+    <div class="frame"><span class="cap">Countdown</span><div class="page"><i class="h"></i><i></i><i></i><div class="blk"></div><i></i></div>
+      <div class="veil"><div class="ring"><svg viewBox="0 0 104 104"><circle cx="52" cy="52" r="48" fill="none" stroke="#1e293b" stroke-width="5"/><circle cx="52" cy="52" r="48" fill="none" stroke="#14b8a6" stroke-width="5" stroke-linecap="round" stroke-dasharray="301" stroke-dashoffset="100"/></svg><span class="n">2</span><span class="h">Get ready · Esc to cancel</span></div></div></div>
+    <div class="frame"><span class="cap">Recording</span><div class="page"><i class="h"></i><i></i><i></i><div class="blk"></div><i></i></div>
+      <div class="c2-bar"><span class="dot"></span><span class="tm">1:08</span><span class="sep"></span><span class="stat"><b>24</b> requests</span><span class="stat bad"><b>2</b> errors</span><button class="stop" type="button">Stop</button></div></div>
+    <div class="frame"><span class="cap">Saved</span><div class="page"><i class="h"></i><i></i><i></i><div class="blk"></div><i></i></div>
+      <div class="c2-card"><div class="th"><i>1:08</i></div><div><b>Recording saved</b><small>In All recordings</small></div><div class="btns"><button type="button">Close</button><button class="go" type="button">View recording</button></div></div></div>
+  </div>
+</section>
+
+<!-- OPTION 3 -->
+<section class="opt">
+  <h2>3 · Corner widget</h2>
+  <p>One small widget in the bottom-right corner that changes content through all three moments, so the eye never has to find a new place. Big timer, one clear button each time. Out of the way of page content that sits in the centre.</p>
+  <div class="row sys">
+    <div class="frame"><span class="cap">Countdown</span><div class="page"><i class="h"></i><i></i><i></i><div class="blk"></div><i></i></div>
+      <div class="w"><div class="top"><span class="dot" style="background:#fbbf24"></span>Starting in</div><div class="big warn">0:02</div><div class="prog"><i></i></div><div class="foot"><button type="button">Cancel</button></div></div></div>
+    <div class="frame"><span class="cap">Recording</span><div class="page"><i class="h"></i><i></i><i></i><div class="blk"></div><i></i></div>
+      <div class="w"><div class="top"><span class="dot"></span>Recording</div><div class="big">1:08</div><div class="foot"><button class="s" type="button">Stop</button></div></div></div>
+    <div class="frame"><span class="cap">Saved</span><div class="page"><i class="h"></i><i></i><i></i><div class="blk"></div><i></i></div>
+      <div class="w"><div class="top"><span class="ok">✓ Saved</span></div><div class="big" style="font-size:13px;font-family:system-ui;color:#cbd5e1;font-weight:500">In All recordings</div><div class="foot"><button type="button">Close</button><button class="go" type="button">View</button></div></div></div>
+  </div>
+</section>
+<p class="note">Option 2 needs two small additions in the code: the ring is plain CSS, and the live counters come from the chunks the page already sends.</p>
+</body>
+</html>

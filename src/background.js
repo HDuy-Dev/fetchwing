@@ -15,6 +15,7 @@ import { createSyncer } from './lib/sync.js';
 import { openEditorTab } from './lib/editor-window.js';
 import { scriptRegistrations, nextSession, isRecordingSender, startAllowed, chunkTarget, chunkReply, endedRecord } from './lib/recording-session.js';
 import { openRecordingStore } from './lib/recording-store.js';
+import { thumbOf } from './lib/thumbnail.js';
 import { injectCountdown } from './lib/countdown-overlay.js';
 import { packRecording } from './lib/recording.js';
 
@@ -134,6 +135,98 @@ async function syncContentScripts() {
   if (regs.length) await chrome.scripting.registerContentScripts(regs);
 }
 
+// ---------- Desktop recording (offscreen document) ----------
+// The recorder lives in an offscreen document (src/recordings/offscreen.js) so it outlasts the popup and
+// every page. State for the page bar is kept in storage.session under desktopRec: { stage, ... }.
+const OFFSCREEN_URL = 'src/recordings/offscreen.html';
+const PICK_ALARM = 'fw-desktop-pick';
+const CLEAR_ALARM = 'fw-desktop-clear';
+const PICK_TIMEOUT_MS = 45000;
+const DESK_BUSY = ['pick', 'ready', 'rec', 'saving'];
+
+const getDesk = async () => (await chrome.storage.session.get('desktopRec')).desktopRec ?? null;
+const setDesk = state => (state ? chrome.storage.session.set({ desktopRec: { ...state, updatedAt: Date.now() } }) : chrome.storage.session.remove('desktopRec'));
+const hasOffscreen = async () => (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length > 0;
+const closeOffscreen = async () => { if (await hasOffscreen()) await chrome.offscreen.closeDocument().catch(() => {}); };
+
+// The bar goes on the page the user is looking at (Chrome often switches to the shared tab). Tabs the
+// extension has no access to simply get no bar; the popup still shows the recording and its Stop.
+async function injectDeskBar() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab?.id) await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/content/desk-bar.js'] });
+  } catch { /* no access to this page */ }
+}
+// The bar must follow the user: a new tab, a page that finished loading, another window.
+const deskBusy = async () => DESK_BUSY.includes((await getDesk())?.stage);
+chrome.tabs.onActivated.addListener(async () => { if (await deskBusy()) injectDeskBar(); });
+chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => { if (change.status === 'complete' && tab.active && (await deskBusy())) injectDeskBar(); });
+chrome.windows.onFocusChanged.addListener(async id => { if (id !== chrome.windows.WINDOW_ID_NONE && (await deskBusy())) injectDeskBar(); });
+
+async function startDesktop(folder, link = null) {
+  const cur = await getDesk();
+  if (cur && DESK_BUSY.includes(cur.stage) && (await hasOffscreen())) return { ok: false, error: 'A desktop recording is already running' };
+  if (!(await hasOffscreen())) await chrome.offscreen.createDocument({ url: OFFSCREEN_URL, reasons: ['DISPLAY_MEDIA'], justification: 'Record the screen, window or tab the user picks' });
+  await chrome.alarms.clear(CLEAR_ALARM);
+  await chrome.storage.session.set({ desktopLink: /^https?:/.test(originOf(link?.url) ?? '') ? { tabId: link.tabId, url: link.url } : null });
+  await setDesk({ stage: 'pick' });
+  await chrome.alarms.create(PICK_ALARM, { when: Date.now() + PICK_TIMEOUT_MS });
+  chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreenStart', folder: folder ?? null }).catch(() => {});
+  injectDeskBar();
+  return { ok: true };
+}
+
+// A desktop recording also records the page it was started from, so the viewer can show DevTools beside
+// the video. That page recording is part of the video (partOf): hidden from the library, removed with it.
+async function onDeskStage(stage) {
+  if (stage.stage !== 'pick') await chrome.alarms.clear(PICK_ALARM);
+  const { desktopLink: link } = await chrome.storage.session.get('desktopLink');
+  if (stage.stage === 'rec' && link && !link.tried) {
+    await chrome.storage.session.set({ desktopLink: { ...link, tried: true } });
+    const res = await startRecording(link.tabId, link.url, { partOf: stage.id }).catch(() => null);
+    await chrome.storage.session.set({ desktopLink: { ...link, tried: true, tabRecId: res?.ok ? res.id : null } });
+  }
+  if (['saving', 'saved', 'error'].includes(stage.stage) && link?.tabRecId) {
+    const session = await getSession();
+    if (session?.id === link.tabRecId) await stopRecording();
+    if (stage.stage === 'saved') await recordings.finish(stage.id, { tab: link.tabRecId }).catch(() => {});
+    if (stage.stage === 'error') await recordings.remove(link.tabRecId).catch(() => {});
+    if (stage.stage !== 'saving') await chrome.storage.session.remove('desktopLink');
+  }
+  if (stage.stage === 'saved') {
+    // Lets the page's saved card ask for the summary and open the recording (same check as tab recordings).
+    await chrome.storage.session.set({ recordingEnded: { id: stage.id, tabId: null, origins: [], stopReason: null, at: Date.now() } });
+  }
+  await setDesk(stage);
+  if (stage.stage === 'ready' || stage.stage === 'rec') injectDeskBar();
+  if (stage.stage === 'saved' || stage.stage === 'error') {
+    await closeOffscreen();
+    await chrome.alarms.create(CLEAR_ALARM, { when: Date.now() + 35000 });
+  }
+}
+
+// The "saved" card is done with (viewed or closed): drop it from every page now, not when its timer runs out.
+async function dismissSaved(id) {
+  const st = await getDesk();
+  if (st?.stage !== 'saved' || st.id !== id) return;
+  await chrome.alarms.clear(CLEAR_ALARM);
+  await setDesk(null);
+}
+
+async function stopDesktop() {
+  if (await hasOffscreen()) chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreenStop' }).catch(() => {});
+  else await setDesk(null);
+  return { ok: true };
+}
+
+chrome.alarms.onAlarm.addListener(async alarm => {
+  if (alarm.name === CLEAR_ALARM) await setDesk(null);
+  if (alarm.name === PICK_ALARM && (await getDesk())?.stage === 'pick') {
+    await closeOffscreen(); // closing the document also dismisses Chrome's dialog
+    await onDeskStage({ stage: 'error', message: 'Nothing was chosen to share, so nothing was recorded.' });
+  }
+});
+
 // ---------- Recording ----------
 
 const recordings = openRecordingStore();
@@ -159,10 +252,23 @@ const setRecBadge = tabId => setTabBadge(tabId, 'REC', REC_BADGE_COLOR);
 // Until the reloaded page says hello, the recording has not really started.
 const setSessionBadge = session => (session.live ? setRecBadge(session.tabId) : setTabBadge(session.tabId, '…', STARTING_BADGE_COLOR));
 
+// A picture of the tab as it is when the recording ends; only when that tab is the one on screen.
+async function tabThumb(session, stopReason) {
+  if (stopReason === 'tab-closed') return null;
+  try {
+    const tab = await chrome.tabs.get(session.tabId);
+    if (!tab.active) return null;
+    const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 60 });
+    const bmp = await createImageBitmap(await (await fetch(shot)).blob());
+    return await thumbOf(bmp, bmp.width, bmp.height);
+  } catch { return null; } // no permission or tab gone: the library shows the letter placeholder
+}
+
 // Call inside enqueue. stopReason null means the user pressed Stop.
 async function endRecording(session, stopReason) {
   const at = Date.now();
-  await recordings.finish(session.id, { endedAt: at, stopReason, bytes: session.bytes });
+  const thumb = await tabThumb(session, stopReason);
+  await recordings.finish(session.id, { endedAt: at, stopReason, bytes: session.bytes, ...(thumb && { thumb }) });
   await chrome.storage.session.set({ recordingEnded: endedRecord(session, stopReason, at) });
   await chrome.storage.session.remove('recording');
   await syncContentScripts();
@@ -199,8 +305,23 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   });
 });
 
+// Starts recording on the page as it is, without a reload: the same scripts a reload would run, injected
+// now. The recording then holds the page from this moment (requests made earlier are not in it). A page
+// that already ran Fetchwing's scripts (mocks enabled there) has told them "not recording" for good, so
+// that one is reloaded instead. Returns false when a reload is needed.
+async function injectIntoLivePage(tabId) {
+  try {
+    const seen = async world => (await chrome.scripting.executeScript({ target: { tabId }, world, func: () => Boolean(window.__fetchwingBridge || window.__fetchwingRuntime) }))[0]?.result;
+    if (await seen('ISOLATED') || await seen('MAIN')) return false;
+    const target = { tabId, allFrames: true };
+    await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['src/content/mock-main.js'] });
+    await chrome.scripting.executeScript({ target, files: ['src/content/recorder.js', 'src/content/mock-bridge.js', 'src/content/rec-bar.js'] });
+    return true;
+  } catch { return false; }
+}
+
 // Needs host permission on the tab's origin.
-async function startRecording(tabId, url) {
+async function startRecording(tabId, url, { partOf = null } = {}) {
   const origin = originOf(url);
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   // Content script match patterns only take http(s) here.
@@ -211,13 +332,13 @@ async function startRecording(tabId, url) {
   await enqueue(async () => {
     const old = await getSession();
     if (old) await endRecording(old, null);
-    await recordings.create({ id, name: `${tab.title || origin} ${new Date(startedAt).toLocaleString()}`, origin, startedAt, endedAt: null, stopReason: null,
+    await recordings.create({ id, name: `${tab.title || origin} ${new Date(startedAt).toLocaleString()}`, origin, startedAt, endedAt: null, stopReason: null, ...(partOf && { partOf }),
       env: { url: tab.url, userAgent: navigator.userAgent, language: navigator.language, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, viewport: [tab.width, tab.height] } });
-    await chrome.storage.session.set({ recording: { id, tabId, origins: [origin], startedAt, bytes: 0, stopReason: null, live: false } });
+    await chrome.storage.session.set({ recording: { id, tabId, origins: [origin], startedAt, bytes: 0, stopReason: null, live: false, ...(partOf && { partOf }) } });
     await syncContentScripts();
   });
   await setTabBadge(tabId, '…', STARTING_BADGE_COLOR);
-  await chrome.tabs.reload(tabId);
+  if (!(await injectIntoLivePage(tabId))) await chrome.tabs.reload(tabId);
   return { ok: true, id };
 }
 
@@ -238,11 +359,13 @@ async function addRecordingOrigin(rawOrigin) {
 // leaves what it wanted in pendingRecord and the grant itself finishes the job here.
 chrome.permissions.onAdded.addListener(async ({ origins = [] }) => {
   const { pendingRecord: pending } = await chrome.storage.session.get('pendingRecord');
-  if (!pending || !origins.includes(`${pending.origin}/*`)) return;
+  // `all`: the whole-web grant a desktop recording asks for, so its bar can show on every page.
+  if (!pending || !(origins.includes(`${pending.origin}/*`) || (pending.all && origins.includes('https://*/*')))) return;
   await chrome.storage.session.remove('pendingRecord');
   if (Date.now() - pending.at > PENDING_RECORD_MS) return;
   // The page counts down, then sends startRecording itself.
   if (pending.kind === 'start') await injectCountdown(pending.tabId, pending.url).catch(() => startRecording(pending.tabId, pending.url));
+  else if (pending.kind === 'desktop') await startDesktop(null, pending.tabId ? { tabId: pending.tabId, url: pending.url } : null);
   else if (pending.kind === 'addOrigin') await addRecordingOrigin(pending.origin);
 });
 
@@ -410,6 +533,37 @@ async function handle(msg, sender) {
       if (fromPage(sender) && !isRecordingSender(await getSession(), sender)) return { ok: false, error: 'Not allowed' };
       await stopRecording();
       return { ok: true };
+    case 'recordingSummary': {
+      // For the page's "saved" card: only the recording that just ended.
+      if (fromPage(sender) && (await getEnded())?.id !== msg.id) return { ok: false };
+      const m = await recordings.meta(msg.id);
+      return m ? { ok: true, name: m.name, thumb: m.thumb ?? null, ms: m.endedAt ? m.endedAt - m.startedAt : null } : { ok: false };
+    }
+    case 'desktopStart':
+      if (fromPage(sender)) return { ok: false, error: 'Not allowed' };
+      return startDesktop(msg.folder, msg.link);
+    case 'desktopStop':
+      return stopDesktop();
+    case 'desktopDismiss':
+      await dismissSaved(msg.id);
+      return { ok: true };
+    case 'desktopPause':
+      chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreenPause', paused: Boolean(msg.paused) }).catch(() => {});
+      return { ok: true };
+    case 'desktopState':
+      return { state: await getDesk() };
+    case 'deskStage': {
+      if (fromPage(sender)) return { ok: false };
+      const { type, ...stage } = msg;
+      await onDeskStage(stage);
+      return { ok: true };
+    }
+    case 'openRecording':
+      // From the bar's "saved" card: only the recording that just ended.
+      if (fromPage(sender) && (await getEnded())?.id !== msg.id) return { ok: false, error: 'Not allowed' };
+      await dismissSaved(msg.id);
+      await chrome.tabs.create({ url: chrome.runtime.getURL(`src/recordings/viewer.html?id=${encodeURIComponent(msg.id)}`) });
+      return { ok: true };
     case 'recordingState':
       return { session: await getSession(), ended: await getEnded() };
     case 'recHello': {
@@ -446,7 +600,11 @@ async function handle(msg, sender) {
       const found = await recordings.load(msg.id);
       return found ? { ok: true, recording: packRecording(found.meta, found.chunks) } : { ok: false, error: 'Recording not found' };
     }
-    case 'deleteRecording':
+    case 'deleteRecording': {
+      // From the bar's "saved" card: only the recording that just ended.
+      if (fromPage(sender) && (await getEnded())?.id !== msg.id) return { ok: false, error: 'Not allowed' };
+      const linked = (await recordings.meta(msg.id))?.tab;
+      if (linked) await recordings.remove(linked);
       if ((await getSession())?.id === msg.id) await stopRecording();
       await enqueue(async () => {
         // Its late chunks would otherwise land under a deleted id.
@@ -454,6 +612,7 @@ async function handle(msg, sender) {
         await recordings.remove(msg.id);
       });
       return { ok: true };
+    }
     default:
       return { ok: false, error: 'unknown_message' };
   }

@@ -41,7 +41,8 @@
     "identity",
     "alarms",
     "activeTab",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "offscreen"
   ],
   "host_permissions": [
     "https://www.googleapis.com/*",

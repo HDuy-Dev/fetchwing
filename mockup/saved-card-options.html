@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Recording saved: 3 options</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: #e9edf3; color: #0f172a; }
+  h1 { margin: 0 0 4px; font-size: 20px; } .lead { margin: 0 0 24px; color: #475569; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 24px; }
+  .stage { position: relative; height: 380px; border-radius: 14px; overflow: hidden; padding: 18px; background: #fff; border: 1px solid #d5dbe6; }
+  .stage h2 { margin: 0 0 4px; font-size: 13px; color: #64748b; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .stage p.d { margin: 0; color: #64748b; font-size: 12px; max-width: 330px; }
+  .fake { position: absolute; left: 18px; right: 18px; top: 84px; height: 14px; border-radius: 4px; background: #eef1f6; box-shadow: 0 26px 0 #eef1f6, 0 52px 0 #eef1f6; }
+  .at { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; max-width: calc(100% - 24px); }
+  .thumb { position: relative; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; background: linear-gradient(135deg, #7dd3fc, #1e3a8a); }
+  .thumb i { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 5px; background: rgba(0,0,0,.72); color: #fff; font: 11px ui-monospace, monospace; font-style: normal; }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  button { all: unset; cursor: pointer; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .card { background: #0f172a; color: #f8fafc; box-shadow: 0 10px 28px rgba(0,0,0,.3); }
+  b { display: block; font-size: 14px; } small { color: #94a3b8; font-size: 12px; }
+  .primary { background: #14b8a6; color: #042f2e; font-weight: 700; }
+  .ghost { background: #1e293b; font-weight: 600; }
+  .danger { color: #fca5a5; }
+
+  /* A: compact horizontal strip, actions as one row of equal buttons */
+  .a { display: flex; align-items: center; gap: 12px; width: 372px; padding: 10px; border-radius: 14px; }
+  .a .thumb { width: 92px; flex-shrink: 0; }
+  .a .tx { flex: 1; min-width: 0; }
+  .a .acts { display: flex; gap: 6px; margin-top: 8px; }
+  .a .acts button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; font-size: 12px; }
+  .a .acts .primary { flex: 1; justify-content: center; }
+  .a .acts .sq { width: 30px; padding: 0; justify-content: center; }
+  .a .acts .sq:hover { background: #3b1d24; color: #fecaca; }
+
+  /* B: thumbnail on top, full width, quiet icon actions in the corner */
+  .b { width: 300px; padding: 8px; border-radius: 16px; }
+  .b .thumb { border-radius: 10px; }
+  .b .top { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+  .b .top button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: rgba(15,23,42,.72); color: #fff; backdrop-filter: blur(4px); }
+  .b .top button:hover { background: rgba(15,23,42,.92); }
+  .b .top .del:hover { color: #fca5a5; }
+  .b .row { display: flex; align-items: center; gap: 10px; padding: 10px 6px 4px; }
+  .b .row .tx { flex: 1; min-width: 0; }
+  .b .row .primary { height: 34px; padding: 0 16px; border-radius: 999px; }
+
+  /* C: slim pill, status first, thumbnail small, text actions */
+  .c { display: flex; align-items: center; gap: 10px; width: max-content; padding: 8px 8px 8px 10px; border-radius: 999px; }
+  .c .check { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #14b8a6; color: #042f2e; }
+  .c .check svg { width: 14px; height: 14px; stroke-width: 3; }
+  .c .thumb { width: 52px; border-radius: 6px; }
+  .c .tx { white-space: nowrap; }
+  .c .tx b { font-size: 13px; }
+  .c .sep { width: 1px; height: 22px; background: #334155; }
+  .c button { height: 32px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; }
+  .c .del { padding: 0 10px; } .c .del:hover { background: #3b1d24; }
+</style>
+<h1>Recording saved: 3 options</h1>
+<p class="lead">Delete is one click, no confirmation. Each card sits at the bottom of the page the user is on.</p>
+
+<div class="grid">
+  <section class="stage"><h2>A · Strip</h2><p class="d">Small thumbnail and text on one line; View is the wide button, Delete and Close are icons.</p><div class="fake"></div>
+    <div class="card a at" role="dialog" aria-label="Recording saved">
+      <div class="thumb"><i>0:35</i></div>
+      <div class="tx"><b>Recording saved</b><small>In All recordings</small>
+        <div class="acts">
+          <button class="primary" type="button">View recording</button>
+          <button class="ghost sq danger" type="button" aria-label="Delete recording" title="Delete"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+          <button class="ghost sq" type="button" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div></div>
+    </div></section>
+
+  <section class="stage"><h2>B · Preview on top</h2><p class="d">Large preview like a video card. Delete and Close are small icons over the preview.</p><div class="fake"></div>
+    <div class="card b at" role="dialog" aria-label="Recording saved">
+      <div class="thumb"><i>0:35</i>
+        <div class="top">
+          <button class="del" type="button" aria-label="Delete recording" title="Delete"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+          <button type="button" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div></div>
+      <div class="row"><div class="tx"><b>Recording saved</b><small>In All recordings</small></div><button class="primary" type="button">View</button></div>
+    </div></section>
+
+  <section class="stage"><h2>C · Pill</h2><p class="d">Matches the recording bar: one slim pill with a check, tiny preview and text actions.</p><div class="fake"></div>
+    <div class="card c at" role="dialog" aria-label="Recording saved">
+      <span class="check"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg></span>
+      <div class="thumb"><i style="display:none"></i></div>
+      <div class="tx"><b>Saved · 0:35</b><small>All recordings</small></div>
+      <span class="sep"></span>
+      <button class="primary" type="button">View</button>
+      <button class="del danger" type="button" aria-label="Delete recording">Delete</button>
+      <button class="ghost" type="button" aria-label="Close" style="padding:0 9px"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div></section>
+</div>
+</html>

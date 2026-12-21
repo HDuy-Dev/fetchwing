@@ -6,20 +6,17 @@ document.documentElement.dataset.mode = resolveMode(savedMode);
 
 import { Replayer } from '../vendor/rrweb-replay.js';
 import { openRecordingStore, saveRecording } from '../lib/recording-store.js';
-import { packRecording, encodeRecording, decodeRecording, markers, summarize, describeAgent, interactionSteps, fileName } from '../lib/recording.js';
-import { el, icon, toast, openDialog, hasFiles } from '../panel/ui.js';
+import { packRecording, encodeRecording, decodeRecording, markers, summarize, describeAgent, fileName } from '../lib/recording.js';
+import { el, icon, toast, openDialog, hasFiles, showMenu } from '../panel/ui.js';
 import { createInspector } from './inspector.js';
 import { setupLayout } from './layout.js';
 import { mountHome } from './home.js';
-import { renameDialog, moveDialog, deleteDialog } from './actions.js';
+import { renameDialog, moveDialog, deleteDialog, deleteManyDialog } from './actions.js';
 import { createFolderStore } from '../lib/folder-store.js';
 import { nextAfterDelete, folderKey, folderList, relativeDate, thumbStyle, sourceLabel } from '../lib/library.js';
 import { playerKey } from '../lib/player-keys.js';
 import { videoTotal } from '../lib/video-recording.js';
 
-const LEAD_MS = 150; // the replay stops this long before a click or input, so the cue is up before it happens
-const FIRE_MS = 500;
-const WAIT_MS = 2500; // auto replay holds this long on each announced click or input
 const SKIP_MS = 10000;
 const SPEEDS = [0.5, 1, 1.5, 2, 4];
 
@@ -32,6 +29,8 @@ const playBtn = $('playBtn');
 const player = $('player');
 
 let metas = [];
+const picked = new Set(); // ids chosen in the library for a bulk move or delete
+let anchor = null; // the last row toggled: shift-click extends from here
 let currentId = null;
 let rec = null;
 let replayer = null;
@@ -43,12 +42,7 @@ let pos = 0; // offset when there is nothing to replay
 let size = { width: 0, height: 0 };
 let speed = 1;
 let playing = false;
-let quiet = false; // true while rrweb applies the events before a seek point
 let loadToken = 0;
-let steps = []; // recorded clicks and inputs, with off = ms from the replay's start
-let nextStep = 0; // the next step to announce
-let hold = null; // { timer, left } while the replay waits on an announced step
-let cue = null; // { box, count } the marked target
 let folderNames = [];
 const openGroups = new Set(); // open Library folder groups, by folder key ('' = No folder)
 let openedFor = null; // 'id\nfolder key' of the group last opened automatically
@@ -64,12 +58,8 @@ $('detLogo').append(icon('logo'));
 $('homeBtn').append(icon('home'));
 $('libBtn').append(icon('library'));
 $('toolsBtn').append(icon('code'));
-$('renameBtn').append(icon('edit'));
-$('moveBtn').append(icon('folder'));
-$('deleteBtn').append(icon('trash'));
-$('searchBtn').prepend(icon('search'));
-$('searchKbd').textContent = isMac ? '⌘ K' : 'Ctrl K';
-$('searchBtn').title = `Search all recordings (${isMac ? '⌘K' : 'Ctrl+K'})`;
+$('searchBtn').append(icon('search'));
+$('searchBtn').title = $('searchBtn').ariaLabel = `Search all recordings (${isMac ? '⌘K' : 'Ctrl+K'})`;
 $('newBtn').prepend(icon('plus'));
 $('seeMore').append(icon('chevronRight'));
 $('rwBtn').append(icon('back10'));
@@ -86,20 +76,65 @@ const durationOf = m => (m.endedAt ? m.endedAt - m.startedAt : durations.get(m.i
 
 // ---------- Library: playlist rows, by folder (or flat when there are no folders) ----------
 
+// Click toggles one row; shift-click takes every visible row between the anchor and this one.
+function pickRow(id, range) {
+  if (range && anchor && anchor !== id) {
+    const ids = [...$('recList').querySelectorAll('.lib-item')].map(n => n.dataset.id);
+    const [a, b] = [ids.indexOf(anchor), ids.indexOf(id)].sort((x, y) => x - y);
+    if (a >= 0) ids.slice(a, b + 1).forEach(i => picked.add(i));
+  } else if (picked.has(id)) picked.delete(id);
+  else picked.add(id);
+  anchor = id;
+  renderList();
+  $('recList').querySelector(`.lib-item[data-id="${CSS.escape(id)}"] .lib-check`)?.focus();
+}
+function clearPicked() { if (!picked.size) return; picked.clear(); anchor = null; renderList(); }
+const pickedMetas = () => metas.filter(m => picked.has(m.id));
+
 function row(m) {
   const { hue, initial } = thumbStyle(m.origin);
   const d = durationOf(m);
   const now = m.id === currentId;
-  return el('button', { type: 'button', class: 'lib-row', 'aria-current': String(now), title: m.name, onclick: () => { if (!now) select(m.id); } },
-    el('span', { class: 'lib-thumb', style: `--h:${hue}`, 'aria-hidden': 'true' }, el('span', { class: 'lib-initial' }, initial),
-      d === undefined ? null : el('span', { class: 'lib-dur' }, clock(d))),
-    el('span', { class: 'lib-info' },
-      el('b', {}, m.name),
-      el('span', {}, `${relativeDate(m.startedAt)} · ${sourceLabel(m)}`),
-      now ? el('span', { class: 'lib-now' }, 'Now playing') : null));
+  const kebab = el('button', { type: 'button', class: 'lib-kebab', 'aria-label': `Actions for ${m.name}`, title: 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    onclick: () => { const r = kebab.getBoundingClientRect(); recMenu(m, kebab, r.right - 190, r.bottom + 4); } }, icon('dots'));
+  const check = el('input', { type: 'checkbox', class: 'cbx lib-check', 'aria-label': `Select ${m.name}`, checked: picked.has(m.id),
+    onclick: e => { e.stopPropagation(); pickRow(m.id, e.shiftKey); } });
+  const open = el('button', { type: 'button', class: 'lib-row', 'aria-current': String(now), title: m.name,
+    // While anything is chosen a click chooses; ⌘/Ctrl/Shift-click always does.
+    onclick: e => { if (picked.size || e.metaKey || e.ctrlKey || e.shiftKey) pickRow(m.id, e.shiftKey); else if (!now) select(m.id); },
+    oncontextmenu: e => { e.preventDefault(); recMenu(m, kebab, e.clientX, e.clientY); } },
+  el('span', { class: 'lib-thumb', style: `--h:${hue}`, 'aria-hidden': 'true' }, m.thumb ? el('img', { src: m.thumb, alt: '' }) : el('span', { class: 'lib-initial' }, initial),
+    now ? null : el('span', { class: 'lib-play' }, icon('play')),
+    d === undefined ? null : el('span', { class: 'lib-dur' }, clock(d))),
+  el('span', { class: 'lib-info' },
+    el('b', {}, m.name),
+    el('span', {}, `${relativeDate(m.startedAt)} · ${sourceLabel(m)}`),
+    now ? el('span', { class: 'lib-now' }, 'Now playing') : null));
+  return el('div', { class: `lib-item${picked.has(m.id) ? ' picked' : ''}`, dataset: { id: m.id } }, open, check, kebab);
+}
+
+// The actions of one recording of the list; work on any row, not only the open one.
+function recMenu(m, kebab, x, y) {
+  kebab.setAttribute('aria-expanded', 'true');
+  showMenu(x, y, [
+    { label: 'Rename', icon: 'edit', action: async () => { if (await renameDialog(m)) await refreshList(); } },
+    { label: 'Move to folder…', icon: 'folder', action: async () => { if (await moveDialog(m, folders)) await refreshList(); } },
+    { label: 'Download video', icon: 'download', action: async () => {
+      if (m.kind === 'video') return exportVideo(m);
+      if (m.id !== currentId) await select(m.id); // the replay is re-recorded from the open recording
+      return downloadReplayVideo(m);
+    } },
+    ...(m.kind === 'video' ? [] : [{ label: 'Export .fwrec', icon: 'export', title: 'Share the recording with its requests and console', action: () => exportRecording(m) }]),
+    'sep',
+    { label: 'Delete', icon: 'trash', danger: true, action: () => confirmDelete(m).catch(report) },
+  ], () => kebab.setAttribute('aria-expanded', 'false'));
 }
 
 function renderList() {
+  for (const id of picked) if (!metas.some(m => m.id === id)) picked.delete(id);
+  $('bulkBar').hidden = !picked.size;
+  $('bulkCount').textContent = `${picked.size} selected`;
+  $('recList').classList.toggle('selecting', picked.size > 0);
   const cur = metas.find(m => m.id === currentId);
   const keyOf = m => (m.folder && folderNames.some(n => folderKey(n) === folderKey(m.folder)) ? folderKey(m.folder) : '');
   const groups = [...folderNames.map(n => [folderKey(n), n]), ['', 'No folder']]
@@ -133,11 +168,15 @@ async function refreshList(preferId) {
 
 // ---------- header actions on the open recording ----------
 
-const currentMeta = () => metas.find(m => m.id === currentId);
-$('renameBtn').addEventListener('click', async () => { const m = currentMeta(); if (m && await renameDialog(m)) await refreshList(); });
-$('moveBtn').addEventListener('click', async () => { const m = currentMeta(); if (m && await moveDialog(m, folders)) await refreshList(); });
-$('deleteBtn').addEventListener('click', () => { const m = currentMeta(); if (m) confirmDelete(m).catch(report); });
-$('exportBtn').addEventListener('click', () => { const m = currentMeta(); if (m) (m.kind === 'video' ? exportVideo(m) : exportRecording(m)); });
+$('bulkClear').append(icon('x'));
+$('bulkClear').addEventListener('click', clearPicked);
+$('bulkMove').addEventListener('click', async () => { if (await moveDialog(pickedMetas(), folders)) { picked.clear(); await refreshList(); } });
+$('bulkDel').addEventListener('click', async () => {
+  if (await deleteManyDialog(pickedMetas()) !== 'deleted') return;
+  picked.clear();
+  await refreshList();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && picked.size && !overlayOpen()) clearPicked(); });
 $('searchBtn').addEventListener('click', () => searchHome());
 $('newBtn').addEventListener('click', () => home.newRecording());
 
@@ -201,6 +240,51 @@ async function exportVideo(m) {
   }
 }
 
+// A tab recording is page data, not video: play it once at normal speed and record the stage.
+// Chrome asks the user to share this tab, then restrictTo() crops the capture to the replay.
+let videoJob = null; // { done(), cancel(msg) } while a video is being made
+async function downloadReplayVideo(m) {
+  if (videoJob) return toast('A video is already being made');
+  if (m.id !== currentId || !replayer || !total) return toast('Open the recording and let it load first');
+  if (typeof RestrictionTarget === 'undefined') return toast('This version of Chrome cannot record the replay');
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include' });
+  } catch { return toast('Nothing was shared, so no video was made'); }
+  const track = stream.getVideoTracks()[0];
+  const chunks = [];
+  let recorder;
+  const wasSpeed = speed;
+  const finish = ok => {
+    if (!videoJob) return;
+    videoJob = null;
+    if (playing) togglePlay();
+    speed = wasSpeed;
+    driver?.speed(wasSpeed);
+    player.classList.remove('capturing');
+    if (recorder.state !== 'inactive') recorder.stop();
+    stream.getTracks().forEach(t => t.stop());
+    if (ok) recorder.addEventListener('stop', () => { download(new Blob(chunks, { type: 'video/webm' }), fileName(m, 'webm')); toast('Video saved'); }, { once: true });
+  };
+  try {
+    await track.restrictTo(await RestrictionTarget.fromElement(stage));
+    recorder = new MediaRecorder(stream, { mimeType: ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) });
+  } catch (err) {
+    stream.getTracks().forEach(t => t.stop());
+    return toast(`Could not record the replay: ${err?.message || err}`);
+  }
+  recorder.addEventListener('dataavailable', e => { if (e.data.size) chunks.push(e.data); });
+  videoJob = { done: () => setTimeout(() => finish(true), 600) }; // lets the last frame in
+  track.addEventListener('ended', () => { if (videoJob) { toast('Sharing stopped, so no video was made'); finish(false); } }, { once: true });
+  player.classList.add('capturing');
+  toast('Recording the replay as a video. Keep this tab open.', 4000);
+  if (playing) togglePlay();
+  speed = 1; driver.speed(1);
+  seek(0);
+  recorder.start(1000);
+  togglePlay();
+}
+
 const webm = chunks => new Blob(chunks, { type: chunks[0]?.type || 'video/webm' });
 
 function exportRecording(m) {
@@ -237,6 +321,7 @@ async function select(id) {
   if (id) history.replaceState(null, '', `?id=${encodeURIComponent(id)}`);
   teardown();
   $('viewer').classList.toggle('is-video', metas.find(m => m.id === id)?.kind === 'video');
+  $('viewer').classList.toggle('has-tab', Boolean(metas.find(m => m.id === id)?.tab));
   $('view').hidden = !id;
   if (!id) return;
   $('recName').textContent = metas.find(m => m.id === id)?.name ?? '';
@@ -248,25 +333,26 @@ async function select(id) {
   const { meta } = rec;
   const isVideo = meta.kind === 'video';
   $('viewer').classList.toggle('is-video', isVideo);
-  $('exportBtn').textContent = isVideo ? 'Export video' : 'Export .fwrec';
-  $('exportBtn').title = isVideo ? 'Save this recording as a .webm video' : 'Save this recording as a .fwrec file';
   const lastEvent = rec.events.at(-1)?.timestamp;
   if (!meta.endedAt && lastEvent) { durations.set(id, lastEvent - meta.startedAt); renderList(); }
   const d = durationOf(meta);
   $('recName').textContent = meta.name;
-  $('recInfo').textContent = `${new Date(meta.startedAt).toLocaleString()} · ${d === undefined ? 'Unfinished' : clock(d)} · ${meta.origin}`;
+  $('recInfo').textContent = `${new Date(meta.startedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${d === undefined ? 'Unfinished' : clock(d)}`;
+  $('recInfo').title = meta.origin ?? '';
   $('sizeBanner').hidden = meta.stopReason !== 'size';
-  inspector.setRecording(rec);
-  if (isVideo) { setupVideo(); $('recSum').textContent = ''; return; }
+  // A desktop recording started from a page also holds that page's recording: its requests, console and
+  // storage feed DevTools, and share the video's clock (both use wall-clock times).
+  const tabFound = isVideo && meta.tab ? await store.load(meta.tab).catch(() => null) : null;
+  if (token !== loadToken) return;
+  $('viewer').classList.toggle('has-tab', Boolean(tabFound));
+  inspector.setRecording(tabFound ? packRecording(tabFound.meta, tabFound.chunks) : rec);
+  if (isVideo) { setupVideo(); $('recSum').textContent = ''; $('recSum').hidden = true; return; }
   setupReplay();
   drawSummary();
 }
 
 function teardown() {
   setPlaying(false);
-  endHold();
-  hideCue();
-  steps = [];
   replayer?.destroy();
   replayer = null;
   if (video) { video.el.pause(); URL.revokeObjectURL(video.url); }
@@ -284,10 +370,10 @@ function setupReplay() {
   try {
     if (rec.events.length < 2) throw new Error('Nothing to replay: no page was recorded');
     // pauseAnimation off: frozen CSS animations would leave a fading-in modal invisible while paused or seeking
-    replayer = new Replayer(rec.events, { root: stage, mouseTail: false, pauseAnimation: false, UNSAFE_replayCanvas: false, speed });
+    replayer = new Replayer(rec.events, { root: stage, mouseTail: { strokeStyle: '#14b8a6', lineWidth: 4, duration: 350 }, pauseAnimation: false, UNSAFE_replayCanvas: false, speed });
     ({ startTime: start, totalTime: total } = replayer.getMetaData());
     replayer.on('resize', dims => { size = dims; fit(); });
-    replayer.on('finish', () => { setPlaying(false); tick(total); });
+    replayer.on('finish', () => { setPlaying(false); tick(total); videoJob?.done(); });
     driver = { play: off => replayer.play(off), pause: off => replayer.pause(off), time: () => replayer.getCurrentTime(), speed: s => replayer.setConfig({ speed: s }) };
   } catch (err) {
     // The lists still work without a replay, from the recording's start.
@@ -300,8 +386,6 @@ function setupReplay() {
   }
   enableControls(Boolean(replayer));
   drawMarks();
-  steps = replayer ? interactionSteps(rec.events).map(st => ({ ...st, off: st.at - start })) : [];
-  nextStep = 0;
   seek(0);
 }
 
@@ -361,6 +445,7 @@ function setupVideo() {
 
 function drawSummary() {
   const { env } = rec.meta;
+  const meta0 = rec.meta;
   const sum = summarize(rec);
   const chip = (n, label, at) => el('button', { type: 'button', class: `sum-btn${n ? ' sum-bad' : ''}`, disabled: !n || !replayer, title: n ? 'Jump to the first one' : '',
     onclick: () => seek(at - start) }, `${n} ${label}`);
@@ -368,8 +453,9 @@ function drawSummary() {
   $('recSum').replaceChildren(
     chip(sum.errors, sum.errors === 1 ? 'console error' : 'console errors', sum.firstError),
     chip(sum.failed, sum.failed === 1 ? 'failed request' : 'failed requests', sum.firstFailed),
-    ...(bits.length ? [el('span', { class: 'hint', title: env.userAgent }, bits.join(' · '))] : []),
   );
+  $('recSum').hidden = !sum.errors && !sum.failed;
+  $('recInfo').title = [meta0.origin, ...bits].filter(Boolean).join('\n');
 }
 
 function drawMarks() {
@@ -403,7 +489,6 @@ function tick(off = current()) {
 
 function frame() {
   tick();
-  if (playing && !hold && nextStep < steps.length && current() >= steps[nextStep].off - LEAD_MS) announce();
   if (playing) requestAnimationFrame(frame);
 }
 
@@ -417,29 +502,21 @@ function setPlaying(on) {
 }
 
 function seek(offset) {
-  endHold();
   const off = Math.min(total, Math.max(0, offset));
-  if (driver) {
-    quiet = true;
-    try { if (playing) driver.play(off); else driver.pause(off); } finally { quiet = false; }
-  } else pos = off;
-  nextStep = firstStepFrom(off);
+  if (driver) { if (playing) driver.play(off); else driver.pause(off); } else pos = off;
   tick();
 }
 
 function togglePlay() {
   if (!driver || playBtn.disabled) return;
   if (playing) {
-    endHold();
     driver.pause();
     setPlaying(false);
     tick();
     return;
   }
   const off = current() >= total ? 0 : current();
-  nextStep = firstStepFrom(off);
-  quiet = true;
-  try { driver.play(off); } finally { quiet = false; }
+  driver.play(off);
   setPlaying(true);
 }
 
@@ -505,89 +582,6 @@ speedMenu.addEventListener('keydown', e => {
 });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.p-speed')) closeSpeed(false); });
 
-// ---------- guided replay: auto replay marks each click or input and waits before it ----------
-
-const firstStepFrom = off => { const i = steps.findIndex(st => st.off - LEAD_MS >= off); return i < 0 ? steps.length : i; };
-const nodeOf = st => { const n = replayer?.getMirror().getNode(st.id); return n?.nodeType === Node.ELEMENT_NODE ? n : null; };
-
-function describe(node) {
-  const t = (node.getAttribute('aria-label') || node.textContent || node.value || node.getAttribute('placeholder') || node.getAttribute('name') || node.localName).trim().replace(/\s+/g, ' ');
-  return t.length > 24 ? `${t.slice(0, 23)}…` : t;
-}
-
-// The ring and its label sit in the page's own coordinates, over the replay (not on the page's node,
-// which later mutations would overwrite). The label goes where there is room.
-function showCue(node, text, kind) {
-  hideCue();
-  const r = node.getBoundingClientRect();
-  if (!r.width || !r.height) return;
-  const count = el('span', { class: 'cue-count' });
-  const box = el('div', { class: `cue ${kind}${r.bottom + 56 > size.height ? ' above' : ''}`, style: `left:${r.left - 3}px;top:${r.top - 3}px;width:${r.width + 6}px;height:${r.height + 6}px` },
-    el('div', { class: 'cue-tag' }, el('span', {}, text), count));
-  replayer.wrapper.append(box);
-  cue = { box, count };
-  // The page may still be moving (smooth scroll, a modal sliding in): follow the element until the cue goes.
-  const follow = () => {
-    if (cue?.box !== box) return;
-    const n = node.getBoundingClientRect();
-    if (n.width && n.height) Object.assign(box.style, { left: `${n.left - 3}px`, top: `${n.top - 3}px`, width: `${n.width + 6}px`, height: `${n.height + 6}px` });
-    requestAnimationFrame(follow);
-  };
-  requestAnimationFrame(follow);
-}
-
-function hideCue() {
-  cue?.box.remove();
-  cue = null;
-}
-
-function stepText(st, node) {
-  if (st.kind === 'click') return `Click "${describe(node)}"`;
-  return node.type === 'password' || !st.text ? 'Type in this field' : `Type "${st.text.length > 24 ? `${st.text.slice(0, 23)}…` : st.text}"`;
-}
-
-function endHold() {
-  if (!hold) return;
-  clearInterval(hold.timer);
-  hold = null;
-  $('skipBtn').hidden = true;
-  player.classList.remove('holding');
-}
-
-// Auto: stop just before the step, mark its target, count down, then let the replay do it.
-function announce() {
-  const st = steps[nextStep];
-  const node = nodeOf(st);
-  replayer.pause();
-  if (node) showCue(node, stepText(st, node), 'wait');
-  if (!cue) { nextStep++; resume(); return; } // target gone or not visible: nothing to mark, never stall
-  hold = { left: WAIT_MS / 1000 };
-  cue.count.textContent = String(hold.left);
-  $('skipBtn').hidden = false;
-  player.classList.add('holding'); // keeps the controls, and Skip wait, in view
-  hold.timer = setInterval(() => {
-    hold.left--;
-    if (cue) cue.count.textContent = String(hold.left);
-    if (hold.left <= 0) go();
-  }, 1000);
-}
-
-function go() {
-  endHold();
-  cue?.box.classList.add('fire');
-  const box = cue?.box;
-  setTimeout(() => { if (cue?.box === box) hideCue(); }, FIRE_MS);
-  nextStep++;
-  resume();
-}
-
-function resume() {
-  quiet = true;
-  try { replayer.play(current()); } finally { quiet = false; }
-}
-
-$('skipBtn').addEventListener('click', () => hold && go());
-
 // ---------- views: Home (no ?id=) and Detail (?id=<id>) ----------
 
 let backTo = null; // { id, off } the recording Detail showed when the user went Home
@@ -598,7 +592,7 @@ const home = mountHome({
   store,
   folders,
   onOpen: id => openDetail(id).catch(report),
-  onNew: (_source, folder) => openCapture(folder).catch(report),
+  onNew: (_source, folder) => startDesktop(folder),
   back: list => {
     const m = backTo && list.find(x => x.id === backTo.id);
     if (!m) { backTo = null; return null; } // deleted meanwhile: no stale way back
@@ -607,20 +601,25 @@ const home = mountHome({
   },
 });
 
-// The capture window is the recording bar; it opens the saved recording back in this tab.
-async function openCapture(folder) {
-  const tab = await chrome.tabs.getCurrent();
-  const q = new URLSearchParams();
-  if (folder) q.set('folder', folder);
-  if (tab) q.set('tab', tab.id);
-  await chrome.windows.create({ url: new URL(`capture.html?${q}`, location.href).href, type: 'popup', width: 380, height: 150 });
-}
+// Desktop recording runs in the background's offscreen document; Chrome asks what to share, and the bar
+// (src/content/desk-bar.js, also in this page) shows the stages. The list refreshes when it is saved.
+const startDesktop = async folder => {
+  const res = await chrome.runtime.sendMessage({ type: 'desktopStart', folder }).catch(err => ({ error: err?.message }));
+  if (res?.ok) dispatchEvent(new Event('fw-desk-start'));
+  else report(res?.error ?? 'Could not start the recording');
+};
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && changes.desktopRec?.newValue?.stage === 'saved') {
+    if (!$('home').hidden) home.refresh().catch(report);
+    else refreshList().catch(report);
+  }
+});
 
 function route() {
   const id = new URLSearchParams(location.search).get('id');
   $('home').hidden = Boolean(id);
   $('viewer').hidden = !id;
-  if (id) return refreshList(id);
+  if (id) { layout.openDock(); return refreshList(id); } // opening a recording shows its DevTools
   if (currentId) backTo = { id: currentId, off: current() };
   select(null);
   return home.refresh();

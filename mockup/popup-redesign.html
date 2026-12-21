@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Popup redesign options</title>
+<style>
+:root { --surface:#151d2b; --surface-2:#1b2536; --bg:#0b1018; --hover:#222e42; --divider:#2a3648; --control:#5b6b82; --text:#e6ebf2; --muted:#a3afc2; --accent:#2dd4bf; --get:#4ade80; --post:#fbbf24; --mock:#fb7185; --err:#f87171; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 13px/1.45 Inter, -apple-system, "Segoe UI", sans-serif; }
+h2 { margin: 0 0 4px; font-size: 15px; }
+.lead { color: var(--muted); margin: 0 0 20px; }
+.grid { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.opt { width: 480px; }
+.opt > .cap { margin: 10px 2px 0; color: var(--muted); font-size: 12px; }
+.opt > .cap b { color: var(--text); }
+.tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: var(--accent); color: #0f1520; font-size: 11px; font-weight: 700; }
+.pop { height: 420px; overflow: hidden; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface); display: flex; flex-direction: column; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+header { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 12px; border-bottom: 1px solid var(--divider); flex-shrink: 0; }
+.mark { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #2dd4bf, #0f766e); }
+h1 { margin: 0; font-size: 13px; }
+.v { color: var(--muted); font-size: 11px; }
+.sp { margin-left: auto; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--control); background: var(--surface-2); color: var(--text); font: inherit; white-space: nowrap; }
+.btn.sq { width: 30px; padding: 0; justify-content: center; }
+.btn.rec { border-color: var(--err); color: var(--err); }
+.btn.big { height: 36px; padding: 0 16px; font-weight: 600; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #0f1520; font-weight: 700; }
+.tabs { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--divider); flex-shrink: 0; }
+.tab { height: 36px; padding: 0 10px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 5px; }
+.tab.on { border-bottom-color: var(--accent); color: var(--text); }
+.tab i { font-style: normal; font-size: 11px; color: var(--muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--err); display: inline-block; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider); flex-shrink: 0; font-size: 12px; color: var(--muted); }
+.bar select, .bar .sel { background: var(--surface-2); border: 1px solid var(--control); color: var(--text); border-radius: 6px; padding: 3px 8px; }
+.row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--divider); }
+.m { font-weight: 700; font-size: 11px; width: 36px; }
+.m.GET { color: var(--get); } .m.POST { color: var(--post); }
+.info { flex: 1; min-width: 0; } .info small { display: block; color: var(--muted); }
+.sw { width: 30px; height: 17px; border-radius: 99px; background: var(--control); position: relative; }
+.sw.on { background: var(--mock); } .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; }
+.sw.on::after { left: 15px; }
+.center { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; padding: 20px; color: var(--muted); }
+.center b { color: var(--text); font-size: 14px; }
+.card { margin: 10px 12px 0; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface-2); }
+.card .hd { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--divider); font-weight: 700; }
+.card .bd { padding: 10px; color: var(--muted); font-size: 12px; }
+.tile { display: flex; gap: 12px; align-items: center; margin: 10px 12px 0; padding: 14px; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface-2); }
+.tile .ic { width: 36px; height: 36px; border-radius: 9px; display: grid; place-content: center; font-size: 18px; background: var(--hover); }
+.tile b { display: block; font-size: 14px; } .tile span { color: var(--muted); font-size: 12px; }
+.tile .go { margin-left: auto; color: var(--muted); font-size: 18px; }
+.foot { margin-top: auto; padding: 8px 12px; border-top: 1px solid var(--divider); color: var(--muted); font-size: 12px; display: flex; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+<h2>Popup redesign: choose one</h2>
+<p class="lead">Each option shows the same moment: a user with no mocks yet. Every popup is 480px wide, as in Chrome.</p>
+<div class="grid">
+
+<!-- A -->
+<section class="opt">
+  <div class="pop">
+    <header><span class="mark"></span><h1>Fetchwing</h1><span class="v">v1.2.0</span><span class="btn sq sp">↗</span></header>
+    <div class="tabs">
+      <div class="tab on">Mocks <i>0</i></div>
+      <div class="tab">Overrides <i>0</i></div>
+      <div class="tab"><span class="dot"></span> Record</div>
+    </div>
+    <div class="bar"><span>Env</span><span class="sel">Local ▾</span><span class="btn sp" style="height:26px;opacity:.5">⏸ Pause mocks</span></div>
+    <div class="center">
+      <b>No mocks yet</b>
+      <span>Paste a cURL command in Fetchwing, or save a request from Network⁺ in DevTools.</span>
+      <span class="btn">↗ Open Fetchwing</span>
+    </div>
+  </div>
+  <p class="cap"><b>A. Three tabs</b><span class="tag">Recommended</span><br>One feature at a time. Each tab owns its buttons. Env and Pause live only in Mocks. The Record tab shows the recording controls and past recordings.</p>
+</section>
+
+<!-- A: record tab -->
+<section class="opt">
+  <div class="pop">
+    <header><span class="mark"></span><h1>Fetchwing</h1><span class="v">v1.2.0</span><span class="btn sq sp">↗</span></header>
+    <div class="tabs">
+      <div class="tab">Mocks <i>0</i></div>
+      <div class="tab">Overrides <i>0</i></div>
+      <div class="tab on"><span class="dot"></span> Record</div>
+    </div>
+    <div class="center">
+      <b>Record this tab</b>
+      <span>The page reloads first, then every request is captured.</span>
+      <span class="btn big primary">● Record</span>
+      <span style="font-size:12px">▷ Past recordings</span>
+    </div>
+  </div>
+  <p class="cap"><b>A. Record tab</b> (same popup, other tab). The red dot on the tab shows a live recording from any tab.</p>
+</section>
+
+<!-- B -->
+<section class="opt">
+  <div class="pop">
+    <header><span class="mark"></span><h1>Fetchwing</h1><span class="v">v1.2.0</span><span class="btn sq sp">↗</span></header>
+    <div class="card">
+      <div class="hd">Mocks <span class="sp btn" style="height:26px;opacity:.5">⏸ Pause</span></div>
+      <div class="bd">No mocks yet. Paste a cURL command or save a request from Network⁺.</div>
+    </div>
+    <div class="card">
+      <div class="hd">Overrides <span class="sp" style="font-weight:400;color:var(--muted)">none</span></div>
+      <div class="bd">Change a value in a response in Network⁺ to add one.</div>
+    </div>
+    <div class="card">
+      <div class="hd">Record <span class="sp btn rec" style="height:26px">● Record</span></div>
+      <div class="bd">Record this tab. The page reloads first. · ▷ Past recordings</div>
+    </div>
+    <div class="foot">Env <span class="sel" style="background:var(--surface-2);border:1px solid var(--control);border-radius:6px;padding:3px 8px;color:var(--text)">Local ▾</span></div>
+  </div>
+  <p class="cap"><b>B. Stacked cards</b><br>Everything visible at once, each card with its own title and button. With a long mock list the popup grows tall, and the list has little room.</p>
+</section>
+
+<!-- C -->
+<section class="opt">
+  <div class="pop">
+    <header><span class="mark"></span><h1>Fetchwing</h1><span class="v">v1.2.0</span><span class="btn sq sp">↗</span></header>
+    <div class="tile"><div class="ic">🎭</div><div><b>Mocks</b><span>Fake responses for requests · 0 on</span></div><span class="go">›</span></div>
+    <div class="tile"><div class="ic">✎</div><div><b>Overrides</b><span>Edited values in responses · 0</span></div><span class="go">›</span></div>
+    <div class="tile"><div class="ic" style="color:var(--err)">●</div><div><b>Record</b><span>Capture this tab's requests</span></div><span class="go">›</span></div>
+    <div class="foot">Env <span class="sel" style="background:var(--surface-2);border:1px solid var(--control);border-radius:6px;padding:3px 8px;color:var(--text)">Local ▾</span></div>
+  </div>
+  <p class="cap"><b>C. Home with 3 tiles</b><br>Clearest first screen, but every task needs one more click, and a back button on each screen.</p>
+</section>
+
+</div>
+</body>
+</html>

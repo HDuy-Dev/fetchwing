@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Popup Record panel: 3 options</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; font: 13px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; background: #cfd6e2; color: #e6ecf5; }
+  h1 { margin: 0 0 4px; font-size: 20px; color: #0f172a; } .lead { margin: 0 0 22px; color: #334155; }
+  .row { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .col h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: #334155; }
+  .col p.n { margin: 8px 0 0; max-width: 480px; color: #334155; font-size: 12px; }
+  .pop { width: 480px; background: #151d2b; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.35); overflow: hidden; --accent: #2dd4bf; --muted: #9aa8bd; --control: #2a3850; --surface-2: #1b2536; --hover: #222e42; }
+  .tabs { display: flex; gap: 4px; margin: 10px 14px 0; padding: 4px; border: 1px solid #2a3850; border-radius: 12px; background: #0f1520; }
+  .tabs span { flex: 1; padding: 6px 0; text-align: center; border-radius: 8px; color: var(--muted); font-weight: 600; }
+  .tabs .on { background: #1b2536; color: #fff; }
+  .panel { padding: 16px 14px 16px; }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  button { all: unset; box-sizing: border-box; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .rec { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 18px; border-radius: 10px; background: #e8786f; color: #2a0b08; font-weight: 700; font-size: 14px; }
+  .rec:hover { background: #ee8a82; }
+  .hint { color: var(--muted); font-size: 12px; }
+
+  /* A: two source cards, always visible, no dropdown */
+  .a .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .a .card { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--control); border-radius: 10px; background: #111826; }
+  .a .card b { display: block; color: #fff; } .a .card small { color: var(--muted); font-size: 11px; }
+  .a .card[aria-checked="true"] { border-color: var(--accent); background: rgba(45,212,191,.09); }
+  .a .card[aria-checked="true"] svg { color: var(--accent); }
+  .a .rec { width: 100%; margin-top: 12px; }
+
+  /* B: segmented switch, one live hint line, full-width record */
+  .b .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 10px; background: #0f1520; border: 1px solid var(--control); }
+  .b .seg button { display: flex; align-items: center; justify-content: center; gap: 8px; height: 32px; border-radius: 8px; color: var(--muted); font-weight: 600; }
+  .b .seg button[aria-checked="true"] { background: #26344b; color: #fff; }
+  .b .hint { margin: 10px 2px 12px; display: flex; gap: 6px; align-items: center; } .b .hint svg { width: 14px; height: 14px; }
+  .b .rec { width: 100%; }
+
+  /* C: split button kept, hero and heading gone, a status line says what will happen */
+  .c .top { display: flex; align-items: center; gap: 10px; }
+  .c .what { flex: 1; min-width: 0; } .c .what b { display: block; color: #fff; font-size: 14px; }
+  .c .split { display: flex; position: relative; }
+  .c .split .rec { border-radius: 10px 0 0 10px; }
+  .c .split .arrow { display: grid; place-items: center; width: 34px; height: 38px; border-radius: 0 10px 10px 0; background: #e8786f; color: #2a0b08; border-left: 1px solid rgba(0,0,0,.25); }
+  .c .chips { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .c .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: #111826; border: 1px solid var(--control); color: var(--muted); font-size: 11.5px; }
+  .c .chip svg { width: 12px; height: 12px; color: var(--accent); }
+</style>
+<h1>Popup Record panel: 3 options</h1>
+<p class="lead">All three drop the big icon and heading. Desktop is selected in each; the Tab version only changes the hint and the button label.</p>
+
+<div class="row">
+  <div class="col"><h2>A · Source cards</h2>
+    <div class="pop a"><div class="tabs"><span>Mocks</span><span>Overrides</span><span class="on">Record</span></div>
+      <div class="panel">
+        <div class="cards" role="radiogroup" aria-label="What to record">
+          <button class="card" role="radio" aria-checked="false"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg><span><b>This tab</b><small>Page, requests, console</small></span></button>
+          <button class="card" role="radio" aria-checked="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span><b>Desktop</b><small>Video + this page</small></span></button>
+        </div>
+        <button class="rec" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>Record desktop</button>
+      </div></div>
+    <p class="n">No dropdown: both sources are visible, so the choice and what each gives are clear at a glance. Two taps at most; the panel is the shortest.</p></div>
+
+  <div class="col"><h2>B · Switch + live hint</h2>
+    <div class="pop b"><div class="tabs"><span>Mocks</span><span>Overrides</span><span class="on">Record</span></div>
+      <div class="panel">
+        <div class="seg" role="radiogroup" aria-label="What to record">
+          <button role="radio" aria-checked="false"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg>This tab</button>
+          <button role="radio" aria-checked="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Desktop</button>
+        </div>
+        <div class="hint"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>Screen, window or tab as video, plus this page's requests.</div>
+        <button class="rec" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>Record desktop</button>
+      </div></div>
+    <p class="n">A switch instead of a dropdown, one sentence that changes with the choice. Tab says "Page, clicks, requests and console. Replayable with DevTools."</p></div>
+
+  <div class="col"><h2>C · Split button + chips</h2>
+    <div class="pop c"><div class="tabs"><span>Mocks</span><span>Overrides</span><span class="on">Record</span></div>
+      <div class="panel">
+        <div class="top">
+          <div class="what"><b>Desktop</b><span class="hint">Choose the screen next</span></div>
+          <div class="split"><button class="rec" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>Record</button><button class="arrow" type="button" aria-label="Choose what to record"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>
+        </div>
+        <div class="chips"><span class="chip"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Video</span><span class="chip"><svg viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></svg>This page's requests</span><span class="chip"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>Console</span></div>
+      </div></div>
+    <p class="n">Keeps today's split button and dropdown, but the heading and big icon become one line next to the button. Chips show exactly what will be captured.</p></div>
+</div>
+</html>

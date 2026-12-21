@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replay modes mockup</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../src/panel/panel.css">
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  .bar { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--divider); flex-shrink: 0; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--surface-2); }
+  .seg button { border: 0; background: transparent; padding: 3px 12px; border-radius: var(--r-sm); color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--select); color: var(--text); font-weight: 600; }
+  .grow { flex: 1; }
+  .stage { flex: 1; min-height: 0; display: grid; place-items: center; background: var(--surface-2); padding: 12px; }
+  .page { position: relative; width: min(560px, 100%); height: min(380px, 100%); background: #fff; color: #111827; border-radius: 6px; padding: 36px 48px; font: 14px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; gap: 14px; }
+  .page h2 { margin: 0; font-size: 18px; }
+  .page label { display: flex; flex-direction: column; gap: 4px; }
+  .page input { height: 34px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; background: #fff; color: #111827; }
+  .page button.go { align-self: flex-start; height: 34px; padding: 0 18px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; font: inherit; }
+  .page .done { color: #15803d; font-weight: 600; }
+  .page .other { color: #6b7280; font-size: 12px; text-decoration: underline; cursor: default; width: max-content; }
+
+  /* Target cue: a ring that stays on the element that is about to be used, with a step label above it. */
+  .cue { position: absolute; z-index: 5; pointer-events: none; border-radius: 8px; box-shadow: 0 0 0 3px #14b8a6, 0 0 0 9px rgba(20,184,166,.25); transition: all .25s; }
+  .cue .tag { position: absolute; left: 0; top: calc(100% + 12px); display: flex; align-items: center; gap: 8px; white-space: nowrap; padding: 4px 10px; border-radius: 6px; background: #0f766e; color: #fff; font: 600 12px system-ui; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+  .cue .tag::after { content: ""; position: absolute; left: 14px; bottom: 100%; border: 6px solid transparent; border-bottom-color: #0f766e; }
+  .cue .count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 9px; background: rgba(255,255,255,.22); font-variant-numeric: tabular-nums; }
+  .cue.fire { animation: fire .35s ease-out; }
+  @keyframes fire { 0% { box-shadow: 0 0 0 3px #14b8a6, 0 0 0 9px rgba(20,184,166,.6); } 100% { box-shadow: 0 0 0 3px #14b8a6, 0 0 0 26px rgba(20,184,166,0); } }
+  .cue.wait { animation: breathe 1s ease-in-out infinite; }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 3px #14b8a6, 0 0 0 14px rgba(20,184,166,.12); } }
+  /* Wrong click in manual mode: the valid target blinks so the user can find it. */
+  .cue.blink { animation: blink .22s steps(2) 4; }
+  @keyframes blink { 50% { opacity: .15; } }
+  .cue.manual .tag { background: #1d4ed8; }
+  .cue.manual .tag::after { border-bottom-color: #1d4ed8; }
+  @media (prefers-reduced-motion: reduce) { .cue, .cue.wait, .cue.blink, .cue.fire { animation: none; } }
+
+  .ctl { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; background: var(--surface); border-top: 1px solid var(--divider); flex-shrink: 0; }
+  .ctl .steps { display: flex; gap: 4px; }
+  .ctl .steps i { width: 22px; height: 6px; border-radius: 3px; background: var(--control); }
+  .ctl .steps i.on { background: var(--accent); }
+  .ctl .steps i.cur { background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .note { font-size: 12px; color: var(--muted); }
+  .toast-i { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 4px 10px; border-radius: 6px; background: #111827; color: #fff; font: 12px system-ui; opacity: 0; transition: opacity .15s; }
+  .toast-i.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="seg" role="group" aria-label="Replay mode">
+    <button type="button" data-m="auto" aria-pressed="true">Auto</button>
+    <button type="button" data-m="manual" aria-pressed="false">Try it yourself</button>
+  </div>
+  <label class="note" id="waitLbl">Pause before each step <select id="wait"><option value="1500">1.5 s</option><option value="2500" selected>2.5 s</option><option value="4000">4 s</option></select></label>
+  <span class="grow"></span>
+  <span class="note" id="hint"></span>
+</div>
+<div class="stage"><div class="page" id="page">
+  <h2>Checkout</h2>
+  <label>Coupon code<input id="coupon" autocomplete="off" readonly></label>
+  <button class="go" id="apply" type="button">Apply</button>
+  <div class="done" id="done" hidden>Coupon applied: 20% off</div>
+  <span class="other" id="other">Terms and conditions</span>
+  <div class="cue" id="cue" hidden><div class="tag"><span id="cueText"></span><span class="count" id="cueCount"></span></div></div>
+  <div class="toast-i" id="toast" role="status"></div>
+</div></div>
+<div class="ctl">
+  <button class="ibtn" id="play" type="button" aria-label="Play">▶</button>
+  <div class="steps" id="steps" aria-label="Recorded steps"></div>
+  <span class="note" id="stepNote"></span>
+  <span class="grow"></span>
+  <button class="btn btn-small" id="skip" type="button">Skip wait</button>
+  <button class="btn btn-small" id="reset" type="button">Restart</button>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const steps = [
+  { kind: 'input', el: '#coupon', value: 'WINTER2026', label: 'Type "WINTER2026"' },
+  { kind: 'click', el: '#apply', label: 'Click "Apply"' },
+];
+let mode = 'auto', i = 0, timer = 0, count = 0, running = false;
+const cue = $('#cue');
+function place(sel) {
+  const t = $(sel).getBoundingClientRect(), p = $('#page').getBoundingClientRect();
+  Object.assign(cue.style, { left: t.left - p.left - 3 + 'px', top: t.top - p.top - 3 + 'px', width: t.width + 6 + 'px', height: t.height + 6 + 'px' });
+}
+function paintSteps() {
+  $('#steps').innerHTML = steps.map((_, k) => `<i class="${k < i ? 'on' : k === i ? 'cur' : ''}"></i>`).join('');
+  $('#stepNote').textContent = i >= steps.length ? 'All steps done' : `Step ${i + 1} of ${steps.length}`;
+}
+function showCue(extra = '') {
+  if (i >= steps.length) { cue.hidden = true; return; }
+  const s = steps[i];
+  cue.hidden = false; cue.className = 'cue ' + extra; place(s.el);
+  $('#cueText').textContent = mode === 'auto' ? s.label : (s.kind === 'input' ? 'Click here: it fills itself' : s.label);
+  cue.classList.toggle('manual', mode === 'manual');
+}
+function perform() {
+  const s = steps[i];
+  cue.classList.add('fire');
+  if (s.kind === 'input') $('#coupon').value = s.value; else $('#done').hidden = false;
+  i++; paintSteps();
+  setTimeout(() => { if (mode === 'auto' && running && i < steps.length) wait(); else { running = false; $('#play').textContent = '▶'; showCue('wait'); if (i >= steps.length) cue.hidden = true; } }, 450);
+}
+function wait() {
+  count = Math.round(+$('#wait').value / 1000);
+  showCue('wait'); $('#cueCount').textContent = count;
+  clearInterval(timer);
+  timer = setInterval(() => { count--; $('#cueCount').textContent = count; if (count <= 0) { clearInterval(timer); perform(); } }, 1000);
+}
+$('#skip').onclick = () => { if (count > 0) { clearInterval(timer); perform(); } };
+$('#play').onclick = () => { if (mode !== 'auto' || i >= steps.length) return; running = !running; $('#play').textContent = running ? '❚❚' : '▶'; if (running) wait(); else { clearInterval(timer); $('#cueCount').textContent = ''; } };
+function reset() { clearInterval(timer); running = false; i = 0; $('#coupon').value = ''; $('#done').hidden = true; $('#play').textContent = '▶'; paintSteps(); $('#cueCount').textContent = ''; showCue(mode === 'auto' ? 'wait' : ''); updateUi(); }
+$('#reset').onclick = reset;
+function updateUi() {
+  $('#waitLbl').hidden = mode !== 'auto'; $('#skip').hidden = mode !== 'auto'; $('#play').hidden = mode !== 'auto';
+  $('#hint').textContent = mode === 'auto' ? 'The target is marked, then the step runs after the pause.' : 'Click the marked target. Only recorded targets respond.';
+  $('#cueCount').hidden = mode !== 'auto';
+}
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.setAttribute('aria-pressed', x === b)); reset(); });
+function say(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); setTimeout(() => e.classList.remove('show'), 1600); }
+// Manual mode: a click on the next step's target runs it; anywhere else blinks the target.
+$('#page').addEventListener('click', e => {
+  if (mode !== 'manual' || i >= steps.length) return;
+  if (e.target.closest(steps[i].el)) { perform(); return; }
+  cue.classList.remove('blink'); void cue.offsetWidth; cue.classList.add('blink');
+  say('Not part of the recording. Try the marked target.');
+});
+reset();
+</script>
+</body>
+</html>

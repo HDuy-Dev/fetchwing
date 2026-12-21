@@ -3,7 +3,7 @@
 // beside the list, and the list shrinks to its Name column while the detail is open.
 
 import { countUpTo, requestRows, timeline, stringPairs, stepList, filterConsole } from '../lib/recording.js';
-import { toCurl } from '../lib/capture.js';
+import { toCurl, displayName } from '../lib/capture.js';
 import { el, icon, toast } from '../panel/ui.js';
 import { parseJson, renderJsonView } from '../panel/json-view.js';
 import { formatSize } from '../panel/response-view.js';
@@ -12,6 +12,24 @@ const $ = id => document.getElementById(id);
 const gapText = g => `Not recorded: ${g.url} (no access to this site)`;
 const hint = text => el('div', { class: 'pane-hint' }, icon('info'), el('span', {}, text));
 const TABS = [['steps', 'Steps', 'list'], ['api', 'API', 'api'], ['app', 'Application', 'db'], ['console', 'Console', 'terminal']];
+// The element of a step as its opening tag: two attributes while folded, all of them (one per line) when open.
+const FOLD_ATTRS = 2;
+const foldValue = v => (v.length > 26 ? `${v.slice(0, 25)}…` : v);
+function tagChip({ tag, attrs }) {
+  const attr = ([k, v], full) => [el('span', { class: 'tg-k' }, k), '=', el('span', { class: 'tg-v' }, `"${full ? v : foldValue(v)}"`)];
+  const hidden = Math.max(0, attrs.length - FOLD_ATTRS) + (attrs.slice(0, FOLD_ATTRS).some(([, v]) => v.length > 26) ? 1 : 0);
+  const body = el('code', { class: 'tg-code' });
+  const toggle = el('button', { type: 'button', class: 'tg-more', 'aria-expanded': 'false' });
+  const draw = open => {
+    body.classList.toggle('open', open);
+    body.replaceChildren(el('span', { class: 'tg-t' }, `<${tag}`), ...(open ? attrs : attrs.slice(0, FOLD_ATTRS)).map(a => el('span', { class: 'tg-a' }, ' ', ...attr(a, open))), el('span', { class: 'tg-t' }, '>'));
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? 'Collapse' : `+${hidden} more`;
+  };
+  toggle.addEventListener('click', () => draw(toggle.getAttribute('aria-expanded') !== 'true'));
+  draw(false);
+  return el('div', { class: 'step-el' }, body, hidden ? toggle : null);
+}
 const STEP_ICONS = { page: 'globe', click: 'click', input: 'type', 'request-failed': 'api', error: 'warn' };
 const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const STORAGE = [['local', 'Local storage', 'Local'], ['session', 'Session storage', 'Session'], ['cookies', 'Cookies', 'Cookies']];
@@ -30,12 +48,12 @@ export function createInspector({ onSeek, onUnfold }) {
   let api = null; // { n, g, list, rows: Map id -> row } of what the API pane shows
   let con = null; // { n, g, list } of what the Console pane shows
   let storageShown = -1;
-  let group = 'local';
+  let group = 'session';
   let storageKey = null; // key shown in the Application detail
   let apiUi = null; // { split, host, detail, tabs, body }
   let appUi = null;
   let reqTab = 'headers';
-  let conUi = null; // { host, input }
+  let conUi = null; // { host, input, counts }
   let conFilter = { level: 'all', text: '' };
 
   const rail = $('inspRail');
@@ -140,21 +158,24 @@ export function createInspector({ onSeek, onUnfold }) {
   function buildSteps() {
     steps = stepList(rec).map(st => ({ ...st, at: rec.meta.startedAt + st.at, off: st.at }));
     curStep = -2;
-    stepRows = steps.map(st => el('button', {
-      type: 'button', class: `step-row${st.kind === 'request-failed' || st.kind === 'error' ? ' bad' : ''}`, 'aria-current': 'false',
-      title: st.kind === 'request-failed' ? 'Go to this moment and show the request' : 'Play from this moment',
-      onclick: () => {
-        if (st.kind !== 'request-failed') { onSeek(st.at, true); return; }
-        onSeek(st.at, false);
-        select(st.id);
-        pick('api');
-        api?.rows.get(st.id)?.scrollIntoView({ block: 'nearest' });
-        tabBtn('api').focus();
+    stepRows = steps.map(st => {
+      const go = el('button', {
+        type: 'button', class: 'step-go',
+        title: st.kind === 'request-failed' ? 'Go to this moment and show the request' : 'Play from this moment',
+        onclick: () => {
+          if (st.kind !== 'request-failed') { onSeek(st.at, true); return; }
+          onSeek(st.at, false);
+          select(st.id);
+          pick('api');
+          api?.rows.get(st.id)?.scrollIntoView({ block: 'nearest' });
+          tabBtn('api').focus();
+        },
       },
-    },
-    el('span', { class: 'step-ico' }, icon(STEP_ICONS[st.kind])),
-    el('span', { class: 'step-tx' }, el('b', {}, st.title), st.detail ? el('span', {}, st.detail) : null),
-    el('span', { class: 'step-tm' }, clock(st.off))));
+      el('span', { class: 'step-ico' }, icon(STEP_ICONS[st.kind])),
+      el('span', { class: 'step-tx' }, el('b', {}, st.title), st.detail ? el('span', {}, st.detail) : null),
+      el('span', { class: 'step-tm' }, clock(st.off)));
+      return el('div', { class: `step-row${st.kind === 'request-failed' || st.kind === 'error' ? ' bad' : ''}`, 'aria-current': 'false' }, go, st.el ? tagChip(st.el) : null);
+    });
     panes.steps.replaceChildren(stepRows.length ? el('div', { class: 'step-list', 'aria-label': 'Steps' }, stepRows) : hint('No steps recorded'));
   }
 
@@ -202,10 +223,10 @@ export function createInspector({ onSeek, onUnfold }) {
 
   function apiRow(item) {
     return el('tr', {
-      tabindex: '-1', 'aria-selected': String(item.id === selected), class: item.failed ? 'failed' : '', title: `${item.method} ${item.path}`,
+      tabindex: '-1', 'aria-selected': String(item.id === selected), class: item.failed ? 'failed' : '', title: `${item.method} ${item.url ?? item.path}`,
       onclick: () => select(item.id), // only shows the details: moving the replay would change the page and drop the later requests
     },
-    el('td', {}, el('span', { class: `m ${item.method} name-extra` }, `${item.method} `), item.path,
+    el('td', {}, el('span', { class: `m ${item.method} name-extra` }, `${item.method} `), displayName(item.url ?? item.path), // as the Network tab: last segment and query
       el('span', { class: 'name-extra' }, ` · ${item.status}`), item.tag ? [' ', el('span', { class: 'rec-tag' }, item.tag)] : null),
     el('td', { class: `col-x m ${item.method}` }, item.method),
     el('td', { class: 'col-x' }, item.status),
@@ -320,18 +341,30 @@ export function createInspector({ onSeek, onUnfold }) {
   }
 
   function buildConsole() {
-    const input = el('input', { type: 'search', class: 'con-filter', placeholder: 'Filter', 'aria-label': 'Filter console messages', autocomplete: 'off', oninput: () => { conFilter.text = input.value; con = null; drawConsole(); } });
-    const buttons = LEVELS.map(([k, name]) => el('button', { type: 'button', 'data-level': k, 'aria-pressed': String(k === conFilter.level), onclick: () => {
-      conFilter.level = k; con = null;
-      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.level === k));
-      drawConsole();
-    } }, name));
+    const input = el('input', { type: 'search', class: 'con-filter', placeholder: 'Filter messages', 'aria-label': 'Filter console messages', autocomplete: 'off', oninput: () => { conFilter.text = input.value; clear.hidden = !input.value; con = null; drawConsole(); } });
+    const clear = el('button', { type: 'button', class: 'ibtn con-clear', 'aria-label': 'Clear filter', title: 'Clear filter', hidden: true, onclick: () => { input.value = ''; input.oninput(); input.focus(); } }, icon('x'));
+    const counts = {};
+    const buttons = LEVELS.map(([k, name]) => {
+      counts[k] = el('b', {}, '');
+      return el('button', { type: 'button', class: `lv lv-${k}`, 'data-level': k, 'aria-pressed': String(k === conFilter.level), onclick: () => {
+        conFilter.level = k; con = null;
+        for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.level === k));
+        drawConsole();
+      } }, el('i', { class: 'dot', 'aria-hidden': 'true' }), name, counts[k]);
+    });
     const host = el('div', { class: 'con-host scroll' });
-    panes.console.replaceChildren(el('div', { class: 'con-bar' }, input, el('div', { class: 'grp', role: 'group', 'aria-label': 'Message level' }, buttons)), host);
-    conUi = { host, input };
+    panes.console.replaceChildren(el('div', { class: 'con-bar' },
+      el('label', { class: 'con-search' }, icon('search'), input, clear),
+      el('div', { class: 'lvls', role: 'group', 'aria-label': 'Message level' }, buttons)), host);
+    conUi = { host, input, counts };
   }
 
   function drawConsole() {
+    // The chips count what has happened up to this moment, so a level with nothing in it reads as empty.
+    const seen = rec.console.slice(0, now.con);
+    const n = { all: seen.length, error: 0, warn: 0, log: 0 };
+    for (const e of seen) { const k = e.level === 'error' || e.level === 'warn' ? e.level : 'log'; n[k]++; }
+    for (const [k, node] of Object.entries(conUi.counts)) node.textContent = String(n[k]);
     const key = `${conFilter.level}|${conFilter.text}|${now.con === 0}`;
     if (con && con.key !== key) con = null;
     // filterConsole only on the slices that will be added
@@ -352,22 +385,27 @@ export function createInspector({ onSeek, onUnfold }) {
       type: 'button', 'aria-pressed': String(k === group), title: name, 'data-group': k,
       onclick: () => { group = k; storageKey = null; for (const b of switcher.children) b.setAttribute('aria-pressed', String(b.dataset.group === k)); drawStorage(storageShown); },
     }, k === 'cookies' ? name : [el('span', { class: 'long' }, name), el('span', { class: 'short' }, short)])));
-    const origin = el('div', { class: 'origin' });
+    const origin = el('div', { class: 'origin' }, el('span', { class: 'o-lbl' }, 'Page'), el('span', { class: 'o-host' }), el('span', { class: 'o-path' }));
     const ui = splitView(el('div'), { label: 'Value' });
     const copy = el('button', { type: 'button', class: 'ibtn', 'aria-label': 'Copy value', title: 'Copy value', onclick: () => navigator.clipboard?.writeText(ui.valueText ?? '') }, icon('copy'));
     ui.detail.querySelector('.dhead').insertBefore(copy, ui.closeBtn);
     ui.closeBtn.setAttribute('aria-label', 'Close value');
     ui.closeBtn.onclick = ui.backBtn.onclick = () => { storageKey = null; drawStorage(storageShown); };
     ui.host.addEventListener('keydown', e => rowKeys(e, ui.closeBtn.onclick));
-    panes.app.replaceChildren(switcher, origin, ui.split);
+    panes.app.replaceChildren(origin, switcher, ui.split); // the page first: it says what the storage below belongs to
     appUi = { ...ui, origin, copy };
   }
 
   function drawStorage(count) {
     storageShown = count;
     const s = snapshot();
-    appUi.origin.textContent = String(s?.url ?? '');
-    appUi.origin.title = appUi.origin.textContent;
+    const url = String(s?.url ?? '');
+    let host = '', path = url;
+    try { const u = new URL(url); host = u.host; path = u.pathname + u.search + u.hash; } catch { /* keep the raw text */ }
+    appUi.origin.querySelector('.o-host').textContent = host;
+    appUi.origin.querySelector('.o-path').textContent = path;
+    appUi.origin.hidden = !url;
+    appUi.origin.title = url ? `Storage of ${url} at this moment of the replay` : '';
     for (const b of panes.app.querySelectorAll('.grp button')) b.setAttribute('aria-label', `${STORAGE.find(x => x[0] === b.dataset.group)[1]}${s ? `, ${rowsOf(s).length}` : ''}`);
     if (!s) { appUi.host.replaceChildren(hint('No storage saved yet at this moment')); appUi.split.classList.remove('open'); return; }
     const rows = rowsOf(s);
