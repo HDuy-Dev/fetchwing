@@ -60,8 +60,8 @@ The extension is live: <https://chromewebstore.google.com/detail/nldlolapofkggdn
 2. Bump `version` in `manifest.json` and `package.json`, then `npm test` and `npm run build`.
 3. Developer Dashboard → Fetchwing → **Package → Upload new package** → `dist/fetchwing-<version>.zip`.
 4. **Store listing:** replace the detailed description (English and Vietnamese), the screenshots and both promo tiles.
-5. **Privacy practices:** update the single purpose and justifications from `docs/COMPLIANCE.md` (1.2.0 adds no permission; add recordings to the single purpose and to the Website content disclosure).
-6. Submit for review. Installed users update automatically; 1.2.0 adds no permission warning.
+5. **Privacy practices:** update the single purpose and justifications from `docs/COMPLIANCE.md` (1.2.0 adds the `offscreen` permission, which has no install warning; add recordings to the single purpose and to the Website content disclosure, and justify the first Desktop recording asking for all sites).
+6. Submit for review. Installed users update automatically; 1.2.0 adds no permission warning (`offscreen` and the optional all-sites access show none at install).
 
 ## Store listing text
 
@@ -73,7 +73,7 @@ Name and short description come from `_locales/{en,vi}/messages.json`, so they c
 See what your page requests, change what it gets back, and replay any call, all without leaving Chrome DevTools.
 
 ★ NEW IN 1.2
-• Recordings: click Record in the toolbar popup, use the page, then replay it with its requests, console, storage and DOM. Export it as a file to share
+• Recordings: click Record in the toolbar popup and pick Tab or Desktop. A Tab recording replays the page with its requests, console, storage and DOM; a Desktop recording is a video of your screen with a pause and stop bar and a pointer highlight. Export it as a file to share
 
 ★ ALSO IN 1.1
 • Network⁺: every request your page makes, ready to open, save, mock or copy as cURL

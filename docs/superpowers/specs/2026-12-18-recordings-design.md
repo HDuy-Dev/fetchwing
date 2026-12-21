@@ -172,3 +172,11 @@ DevTools panel (missed starts when DevTools is closed) and `chrome.debugger` (ye
   viewer page), within the existing panel structure.
 - Badge design while recording, alongside the existing mock/override counts.
 - Size guard: a maximum recording length or size, and what the UI says when it is hit.
+
+## Later changes (1.2.0)
+
+- Desktop recording starts from the popup (Record, area switch Tab | Desktop). The screen is captured in an offscreen document, not a window; Chrome's share dialog opens over the page the user was on.
+- A bar injected into the pages shows the loading state, then pause, stop and a clock; the countdown is a big number in the middle of the page and the "saved" card offers View and Delete. The bar follows the user across pages and tabs, which needs the optional all-sites access (asked once).
+- When started from a web page, that page is recorded too (`partOf`), so a Desktop recording has DevTools beside the video. Linked recordings are hidden from the list and removed with their video.
+- The yellow pointer ring is drawn on the page, because Chrome draws the real cursor into the video.
+- The guided replay (element boxes and a wait before each step) was dropped; the replay shows the mouse cursor instead.
