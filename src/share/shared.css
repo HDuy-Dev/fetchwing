@@ -1,0 +1,2 @@
+/* The standalone player has one recording and no library: hide everything that belongs to the extension. */
+.shared .det-rail, .shared .lib-side, .shared #newBtn, .shared #searchBtn, .shared #bulkBar { display: none !important; }

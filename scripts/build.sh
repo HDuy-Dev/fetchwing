@@ -8,6 +8,9 @@ if grep -q "GOOGLE_CLIENT_ID = ''" src/config.js; then
   echo "Warning: GOOGLE_CLIENT_ID is empty, so Drive sync is off in this build" >&2
 fi
 
+# The standalone player is generated from the viewer: rebuild it so the zip never carries a stale copy.
+node scripts/build-shared-player.mjs >/dev/null
+
 VERSION=$(node -p "require('./manifest.json').version")
 OUT="dist/fetchwing-$VERSION.zip"
 STAGE=$(mktemp -d)

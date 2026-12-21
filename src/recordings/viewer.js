@@ -16,6 +16,7 @@ import { createFolderStore } from '../lib/folder-store.js';
 import { nextAfterDelete, folderKey, folderList, relativeDate, thumbStyle, sourceLabel } from '../lib/library.js';
 import { playerKey } from '../lib/player-keys.js';
 import { videoTotal } from '../lib/video-recording.js';
+import { buildShared, assembleHtml } from '../lib/shared-export.js';
 
 const SKIP_MS = 10000;
 const SPEEDS = [0.5, 1, 1.5, 2, 4];
@@ -124,6 +125,7 @@ function recMenu(m, kebab, x, y) {
       if (m.id !== currentId) await select(m.id); // the replay is re-recorded from the open recording
       return downloadReplayVideo(m);
     } },
+    { label: 'Share as web page (.html)', icon: 'export', title: 'One file anyone can open in a browser, no extension needed', action: () => exportHtml(m) },
     ...(m.kind === 'video' ? [] : [{ label: 'Export .fwrec', icon: 'export', title: 'Share the recording with its requests and console', action: () => exportRecording(m) }]),
     'sep',
     { label: 'Delete', icon: 'trash', danger: true, action: () => confirmDelete(m).catch(report) },
@@ -286,6 +288,36 @@ async function downloadReplayVideo(m) {
 }
 
 const webm = chunks => new Blob(chunks, { type: chunks[0]?.type || 'video/webm' });
+
+// One .html file with the player, the video and the DevTools data: opens in any browser, nothing to install or import.
+function exportHtml(m) {
+  const secrets = el('input', { type: 'checkbox', checked: true });
+  openDialog((box, close) => box.append(
+    el('h2', {}, 'Share as a web page'),
+    el('p', { class: 'dlg-text' }, 'Saves one .html file with the player, the recording and its DevTools data. Anyone can open it in a browser, with no extension and no import. A long video makes a big file.'),
+    el('label', { class: 'check' }, secrets, 'Leave out secret headers and cookies'),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
+      el('button', { type: 'button', class: 'btn-primary', onclick: async e => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Preparing…';
+        try {
+          const [found, linked, template] = await Promise.all([
+            store.load(m.id),
+            m.tab ? store.load(m.tab).catch(() => null) : null,
+            fetch(chrome.runtime.getURL('src/vendor/shared-player.html')).then(r => r.text()),
+          ]);
+          if (!found) throw new Error('Recording not found');
+          download(await assembleHtml(template, buildShared(found, linked, { blankSecrets: secrets.checked })), fileName(m, 'html'));
+          close();
+        } catch (err) {
+          toast(`Could not make the page: ${err?.message || err}`);
+          btn.disabled = false;
+          btn.textContent = 'Save';
+        }
+      } }, 'Save'))));
+}
 
 function exportRecording(m) {
   if (m.kind === 'video') return; // a .fwrec is JSON: the video Blobs would become {}
@@ -616,7 +648,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 function route() {
-  const id = new URLSearchParams(location.search).get('id');
+  const id = globalThis.__fwSharedId ?? new URLSearchParams(location.search).get('id'); // __fwSharedId: the standalone player (src/share)
   $('home').hidden = Boolean(id);
   $('viewer').hidden = !id;
   if (id) { layout.openDock(); return refreshList(id); } // opening a recording shows its DevTools

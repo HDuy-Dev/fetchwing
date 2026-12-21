@@ -8,7 +8,8 @@
     "sync": "node scripts/sync-mock-main.mjs",
     "build": "sh scripts/build.sh",
     "images": "sh scripts/render-images.sh",
-    "vendor": "node scripts/vendor-codemirror.mjs"
+    "vendor": "node scripts/vendor-codemirror.mjs",
+    "shared": "node scripts/build-shared-player.mjs"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",
