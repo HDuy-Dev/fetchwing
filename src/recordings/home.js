@@ -1,6 +1,7 @@
 // Recordings Home: folders sidebar, search and a grid of recording cards.
 import { filterRecordings, folderCounts, folderKey, folderList, relativeDate, sourceLabel, thumbStyle } from '../lib/library.js';
 import { el, icon, iconButton, showMenu } from '../panel/ui.js';
+import { askMic, micOn, setMic } from '../lib/mic.js';
 import { modal, nameField, renameDialog, moveDialog, deleteDialog, deleteManyDialog } from './actions.js';
 
 const clock = ms => {
@@ -153,11 +154,20 @@ export function mountHome({ store, folders, onOpen, onNew, back = () => null }) 
     icon(ico), el('b', {}, label), el('span', {}, text));
     const select = el('select', { class: 'nr-sel', id: 'saveTo' }, el('option', { value: '' }, 'No folder'),
       ...names.map(n => el('option', { value: n, selected: n === folder }, n)));
+    const mic = el('input', { type: 'checkbox', onchange: async () => {
+      micHint.textContent = mic.checked ? await askMic() : '';
+      micHint.hidden = !micHint.textContent;
+      if (micHint.textContent) mic.checked = false;
+      await setMic(mic.checked);
+    } });
+    const micHint = el('p', { class: 'nr-hint', role: 'status', hidden: true });
+    micOn().then(on => { mic.checked = on; if (!on) setMic(false); }); // off again when Chrome's permission ran out
     modal((box, done) => box.append(
       el('h2', {}, 'New recording'),
       el('p', { class: 'dlg-text' }, 'Record a screen, window or tab as a video.'),
       el('div', { class: 'nr-opts' }, opt('tab', 'browserTab', 'This tab', 'Page, clicks, requests and console', true), opt('desktop', 'desktop', 'Desktop', 'You pick it next, then a 3 second countdown starts')),
       el('p', { class: 'nr-hint', id: 'nrTabHint' }, 'Start it from the Fetchwing popup on the page'),
+      el('label', { class: 'check' }, mic, 'Record my microphone'), micHint,
       ...(names.length ? [el('div', { class: 'nr-row' }, el('label', { for: 'saveTo' }, 'Save to'), select)] : []),
       el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => done(null) }, 'Cancel'),
         el('button', { type: 'button', class: 'btn-primary', onclick: () => done(source) }, 'Start recording')),

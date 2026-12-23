@@ -3,7 +3,25 @@ import { MAX_RECORDING_BYTES } from './recording-session.js';
 export const videoMeta = ({ id, startedAt, name }) => ({ id, name, startedAt, endedAt: null, kind: 'video', origin: 'Desktop', folder: null, stopReason: null });
 
 export const pickMimeType = isSupported =>
-  ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(isSupported) ?? null;
+  ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(isSupported) ?? null;
+
+// MediaRecorder keeps one audio track and takes no new ones once it runs, so the shared sound and the
+// microphone are mixed into one track that is there from the start. setMic(stream | null) can change at any time.
+export function createMixer(display, { AudioContext, MediaStream } = globalThis) {
+  const ctx = new AudioContext();
+  const out = ctx.createMediaStreamDestination();
+  if (display.getAudioTracks().length) ctx.createMediaStreamSource(display).connect(out);
+  let mic = null;
+  return {
+    stream: new MediaStream([...display.getVideoTracks(), ...out.stream.getAudioTracks()]),
+    setMic(stream) {
+      mic?.disconnect();
+      mic = stream && ctx.createMediaStreamSource(stream);
+      mic?.connect(out);
+    },
+    close: () => { ctx.close(); },
+  };
+}
 
 export function createSizeGuard(max = MAX_RECORDING_BYTES) {
   let total = 0;

@@ -29,10 +29,14 @@
     .ib:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
     .ib svg { width: 16px; height: 16px; fill: currentColor; }
     .ib.stop svg { fill: #ef4444; }
+    .ib.mic { width: auto; min-width: 34px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: 600 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .ib.mic:disabled { opacity: 1; }
     .bar.rec { gap: 8px; padding: 0 16px 0 8px; }
     .bar.rec .lead, .bar.rec .sep { display: none; }
-    .bar.rec .msg { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } /* still read out */
-    .bar.rec .ib { width: 38px; height: 38px; background: transparent; }
+    .bar.rec:not(.note) .msg { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } /* still read out */
+    .bar.rec.note .msg { white-space: normal; max-width: 280px; font-size: 13px; }
+    .bar.rec .ib:not(.mic) { width: 38px; }
+    .bar.rec .ib { height: 38px; background: transparent; }
     .bar.rec .ib:hover:not(:disabled) { background: rgba(255,255,255,.12); }
     .bar.rec .ib svg { width: 20px; height: 20px; }
     .bar.rec .ib.stop svg { fill: #f0546e; }
@@ -173,26 +177,40 @@
     root = host.attachShadow({ mode: 'closed' });
     document.documentElement.append(host);
   }
-  const ICON = { stop: '<svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="2"/></svg>', pause: '<svg viewBox="0 0 16 16"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>', play: '<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>' };
+  const ICON = { stop: '<svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="2"/></svg>', pause: '<svg viewBox="0 0 16 16"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>', mic: '<svg viewBox="0 0 16 16"><rect x="5.5" y="1" width="5" height="8.5" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>', micOff: '<svg viewBox="0 0 16 16"><rect x="5.5" y="1" width="5" height="8.5" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15M2 2l12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>', play: '<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>' };
   let bars = null; // the bar's parts, once built; the same elements are reused so the timer never steals focus
   function buildBar() {
     root.innerHTML = `${STYLE}<div class="bar" role="region" aria-label="Desktop recording">
       <button type="button" class="ib stop" aria-label="Stop recording" title="Stop and save">${ICON.stop}</button>
       <button type="button" class="ib pause" aria-label="Pause recording" title="Pause">${ICON.pause}</button>
+      <button type="button" class="ib mic" aria-label="Microphone"></button>
       <span class="sep" aria-hidden="true"></span>
       <span class="lead" aria-hidden="true"></span><span class="time" hidden></span><span class="msg" role="status"></span></div>`;
-    bars = { stop: root.querySelector('.stop'), pause: root.querySelector('.pause'), lead: root.querySelector('.lead'), time: root.querySelector('.time'), msg: root.querySelector('.msg') };
-    bars.stop.addEventListener('click', e => { if (e.isTrusted) { bars.stop.disabled = bars.pause.disabled = true; send({ type: 'desktopStop' }).catch(() => {}); } });
+    bars = { stop: root.querySelector('.stop'), pause: root.querySelector('.pause'), mic: root.querySelector('.mic'), lead: root.querySelector('.lead'), time: root.querySelector('.time'), msg: root.querySelector('.msg') };
+    bars.stop.addEventListener('click', e => { if (e.isTrusted) { bars.stop.disabled = bars.pause.disabled = bars.mic.disabled = true; send({ type: 'desktopStop' }).catch(() => {}); } });
     bars.pause.addEventListener('click', e => { if (e.isTrusted) send({ type: 'desktopPause', paused: bars.pause.dataset.paused !== 'true' }).catch(() => {}); });
+    bars.mic.addEventListener('click', e => { if (e.isTrusted) send({ type: 'desktopMic', on: bars.mic.dataset.on !== 'true' }).catch(() => {}); });
+  }
+  // On or off is always in sight, also while choosing what to share.
+  function paintMic(on, live) {
+    bars.mic.style.display = on === undefined ? 'none' : '';
+    bars.mic.disabled = !live;
+    if (bars.mic.dataset.on === String(on)) return;
+    bars.mic.dataset.on = String(on);
+    bars.mic.setAttribute('aria-pressed', String(Boolean(on)));
+    bars.mic.title = on ? 'Microphone is on. Click to turn it off' : 'Microphone is off. Click to turn it on';
+    bars.mic.innerHTML = on ? ICON.mic : `${ICON.micOff}<span>Mic off</span>`;
   }
   // stage look: lead = spinner/amber/red dot; recording = the two buttons work
-  function paintBar({ lead, text, time, live, paused = false }) {
+  function paintBar({ lead, text, time, live, paused = false, mic, note = '' }) {
     if (!bars || !root.querySelector('.bar')) buildBar();
     const barEl = root.querySelector('.bar');
     barEl.classList.toggle('rec', Boolean(live)); // while recording: just Stop, Pause and the clock
     barEl.classList.toggle('paused', paused);
     bars.lead.className = `lead ${lead}`;
-    bars.msg.textContent = text;
+    barEl.classList.toggle('note', Boolean(note));
+    if (bars.msg.textContent !== (note || text)) bars.msg.textContent = note || text;
+    paintMic(mic, live);
     bars.time.hidden = time == null;
     if (time != null) bars.time.textContent = time;
     bars.stop.disabled = !live;
@@ -239,11 +257,12 @@
     host.style.display = st.stage === 'ready' ? 'none' : '';
     if (st.stage !== 'ready') clearCount();
     if (st.stage === 'rec' && !st.paused) showFx(); else clearFx();
-    if (st.stage === 'pick') paintBar({ lead: 'spin', text: 'Select a screen to share' });
+    if (st.stage === 'pick') paintBar({ lead: 'spin', text: 'Select a screen to share', mic: Boolean(st.mic) });
     else if (st.stage === 'ready') { host.style.display = 'none'; showCount(st.at); return; } // the number is big, in the middle, not in the bar
     else if (st.stage === 'rec') {
       const upTo = st.paused ? st.pausedAt : Date.now();
-      paintBar({ lead: st.paused ? 'amber' : 'red', text: st.paused ? 'Paused' : 'Recording', time: clock(upTo - st.startedAt - (st.pausedMs || 0)), live: true, paused: Boolean(st.paused) });
+      paintBar({ lead: st.paused ? 'amber' : 'red', text: st.paused ? 'Paused' : 'Recording', time: clock(upTo - st.startedAt - (st.pausedMs || 0)), live: true, paused: Boolean(st.paused),
+        mic: Boolean(st.mic), note: st.micNote && Date.now() - st.micNote.at < 6000 ? st.micNote.text : '' });
     } else if (st.stage === 'saving') paintBar({ lead: 'spin', text: 'Saving the recording…' });
     else if (st.stage === 'saved') showSaved(st);
     else if (st.stage === 'error') paintBar({ lead: 'err', text: st.message || 'Recording failed' });

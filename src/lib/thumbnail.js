@@ -9,6 +9,9 @@ export function coverRect(sw, sh, w = THUMB_W, h = THUMB_H) {
   return [(w - sw * s) / 2, 0, sw * s, sh * s];
 }
 
+// A web page that finished loading: worth a thumbnail, unlike a new tab or Fetchwing's own pages.
+export const isLoadedPage = tab => tab?.status === 'complete' && /^https?:/.test(tab.url ?? '');
+
 // source: ImageBitmap or <video> with its pixel size. Returns a data URL, or null when it cannot be drawn.
 export async function thumbOf(source, sw, sh) {
   if (!sw || !sh) return null;

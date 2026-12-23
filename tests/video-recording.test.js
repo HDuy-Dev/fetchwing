@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { videoMeta, pickMimeType, createSizeGuard, finishPatch, videoTotal } from '../src/lib/video-recording.js';
+import { videoMeta, createMixer, pickMimeType, createSizeGuard, finishPatch, videoTotal } from '../src/lib/video-recording.js';
 import { packRecording } from '../src/lib/recording.js';
 import { chunksOf } from '../src/lib/recording-session.js';
 
@@ -10,7 +10,7 @@ test('videoMeta describes a desktop recording', () => {
 
 test('pickMimeType takes the first supported type, or null', () => {
   assert.equal(pickMimeType(t => t === 'video/webm'), 'video/webm');
-  assert.equal(pickMimeType(t => t.includes('vp8') || t === 'video/webm'), 'video/webm;codecs=vp8');
+  assert.equal(pickMimeType(t => t.includes('vp8') || t === 'video/webm'), 'video/webm;codecs=vp8,opus');
   assert.equal(pickMimeType(() => false), null);
 });
 
@@ -45,4 +45,36 @@ test('videoTotal uses a finite duration, else the recorded span, else 0', () => 
   assert.equal(videoTotal(Infinity, { startedAt: 1000, endedAt: 4000 }), 3000);
   assert.equal(videoTotal(NaN, { startedAt: 1000, endedAt: null }), 0);
   assert.equal(videoTotal(0, { startedAt: 1000, endedAt: 1500 }), 500);
+});
+
+test('createMixer always gives one audio track, and the microphone can come and go', () => {
+  const streamOf = (video, audio) => ({ getVideoTracks: () => video, getAudioTracks: () => audio });
+  const live = new Set();
+  let closed = 0;
+  class AudioContext {
+    createMediaStreamDestination() { return { stream: streamOf([], ['mix']) }; }
+    createMediaStreamSource(s) { return { connect: () => live.add(s), disconnect: () => live.delete(s) }; }
+    close() { closed++; }
+  }
+  class MediaStream { constructor(tracks) { this.tracks = tracks; } }
+  const env = { AudioContext, MediaStream };
+  const loud = streamOf(['v'], ['tab']), silent = streamOf(['v'], []), mic = streamOf([], ['mic']), mic2 = streamOf([], ['mic2']);
+
+  const mix = createMixer(loud, env);
+  assert.deepEqual(mix.stream.tracks, ['v', 'mix']);
+  assert.deepEqual([...live], [loud]);
+  mix.setMic(mic);
+  assert.deepEqual([...live], [loud, mic]);
+  mix.setMic(mic2);
+  assert.deepEqual([...live], [loud, mic2]);
+  mix.setMic(null);
+  mix.setMic(null);
+  assert.deepEqual([...live], [loud]);
+  mix.close();
+  assert.equal(closed, 1);
+
+  // A share without sound has no audio track, which createMediaStreamSource rejects.
+  live.clear();
+  assert.deepEqual(createMixer(silent, env).stream.tracks, ['v', 'mix']);
+  assert.equal(live.size, 0);
 });

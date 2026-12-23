@@ -15,7 +15,8 @@ import { createSyncer } from './lib/sync.js';
 import { openEditorTab } from './lib/editor-window.js';
 import { scriptRegistrations, nextSession, isRecordingSender, startAllowed, chunkTarget, chunkReply, endedRecord } from './lib/recording-session.js';
 import { openRecordingStore } from './lib/recording-store.js';
-import { thumbOf } from './lib/thumbnail.js';
+import { askOnPage, setMic } from './lib/mic.js';
+import { isLoadedPage, thumbOf } from './lib/thumbnail.js';
 import { injectCountdown } from './lib/countdown-overlay.js';
 import { packRecording } from './lib/recording.js';
 
@@ -160,18 +161,43 @@ async function injectDeskBar() {
 // The bar must follow the user: a new tab, a page that finished loading, another window.
 const deskBusy = async () => DESK_BUSY.includes((await getDesk())?.stage);
 chrome.tabs.onActivated.addListener(async () => { if (await deskBusy()) injectDeskBar(); });
-chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => { if (change.status === 'complete' && tab.active && (await deskBusy())) injectDeskBar(); });
+chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => { if (change.status !== 'complete' || !tab.active || !(await deskBusy())) return;
+  injectDeskBar();
+  if (isLoadedPage(tab) || !tab.url) deskThumb(isLoadedPage(tab)); // no url: no access, so it may be a new tab
+});
 chrome.windows.onFocusChanged.addListener(async id => { if (id !== chrome.windows.WINDOW_ID_NONE && (await deskBusy())) injectDeskBar(); });
+
+// The video's thumbnail shows a loaded page. sure: it is a web page, so the recorder keeps this one.
+const deskThumb = sure => chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreenThumb', sure }).catch(() => {});
+
+// The bar's microphone button. The recorder does the work; when Chrome has to ask first it says so
+// (deskMicAsk), the question goes on the page of the click, and the answer (micAllowed) finishes the job.
+const sendMic = on => chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreenMic', on }).catch(() => {});
+async function askDeskMic() {
+  const { deskMicTab } = await chrome.storage.session.get('deskMicTab');
+  await chrome.storage.session.set({ deskMicAsked: deskMicTab });
+  const error = await askOnPage(deskMicTab);
+  const desk = error && (await getDesk());
+  if (desk?.stage === 'rec') await setDesk({ ...desk, micNote: { text: error, at: Date.now() } });
+}
+async function onMicAllowed(tabId) {
+  const { deskMicAsked } = await chrome.storage.session.get('deskMicAsked');
+  if (deskMicAsked == null || deskMicAsked !== tabId) return; // the bar did not ask: some site loaded the frame
+  await chrome.storage.session.remove('deskMicAsked');
+  await sendMic(true);
+}
 
 async function startDesktop(folder, link = null) {
   const cur = await getDesk();
   if (cur && DESK_BUSY.includes(cur.stage) && (await hasOffscreen())) return { ok: false, error: 'A desktop recording is already running' };
-  if (!(await hasOffscreen())) await chrome.offscreen.createDocument({ url: OFFSCREEN_URL, reasons: ['DISPLAY_MEDIA'], justification: 'Record the screen, window or tab the user picks' });
+  if (!(await hasOffscreen())) await chrome.offscreen.createDocument({ url: OFFSCREEN_URL, reasons: ['DISPLAY_MEDIA', 'USER_MEDIA'], justification: 'Record the screen, window or tab the user picks, with their microphone if they turned it on' });
   await chrome.alarms.clear(CLEAR_ALARM);
   await chrome.storage.session.set({ desktopLink: /^https?:/.test(originOf(link?.url) ?? '') ? { tabId: link.tabId, url: link.url } : null });
-  await setDesk({ stage: 'pick' });
+  await chrome.storage.session.remove('deskMicAsked');
+  const { recMic } = await chrome.storage.local.get('recMic');
+  await setDesk({ stage: 'pick', mic: Boolean(recMic) });
   await chrome.alarms.create(PICK_ALARM, { when: Date.now() + PICK_TIMEOUT_MS });
-  chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreenStart', folder: folder ?? null }).catch(() => {});
+  chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreenStart', folder: folder ?? null, mic: Boolean(recMic) }).catch(() => {});
   injectDeskBar();
   return { ok: true };
 }
@@ -199,6 +225,11 @@ async function onDeskStage(stage) {
   }
   await setDesk(stage);
   if (stage.stage === 'ready' || stage.stage === 'rec') injectDeskBar();
+  if (stage.stage === 'rec') {
+    if (stage.mic) await setMic(true); // the bar's choice holds for the next recording
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (isLoadedPage(tab)) deskThumb(true); // else tabs.onUpdated says when it is
+  }
   if (stage.stage === 'saved' || stage.stage === 'error') {
     await closeOffscreen();
     await chrome.alarms.create(CLEAR_ALARM, { when: Date.now() + 35000 });
@@ -549,6 +580,22 @@ async function handle(msg, sender) {
       return { ok: true };
     case 'desktopPause':
       chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreenPause', paused: Boolean(msg.paused) }).catch(() => {});
+      return { ok: true };
+    case 'desktopMic':
+      if (msg.on) await chrome.storage.session.set({ deskMicTab: sender.tab?.id ?? null });
+      else {
+        await chrome.storage.session.remove('deskMicAsked');
+        await setMic(false);
+      }
+      sendMic(Boolean(msg.on));
+      return { ok: true };
+    case 'deskMicAsk':
+      if (fromPage(sender)) return { ok: false };
+      await askDeskMic();
+      return { ok: true };
+    case 'micAllowed':
+      if (fromPage(sender)) return { ok: false };
+      await onMicAllowed(sender.tab?.id);
       return { ok: true };
     case 'desktopState':
       return { state: await getDesk() };

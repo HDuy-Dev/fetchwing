@@ -4,7 +4,8 @@
 // this reports. The stages: pick, ready (countdown), rec, saving, then saved or error.
 import { countdownState } from '../lib/countdown.js';
 import { openRecordingStore } from '../lib/recording-store.js';
-import { videoMeta, pickMimeType, createSizeGuard, finishPatch } from '../lib/video-recording.js';
+import { videoMeta, createMixer, pickMimeType, createSizeGuard, finishPatch } from '../lib/video-recording.js';
+import { micError, micState } from '../lib/mic.js';
 import { thumbOf } from '../lib/thumbnail.js';
 
 const store = openRecordingStore();
@@ -13,30 +14,49 @@ let current = null; // { end(reason) } of the recording in progress
 
 chrome.runtime.onMessage.addListener(msg => {
   if (msg?.target !== 'offscreen') return;
-  if (msg.type === 'offscreenStart' && !current) run(msg.folder ?? null).catch(err => { current = null; report({ stage: 'error', message: `Recording failed: ${err?.message || err}` }); });
+  if (msg.type === 'offscreenStart' && !current) run(msg.folder ?? null, Boolean(msg.mic)).catch(err => { current = null; report({ stage: 'error', message: `Recording failed: ${err?.message || err}` }); });
   if (msg.type === 'offscreenStop') current?.end(null); // null means the user pressed Stop
+  if (msg.type === 'offscreenThumb') current?.pageLoaded(Boolean(msg.sure));
+  if (msg.type === 'offscreenMic') current?.setMic(Boolean(msg.on));
   if (msg.type === 'offscreenPause') current?.pause(Boolean(msg.paused));
 });
 
-// One frame about a second in, once the shared screen has settled.
-async function grabThumb(media) {
+// Takes one frame a second after it is asked, once the shared screen has settled.
+function thumbTaker(media) {
   const video = document.createElement('video');
   video.muted = true;
   video.srcObject = media;
-  await video.play();
-  await new Promise(resolve => setTimeout(resolve, 1000));
-  return thumbOf(video, video.videoWidth, video.videoHeight);
+  const playing = video.play();
+  return async () => {
+    await playing;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    return thumbOf(video, video.videoWidth, video.videoHeight);
+  };
 }
 
-async function run(folder) {
+async function run(folder, useMic) {
+  let mic = null;
+  let micNote; // why the remembered microphone is off after all: the bar says it once recording starts
+  if (useMic) {
+    try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (err) { micNote = micError(err); }
+  }
   let stream;
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, systemAudio: 'include' });
   } catch (err) {
+    mic?.getTracks().forEach(t => t.stop());
     const cancelled = err?.name === 'NotAllowedError' || err?.name === 'AbortError';
     return report({ stage: 'error', message: cancelled ? 'Nothing was shared, so nothing was recorded.' : `Recording failed: ${err?.message || err}` });
   }
-  const stopStream = () => stream.getTracks().forEach(t => t.stop());
+  let mix = null;
+  // Off also lets go of the microphone, so the computer's own "in use" light goes out.
+  const dropMic = () => { mix?.setMic(null); mic?.getTracks().forEach(t => t.stop()); mic = null; };
+  const stopStream = () => {
+    dropMic();
+    stream.getTracks().forEach(t => t.stop());
+    mix?.close();
+    mix = null;
+  };
   let rec = null; // { id, name, startedAt, recorder, bytes, ended, queue, stopped, thumb, live }
   let tick = 0;
   const fail = message => { clearInterval(tick); stopStream(); current = null; report({ stage: 'error', message }); };
@@ -78,16 +98,51 @@ async function run(folder) {
     const r = rec;
     if (!r?.live || r.ended || on === Boolean(r.pausedAt)) return;
     if (on) { r.recorder.pause(); r.pausedAt = Date.now(); } else { r.recorder.resume(); r.pausedMs += Date.now() - r.pausedAt; r.pausedAt = 0; }
-    report({ stage: 'rec', id: r.id, startedAt: r.startedAt, paused: on, pausedAt: r.pausedAt, pausedMs: r.pausedMs });
+    reportRec();
   }
-  current = { end, pause };
+  const reportRec = note => {
+    if (rec?.live && !rec.ended) report({ stage: 'rec', id: rec.id, startedAt: rec.startedAt, paused: Boolean(rec.pausedAt), pausedAt: rec.pausedAt, pausedMs: rec.pausedMs,
+      mic: Boolean(mic), micNote: note ? { text: note, at: Date.now() } : null });
+  };
+  const watchMic = s => s?.getAudioTracks()[0].addEventListener('ended', () => {
+    if (mic !== s) return;
+    dropMic();
+    reportRec('The microphone was disconnected.');
+  });
+  watchMic(mic);
+  let opening = false;
+  async function setMic(on) {
+    if (!rec?.live || rec.ended || opening || on === Boolean(mic)) return;
+    if (!on) { dropMic(); return reportRec(); }
+    opening = true;
+    try {
+      if ((await micState()) === 'prompt') return chrome.runtime.sendMessage({ type: 'deskMicAsk' }).catch(() => {});
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (rec.ended) return s.getTracks().forEach(t => t.stop());
+      mic = s;
+      watchMic(s);
+      mix.setMic(s);
+      reportRec();
+    } catch (err) { reportRec(micError(err)); } finally { opening = false; }
+  }
+  // The first page that finished loading gives the thumbnail; until then it is the recording's first second.
+  function pageLoaded(sure) {
+    const r = rec;
+    if (!r?.live || r.ended || r.pageThumb) return;
+    r.pageThumb = sure;
+    const first = r.thumb;
+    r.thumb = r.takeThumb().catch(() => first);
+  }
+  current = { end, pause, pageLoaded, setMic };
 
   async function begin() {
     const startedAt = Date.now();
     const id = crypto.randomUUID();
     const name = `Desktop ${new Date(startedAt).toLocaleString()}`;
     const mimeType = pickMimeType(t => MediaRecorder.isTypeSupported(t));
-    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+    mix = createMixer(stream);
+    mix.setMic(mic);
+    const recorder = new MediaRecorder(mix.stream, mimeType ? { mimeType } : {});
     const guard = createSizeGuard();
     // rec exists before the first await, so "Stop sharing" and errors all see the meta; the queue starts
     // with the create, so every later write (and the cleanup) waits for it.
@@ -107,8 +162,10 @@ async function run(folder) {
     if (r.ended) return;
     recorder.start(1000);
     r.live = true;
-    r.thumb = grabThumb(stream);
-    report({ stage: 'rec', id, startedAt, paused: false, pausedMs: 0 });
+    r.takeThumb = thumbTaker(stream);
+    r.thumb = r.takeThumb();
+    r.thumb.catch(() => {}); // end() falls back to no thumbnail
+    reportRec(micNote);
   }
 
   // Chrome's own "Stop sharing": ends the recording, or cancels it before it began.
@@ -123,7 +180,7 @@ async function run(folder) {
   });
 
   const readyAt = Date.now();
-  report({ stage: 'ready', at: readyAt });
+  report({ stage: 'ready', at: readyAt, mic: Boolean(mic) });
   const step = () => {
     if (!countdownState(readyAt, Date.now()).done) return;
     clearInterval(tick);
