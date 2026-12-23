@@ -1,5 +1,5 @@
 // Rich text like a flow note: bold, italic, titles, sizes and text colours. Flow notes share
-// the editor setup; a request's Docs tab uses createRichText (editor + its toolbar).
+// the editor setup; the Docs tabs of a request and of a recording use createRichText (editor + its toolbar).
 
 import { Editor, StarterKit, TextStyle, Color, FontSize } from '../vendor/tiptap.js';
 import { NOTE_SIZES, TEXT_COLORS, sanitizeDoc, emptyDoc } from '../lib/flow-note.js';
@@ -20,8 +20,8 @@ export const richTextExtensions = () => [
 // True when a stored doc has any text in it.
 export const hasText = doc => JSON.stringify(doc ?? null).includes('"text":"');
 
-// options: { doc, onChange(doc), placeholder, label }
-export function createRichText({ doc, onChange, placeholder = '', label = 'Docs' }) {
+// options: { doc, onChange(doc), placeholder, label, readOnly (text only, no toolbar) }
+export function createRichText({ doc, onChange, placeholder = '', label = 'Docs', readOnly = false }) {
   const run = fn => fn(editor.chain().focus(null, { scrollIntoView: false })).run();
   const barButton = (cls, title, content, action) => el('button', { type: 'button', class: cls, title, 'aria-label': title, onclick: action }, content);
   const bold = barButton('nb-b', 'Bold (⌘B)', 'B', () => run(c => c.toggleBold()));
@@ -48,7 +48,7 @@ export function createRichText({ doc, onChange, placeholder = '', label = 'Docs'
   bar.addEventListener('mousedown', e => { if (!e.target.closest('select')) e.preventDefault(); });
 
   const body = el('div', { class: 'docs-body', dataset: { placeholder } });
-  const dom = el('div', { class: 'docs-editor' }, bar, body);
+  const dom = el('div', { class: 'docs-editor' }, readOnly ? null : bar, body);
 
   const pressed = (button, on) => { button.classList.toggle('on', on); button.setAttribute('aria-pressed', String(on)); };
   let editor = null;
@@ -67,8 +67,9 @@ export function createRichText({ doc, onChange, placeholder = '', label = 'Docs'
     element: body,
     extensions: richTextExtensions(),
     content: sanitizeDoc(doc ?? emptyDoc()),
+    editable: !readOnly,
     editorProps: {
-      attributes: { 'aria-label': label, role: 'textbox', 'aria-multiline': 'true' },
+      attributes: { 'aria-label': label, role: 'textbox', 'aria-multiline': 'true', 'aria-readonly': String(readOnly) },
       // ⌘↵ belongs to the page (Send), not a line break.
       handleKeyDown: (_view, e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey),
     },

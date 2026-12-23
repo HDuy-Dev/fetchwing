@@ -80,3 +80,10 @@ test('the generated player has its data marker exactly once and loads no code fr
   assert.ok(!/<script[^>]+src=/.test(html), 'no external script');
   assert.ok(!/<link[^>]+href=/.test(html), 'no external stylesheet');
 });
+
+test('docs of the recording travel in the page, still safe when they hold markup', async () => {
+  const docs = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '</script><b>note' }] }] };
+  const text = await (await assembleHtml(MARKER, buildShared({ ...video, meta: { ...video.meta, docs } }, page))).text();
+  assert.equal(text.split('</script>').length - 1, 2);
+  assert.deepEqual(decodeShared(pageOf(text)).recordings[0].meta.docs, docs);
+});

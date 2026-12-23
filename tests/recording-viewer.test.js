@@ -122,3 +122,31 @@ test('saveRecording removes a half-written recording when a write fails', async 
   assert.equal(store.calls.at(-1)[0], 'remove');
   assert.equal(store.calls.at(-1)[1], store.calls[0][1].id);
 });
+
+const docWith = (...content) => ({ type: 'doc', content });
+
+test('saveRecording keeps the docs of an imported file but only known nodes, marks and safe styles', async () => {
+  const store = fakeStore();
+  const text = (t, ...marks) => ({ type: 'text', text: t, marks });
+  const docs = docWith(
+    { type: 'heading', attrs: { level: 2 }, content: [text('Bug', { type: 'bold' })] },
+    { type: 'paragraph', content: [
+      text('red', { type: 'textStyle', attrs: { color: 'red;background:url(https://evil.test)' } }),
+      text('link', { type: 'link', attrs: { href: 'javascript:alert(1)' } }),
+      { type: 'image', attrs: { src: 'https://evil.test/x.png' } },
+    ] },
+  );
+  await saveRecording(store, { meta: { startedAt: 1, docs } });
+  assert.deepEqual(store.calls[0][1].docs, docWith(
+    { type: 'heading', attrs: { level: 2 }, content: [text('Bug', { type: 'bold' })] },
+    { type: 'paragraph', content: [text('red', { type: 'textStyle', attrs: { color: null } }), text('link')] },
+  ));
+});
+
+test('saveRecording replaces docs of the wrong shape with an empty document', async () => {
+  for (const docs of ['<img onerror=x>', 5, null, { type: 'doc' }, []]) {
+    const store = fakeStore();
+    await saveRecording(store, { meta: { startedAt: 1, docs } });
+    assert.deepEqual(store.calls[0][1].docs, docWith({ type: 'paragraph' }));
+  }
+});

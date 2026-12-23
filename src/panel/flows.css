@@ -362,17 +362,6 @@
 
 .canvas .note-bar { position: absolute; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: calc(100% - 8px); width: max-content; padding: 3px; background: var(--surface-2); border: 1px solid var(--control); border-radius: var(--r-lg); box-shadow: var(--shadow); cursor: default; }
 .canvas .note-bar[hidden] { display: none; }
-:is(.canvas .note-bar, .docs-bar) button { background: none; border: 0; border-radius: var(--r-sm); color: var(--muted); }
-:is(.canvas .note-bar, .docs-bar) .nb-b, :is(.canvas .note-bar, .docs-bar) .nb-i { width: 26px; height: 26px; font-weight: 700; }
-:is(.canvas .note-bar, .docs-bar) .nb-i { font: italic 600 14px Georgia, serif; }
-:is(.canvas .note-bar, .docs-bar) .nb-b:hover, :is(.canvas .note-bar, .docs-bar) .nb-i:hover { background: var(--hover); color: var(--text); }
-:is(.canvas .note-bar, .docs-bar) .nb-b.on, :is(.canvas .note-bar, .docs-bar) .nb-i.on { background: var(--accent-soft); color: var(--accent); }
-:is(.canvas .note-bar, .docs-bar) select { height: 26px; padding: 0 2px; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-sm); font-size: 12px; }
-:is(.canvas .note-bar, .docs-bar) .nb-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--divider); }
-:is(.canvas .note-bar, .docs-bar) .ink, :is(.canvas .note-bar, .docs-bar) .paper { width: 16px; height: 16px; margin: 0 2px; padding: 0; border-radius: 50%; border: 1px solid var(--control); }
-:is(.canvas .note-bar, .docs-bar) .ink[data-color=""] { background: linear-gradient(135deg, #262000 50%, #f3f4f6 50%); }
-:is(.canvas .note-bar, .docs-bar) .paper { border-radius: var(--r-sm); background: var(--paper); border: 2px solid var(--band); }
-:is(.canvas .note-bar, .docs-bar) :is(.ink.on, .paper.on) { box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 4px var(--accent); }
 
 /* ---------- images ---------- */
 /* Under blocks, above edges. */
@@ -409,17 +398,7 @@
 .image-overlay .close:hover { background: rgba(45,212,191,.25); }
 .image-overlay .close:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
 
-/* ---------- request Docs tab and code editors ---------- */
-.docs-editor { display: flex; flex-direction: column; border: 1px solid var(--control); border-radius: var(--r-lg); background: var(--bg); overflow: hidden; margin-top: 8px; }
-.docs-editor:focus-within { border-color: var(--accent-line); }
-.docs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px 4px; background: var(--surface-2); border-bottom: 1px solid var(--divider); }
-.docs-body { position: relative; min-height: 140px; padding: 10px 14px 14px; font-size: 14px; line-height: 1.5; cursor: text; }
-.docs-body .ProseMirror { min-height: 116px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; }
-.docs-body .ProseMirror p, .docs-body .ProseMirror h1, .docs-body .ProseMirror h2, .docs-body .ProseMirror h3 { margin: 0 0 6px; line-height: 1.35; }
-.docs-body .ProseMirror h1 { font-size: 22px; }
-.docs-body .ProseMirror h2 { font-size: 18px; }
-.docs-body .ProseMirror h3 { font-size: 15.5px; }
-.docs-body.empty::before { content: attr(data-placeholder); position: absolute; left: 14px; top: 10px; right: 14px; color: var(--faint); font-style: italic; pointer-events: none; }
+/* ---------- request code editors ---------- */
 .req-code { flex: none; min-height: 0; margin-top: 8px; border: 1px solid var(--control); border-radius: var(--r-lg); overflow: hidden; }
 .req-code:focus-within { border-color: var(--accent-line); }
 .req-code .cm-editor { height: auto; min-height: 160px; }

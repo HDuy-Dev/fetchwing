@@ -9,6 +9,8 @@ import { openRecordingStore, saveRecording } from '../lib/recording-store.js';
 import { packRecording, encodeRecording, decodeRecording, markers, summarize, describeAgent, fileName } from '../lib/recording.js';
 import { el, icon, toast, openDialog, hasFiles, showMenu } from '../panel/ui.js';
 import { createInspector } from './inspector.js';
+import { createDocsTab } from './docs.js';
+import { hasText } from '../panel/rich-text.js';
 import { setupLayout } from './layout.js';
 import { mountHome } from './home.js';
 import { renameDialog, moveDialog, deleteDialog, deleteManyDialog } from './actions.js';
@@ -54,6 +56,8 @@ const inspector = createInspector({
   onSeek: (at, play) => { seek(at - start); if (play !== undefined && play !== playing) togglePlay(); },
   onUnfold: layout.openDock,
 });
+const readOnly = Boolean(globalThis.__fwSharedId); // the standalone player (src/share)
+const docs = createDocsTab({ store, readOnly, onText: inspector.markDocs });
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 $('detLogo').append(icon('logo'));
 $('homeBtn').append(icon('home'));
@@ -290,6 +294,7 @@ const webm = chunks => new Blob(chunks, { type: chunks[0]?.type || 'video/webm' 
 
 // The two ways out of Fetchwing: a .fwrec for another Fetchwing to import, or one .html page anyone can open.
 async function saveFwrec(m, blankSecrets) {
+  await docs.flush();
   const found = await store.load(m.id);
   if (!found) throw new Error('Recording not found');
   const packed = packRecording(found.meta, found.chunks);
@@ -297,6 +302,7 @@ async function saveFwrec(m, blankSecrets) {
 }
 
 async function saveHtml(m, blankSecrets) {
+  await docs.flush();
   const [found, linked, template] = await Promise.all([
     store.load(m.id),
     m.tab ? store.load(m.tab).catch(() => null) : null,
@@ -339,14 +345,22 @@ function exportDialog(m) {
 
 // ---------- replay ----------
 
+// The dock's tabs for a recording: DevTools data comes from a page, docs can go with any recording.
+function showDock(meta, hasPage) {
+  const parts = { devtools: meta?.kind !== 'video' || hasPage, docs: !readOnly || hasText(meta?.docs) };
+  inspector.showTabs(parts);
+  $('viewer').classList.toggle('no-dock', !parts.devtools && !parts.docs);
+}
+
 async function select(id) {
   const token = ++loadToken;
   currentId = id;
   renderList();
   if (id) history.replaceState(null, '', `?id=${encodeURIComponent(id)}`);
   teardown();
-  $('viewer').classList.toggle('is-video', metas.find(m => m.id === id)?.kind === 'video');
-  $('viewer').classList.toggle('has-tab', Boolean(metas.find(m => m.id === id)?.tab));
+  const listed = metas.find(m => m.id === id);
+  $('viewer').classList.toggle('is-video', listed?.kind === 'video');
+  showDock(listed, Boolean(listed?.tab));
   $('view').hidden = !id;
   if (!id) return;
   $('recName').textContent = metas.find(m => m.id === id)?.name ?? '';
@@ -369,14 +383,16 @@ async function select(id) {
   // storage feed DevTools, and share the video's clock (both use wall-clock times).
   const tabFound = isVideo && meta.tab ? await store.load(meta.tab).catch(() => null) : null;
   if (token !== loadToken) return;
-  $('viewer').classList.toggle('has-tab', Boolean(tabFound));
+  showDock(meta, Boolean(tabFound));
   inspector.setRecording(tabFound ? packRecording(tabFound.meta, tabFound.chunks) : rec);
+  docs.open(meta);
   if (isVideo) { setupVideo(); $('recSum').textContent = ''; $('recSum').hidden = true; return; }
   setupReplay();
   drawSummary();
 }
 
 function teardown() {
+  docs.close();
   setPlaying(false);
   replayer?.destroy();
   replayer = null;
@@ -419,7 +435,7 @@ function enableControls(on) {
   scrubber.max = String(total);
 }
 
-// Desktop recordings: one WebM in a <video>, driven by the same controls. No steps, marks or dock.
+// Desktop recordings: one WebM in a <video>, driven by the same controls. No steps or marks.
 function setupVideo() {
   start = rec.meta.startedAt;
   total = videoTotal(NaN, rec.meta);

@@ -28,7 +28,7 @@ const { outputFiles } = await build({
 // Inside an inline script "</script" and "<!--" end or confuse the script; \x2f and \x21 are the same text in a string.
 const js = outputFiles[0].text.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\x21--');
 
-const css = ['src/panel/panel.css', 'src/vendor/rrweb.css', 'src/recordings/viewer.css', 'src/recordings/home.css', 'src/share/shared.css']
+const css = ['src/panel/panel.css', 'src/panel/rich-text.css', 'src/vendor/rrweb.css', 'src/recordings/viewer.css', 'src/recordings/home.css', 'src/share/shared.css']
   .map(read).join('\n').replace(/<\/style/gi, '<\\/style');
 
 // The viewer page's own markup, without its extension-only script.

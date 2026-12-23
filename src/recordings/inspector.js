@@ -1,4 +1,5 @@
-// The DevTools dock of the viewer: Steps | API | Application | Console at the replay's moment.
+// The DevTools dock of the viewer: Steps | API | Application | Console at the replay's moment,
+// and Docs (docs.js fills that pane).
 // API and Application are Network/Application-style tables; a click opens a detail panel
 // beside the list, and the list shrinks to its Name column while the detail is open.
 
@@ -11,7 +12,7 @@ import { formatSize } from '../panel/response-view.js';
 const $ = id => document.getElementById(id);
 const gapText = g => `Not recorded: ${g.url} (no access to this site)`;
 const hint = text => el('div', { class: 'pane-hint' }, icon('info'), el('span', {}, text));
-const TABS = [['steps', 'Steps', 'list'], ['api', 'API', 'api'], ['app', 'Application', 'db'], ['console', 'Console', 'terminal']];
+const TABS = [['steps', 'Steps', 'list'], ['api', 'API', 'api'], ['app', 'Application', 'db'], ['console', 'Console', 'terminal'], ['docs', 'Docs', 'file']];
 // The element of a step as its opening tag: two attributes while folded, all of them (one per line) when open.
 const FOLD_ATTRS = 2;
 const foldValue = v => (v.length > 26 ? `${v.slice(0, 25)}…` : v);
@@ -37,8 +38,9 @@ const STORAGE = [['local', 'Local storage', 'Local'], ['session', 'Session stora
 // onSeek(at, play) moves the replay to an absolute time, then plays (true), pauses (false) or leaves it;
 // onUnfold() opens the dock when a collapsed rail icon is clicked.
 export function createInspector({ onSeek, onUnfold }) {
-  const panes = { steps: $('stepsPane'), api: $('apiPane'), app: $('appPane'), console: $('consolePane') };
+  const panes = { steps: $('stepsPane'), api: $('apiPane'), app: $('appPane'), console: $('consolePane'), docs: $('docsPane') };
   let tab = 'steps';
+  let chosen = 'steps'; // the tab the user is on; `tab` differs while a recording doesn't have it
   let steps = []; // stepList rows, with abs = absolute time
   let stepRows = [];
   let curStep = -2;
@@ -59,7 +61,7 @@ export function createInspector({ onSeek, onUnfold }) {
   const rail = $('inspRail');
   const tabBtns = [...document.querySelectorAll('#inspector .panel-head [role=tab]')];
   const tabBtn = k => tabBtns.find(b => b.dataset.tab === k);
-  rail.append(...TABS.map(([k, name, ic]) => el('button', { type: 'button', class: 'tile', 'data-tab-rail': k, 'aria-label': name, 'data-tip': name, onclick: () => { onUnfold(); pick(k); tabBtn(k).focus(); } }, icon(ic))));
+  rail.append(...TABS.map(([k, name, ic]) => el('button', { type: 'button', class: 'tile', 'data-tab-rail': k, 'aria-label': name, 'data-tip': name, onclick: () => { onUnfold(); choose(k); tabBtn(k).focus(); } }, icon(ic))));
 
   function pick(k) {
     tab = k;
@@ -69,15 +71,28 @@ export function createInspector({ onSeek, onUnfold }) {
     draw();
     if (k === 'steps') stepRows[curStep]?.scrollIntoView({ block: 'nearest' });
   }
-  for (const btn of tabBtns) btn.addEventListener('click', () => pick(btn.dataset.tab));
+  const choose = k => { chosen = k; pick(k); };
+  // Which tabs this recording has: a video with no page has no DevTools data, a shared copy may have no docs.
+  function showTabs({ devtools, docs }) {
+    const has = k => (k === 'docs' ? docs : devtools);
+    for (const b of tabBtns) b.hidden = !has(b.dataset.tab);
+    for (const b of rail.querySelectorAll('[data-tab-rail]')) b.hidden = !has(b.dataset.tabRail);
+    pick(has(chosen) ? chosen : docs ? 'docs' : 'steps');
+  }
+  function markDocs(on) {
+    tabBtn('docs').classList.toggle('has-docs', on);
+    tabBtn('docs').title = on ? 'This recording has docs' : '';
+  }
+  for (const btn of tabBtns) btn.addEventListener('click', () => choose(btn.dataset.tab));
   // ARIA tabs: arrows, Home and End move between the tabs and select them.
   tabBtns[0].parentElement.addEventListener('keydown', e => {
-    const i = tabBtns.indexOf(e.target);
-    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabBtns.length - 1 }[e.key];
+    const shown = tabBtns.filter(b => !b.hidden);
+    const i = shown.indexOf(e.target);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: shown.length - 1 }[e.key];
     if (i < 0 || to === undefined) return;
     e.preventDefault();
-    const b = tabBtns[(to + tabBtns.length) % tabBtns.length];
-    pick(b.dataset.tab);
+    const b = shown[(to + shown.length) % shown.length];
+    choose(b.dataset.tab);
     b.focus();
   });
   pick(tab);
@@ -131,7 +146,7 @@ export function createInspector({ onSeek, onUnfold }) {
     storageShown = -1;
     storageKey = null;
     now = {};
-    for (const pane of Object.values(panes)) pane.textContent = '';
+    for (const [name, pane] of Object.entries(panes)) if (name !== 'docs') pane.textContent = '';
     buildSteps();
     const jump = el('button', { type: 'button', class: 'ibtn', 'aria-label': 'Go to this moment', title: 'Go to this moment in the replay', onclick: () => { const r = rec.requests.find(x => x.id === selected); if (r) onSeek(r.at); } }, icon('play'));
     apiUi = splitView(panes.api, { headerButtons: [jump], label: 'Request details', tabs: [['headers', 'Headers'], ['payload', 'Payload'], ['preview', 'Preview'], ['response', 'Response']], onTab: k => { showSubtab(k); drawDetail(); } });
@@ -166,7 +181,7 @@ export function createInspector({ onSeek, onUnfold }) {
           if (st.kind !== 'request-failed') { onSeek(st.at, true); return; }
           onSeek(st.at, false);
           select(st.id);
-          pick('api');
+          choose('api');
           api?.rows.get(st.id)?.scrollIntoView({ block: 'nearest' });
           tabBtn('api').focus();
         },
@@ -427,5 +442,5 @@ export function createInspector({ onSeek, onUnfold }) {
     appUi.body.replaceChildren(bodyView(value), ...(group === 'cookies' ? [el('p', { class: 'hint' }, 'HttpOnly cookies are not visible to the page')] : []));
   }
 
-  return { setRecording, update };
+  return { setRecording, update, showTabs, markDocs };
 }

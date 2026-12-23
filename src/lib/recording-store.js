@@ -1,6 +1,7 @@
 // Recordings in IndexedDB: `meta` holds one record per recording (keyPath id), `chunks`
 // holds { recordingId, chunk } in arrival order (autoIncrement, index recordingId).
 import { chunksOf } from './recording-session.js';
+import { sanitizeDoc } from './flow-note.js';
 
 const DB_NAME = 'fetchwing-recordings';
 const META = 'meta';
@@ -73,6 +74,7 @@ export async function saveRecording(store, rec) {
   const id = crypto.randomUUID();
   try {
     const { kind, tab, partOf, ...meta } = rec.meta; // a crafted file must not become a video recording or point at another one
+    if (meta.docs !== undefined) meta.docs = sanitizeDoc(meta.docs);
     await store.create({ ...meta, id, folder: null }); // folders are local to each device
     await store.append(id, chunks);
   } catch (err) {
